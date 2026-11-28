@@ -120,13 +120,14 @@ MonoBehaviour:
   roamingSightMouseSensitivity: 2
   castSpellSound:
   - {fileID: 8300000, guid: ac8a248b55da0c74792dba8e4cdaeebb, type: 3}
+  - {fileID: 8300000, guid: 93eaefe2883a175478725678f523de08, type: 3}
   - {fileID: 8300000, guid: a9d55843270aeb84eb200294a9b52930, type: 3}
   - {fileID: 8300000, guid: f252ccefb03e93e44b04085f1f38fe44, type: 3}
   - {fileID: 8300000, guid: d52484985ef6bb947822d2cf5a527ab9, type: 3}
   - {fileID: 8300000, guid: d8d2f51badcbb5845963fed1fb41b885, type: 3}
   - {fileID: 8300000, guid: 574cf3fd88581994896290d4e822ce87, type: 3}
+  - {fileID: 8300000, guid: 702c37a06fec05940889bd32c0fce163, type: 3}
   - {fileID: 8300000, guid: 15c4979f1a3e18a498e5a6b744f5ecea, type: 3}
-  - {fileID: 8300000, guid: 93eaefe2883a175478725678f523de08, type: 3}
   - {fileID: 8300000, guid: 9dea580d608d6a449bb3ee17a1da2d50, type: 3}
   - {fileID: 8300000, guid: 4b18f46cc384fc24db8ed9883f75261b, type: 3}
   - {fileID: 8300000, guid: 3e1371e307f989240a4595d50958a05f, type: 3}
@@ -135,13 +136,12 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 828ecd64f9f7d9649a1d8af0a99015f4, type: 3}
   - {fileID: 8300000, guid: 61b97cce14582bd43a318db7629610d1, type: 3}
   - {fileID: 8300000, guid: 12ea41efef633814c81de8bebc5a5b19, type: 3}
-  - {fileID: 8300000, guid: 6b567d4df4db503488e29b9460bccdb7, type: 3}
+  - {fileID: 8300000, guid: ddafd73911c0a274780cce255c0f301a, type: 3}
   - {fileID: 8300000, guid: b99564988b5bdb742a743006dd4c9b94, type: 3}
   - {fileID: 8300000, guid: 92da7296804e8cb45b7a2ab27301b68a, type: 3}
   - {fileID: 8300000, guid: ba21a58e85e5c834ca2fe9fdb88caeaf, type: 3}
   - {fileID: 8300000, guid: e9e8436da0c836844a4908db163c1cad, type: 3}
-  - {fileID: 8300000, guid: ddafd73911c0a274780cce255c0f301a, type: 3}
-  - {fileID: 8300000, guid: 702c37a06fec05940889bd32c0fce163, type: 3}
+  - {fileID: 8300000, guid: 6b567d4df4db503488e29b9460bccdb7, type: 3}
   - {fileID: 8300000, guid: f20367f8ef2b69644b48071e44535630, type: 3}
   - {fileID: 8300000, guid: edf78028a09d07f4aba976ea6b8e3b0a, type: 3}
   - {fileID: 8300000, guid: f6d798999499d064fbb4e736b2a84cc5, type: 3}
@@ -168,8 +168,8 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 045efdb048497fa408724513505021f5, type: 3}
   - {fileID: 8300000, guid: 7a4d1a2867d0b884584ae5374f956668, type: 3}
   - {fileID: 8300000, guid: 702c37a06fec05940889bd32c0fce163, type: 3}
-  - {fileID: 8300000, guid: 8df2afc4a1f0d33468dfcc444a0379cf, type: 3}
   - {fileID: 8300000, guid: d69ef1155ef10de4daba993f45534d81, type: 3}
+  - {fileID: 8300000, guid: 8df2afc4a1f0d33468dfcc444a0379cf, type: 3}
   - {fileID: 8300000, guid: 53a03762ced6e37478c2222827689512, type: 3}
   - {fileID: 8300000, guid: edf78028a09d07f4aba976ea6b8e3b0a, type: 3}
   primeSpellSound: {fileID: 8300000, guid: 828ecd64f9f7d9649a1d8af0a99015f4, type: 3}

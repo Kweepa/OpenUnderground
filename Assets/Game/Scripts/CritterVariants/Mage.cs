@@ -280,11 +280,12 @@ namespace Game.Scripts.CritterVariants
                     // Only spawn if we have less than 3 living spawns
                     if (spawnedCritters.Count < 3)
                     {
-                        // for debugging to check sounds even when there are no encountered critters
-                        Utils.PlayClipOccluded(Magic.sMagic.castSpellSound[(int)Magic.ESpell.SummonMonster], transform.position);
+                        // The summoning sound only when something came: with no kind to
+                        // summon the mage throws its missile instead, and that has its own.
                         Critter spawnedMonster = SpawnMonster();
                         if (spawnedMonster != null)
                         {
+                            Utils.PlayClipOccluded(Magic.sMagic.castSpellSound[(int)Magic.ESpell.SummonMonster], transform.position);
                             return; // Don't launch projectile when spawning monster
                         }
                     }
