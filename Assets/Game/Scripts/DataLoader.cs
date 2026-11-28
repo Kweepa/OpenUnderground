@@ -15,6 +15,27 @@ public class DataLoader : MonoBehaviour
     public AudioClip splash;
     public AudioClip lavaSplash;
     public AudioClip lavaBurn;
+
+    /// <summary>A clip and the volume it plays at.</summary>
+    [System.Serializable]
+    public struct VolumedClip
+    {
+        public AudioClip clip;
+        [Range(0f, 1f)]
+        public float volume;
+    }
+
+    // The sounds of a blow or a missile meeting someone (Critter.PlayBlowSound()): one that lands and
+    // hurts, the original's sound 4, Hit (do_damage, COMBAT.C), one of a list at random, at a volume
+    // from the damage too; one the
+    // defence turns aside; one the armour takes whole, on metal and on anything else, one of each list
+    // at random. And a missile leaving, the original's sound 10, Whoosh (missile_fire, MISSILE.C),
+    // used by the arrow trap.
+    public VolumedClip[] blowLanded;
+    public VolumedClip blowEvaded;
+    public VolumedClip[] blowOnMetal;
+    public VolumedClip[] blowOnArmour;
+    public AudioClip missileLaunched;
     public GameObject waterSplashParticle;
     public GameObject lavaSplashParticle;
 

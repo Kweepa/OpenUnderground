@@ -48,6 +48,29 @@ MonoBehaviour:
   splash: {fileID: 8300000, guid: ddd5a5b0dd808f44d909f07150b38729, type: 3}
   lavaSplash: {fileID: 8300000, guid: 03e3b3abc7568a44ea66485d0dcdcbc0, type: 3}
   lavaBurn: {fileID: 8300000, guid: ced5352a6ad255042b092dbeb8121b53, type: 3}
+  blowLanded:
+  - clip: {fileID: 8300000, guid: c61e67a012cb483cbee02292258b8ac5, type: 3}
+    volume: 0.48
+  - clip: {fileID: 8300000, guid: a8b5f1159f154eebaa4409cf1bc382da, type: 3}
+    volume: 0.52
+  - clip: {fileID: 8300000, guid: 8def164b822f4845badeae1449d8fb86, type: 3}
+    volume: 0.57
+  - clip: {fileID: 8300000, guid: 9f0d6714dc7f4e7c955f9a284e0145c0, type: 3}
+    volume: 0.54
+  blowEvaded:
+    clip: {fileID: 8300000, guid: 592b370100c87ca42992a6bea5614187, type: 3}
+    volume: 0.7
+  blowOnMetal:
+  - clip: {fileID: 8300000, guid: b7f32aa1a39f4bc42af20f7b20fb9fe0, type: 3}
+    volume: 0.71
+  - clip: {fileID: 8300000, guid: c9f349b2d5bc4b3f8266990b73ef51a4, type: 3}
+    volume: 0.68
+  blowOnArmour:
+  - clip: {fileID: 8300000, guid: a91add359bc8c0f43a7ff04c40f27d81, type: 3}
+    volume: 0.17
+  - clip: {fileID: 8300000, guid: f27cb80da8d821c47ae3edb024719693, type: 3}
+    volume: 0.23
+  missileLaunched: {fileID: 8300000, guid: 592b370100c87ca42992a6bea5614187, type: 3}
   waterSplashParticle: {fileID: 3323387954473017891, guid: 0b912e9003fba894faa88cf964a6fb8a,
     type: 3}
   lavaSplashParticle: {fileID: 2429798741970317516, guid: bc4026d28b6678642a2e4a33ef6267f5,

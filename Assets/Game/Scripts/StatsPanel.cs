@@ -6,6 +6,7 @@ public class StatsPanel : MonoBehaviour
     public Font font;
     public Texture2D background;
     private float lerpIn;
+    private float slideTarget;
     private float holdTime;
     private bool pinnedOpen;
     private bool onLeft;
@@ -144,6 +145,7 @@ public class StatsPanel : MonoBehaviour
 
             statsAnalogTriggerWasHeld = false;
             float voidLerpTarget = holdTime > 0.0f ? 1.0f : 0.0f;
+            Inventory.SoundPanelSlide(ref slideTarget, voidLerpTarget);
             lerpIn = Utils.DampedApproachUnscaledTime(lerpIn, voidLerpTarget, 0.2f);
             if (holdTime > 0.0f)
             {
@@ -188,6 +190,7 @@ public class StatsPanel : MonoBehaviour
         }
 
         float lerpTarget = holdTime > 0.0f ? 1.0f : 0.0f;
+        Inventory.SoundPanelSlide(ref slideTarget, lerpTarget);
         lerpIn = Utils.DampedApproachUnscaledTime(lerpIn, lerpTarget, 0.2f);
     }
 

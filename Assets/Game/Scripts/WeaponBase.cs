@@ -908,6 +908,15 @@ public class WeaponBase : UUObject
             int rollBonus = obj is Critter ? flankingBonus : 0;
             Skills.ESkillTestResult res = Skills.GetResult(GetAttackScore() + rollBonus, obj.GetDefence());
 
+            // Anything but a creature is always hit, with no roll and so no critical either: a blow on a
+            // door that cannot break used to fail the roll now and then and look like a swing through it
+            // (UW.EXE 0x24ac9 (frp_check, COMBAT.C) returns a hit at once for a defender that is not a
+            // creature; the wear it may give the player's weapon on a door is another matter).
+            if (obj is not Critter)
+            {
+                res = Skills.ESkillTestResult.Success;
+            }
+
             // A surprise blow, ours, the user's choice of 11 October 2026: a hostile creature that has
             // not noticed the player, not even heard him near, is not defending, so the blow lands, and
             // it lands harder the better he sneaks. The original has only the facing bonus above.
@@ -916,6 +925,12 @@ public class WeaponBase : UUObject
             {
                 res = Skills.ESkillTestResult.Success;
             }
+            // A blow the creature's defence turns aside whooshes past it (Critter.PlayBlowSound()).
+            if (obj is Critter evader && res is Skills.ESkillTestResult.CriticalFailure or Skills.ESkillTestResult.Failure)
+            {
+                evader.PlayBlowSound(Critter.EBlowEnd.Evaded, 0);
+            }
+
             switch (res)
             {
             case Skills.ESkillTestResult.CriticalFailure:
@@ -990,7 +1005,9 @@ public class WeaponBase : UUObject
                         // one coming the other way: the original runs both through one routine and
                         // subtracts the protection covering wherever the blow landed
                         // (UW.EXE 0x24dc1, 0x24e14).
+                        int beforeArmour = damage;
                         damage = critter.AbsorbWithArmour(damage, aimedPart);
+                        critter.PlayBlowSound(Critter.BlowEnd(beforeArmour, damage), damage);
                         critter.MarkNextBlow(aimedPart, aimedPoint);
                     }
 

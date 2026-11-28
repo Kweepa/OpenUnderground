@@ -94,6 +94,8 @@ public class Inventory : MonoBehaviour
 
     public List<UUObject> inventory = new List<UUObject>();
     private float lerpIn;
+    private float slideTarget;
+    private static int panelSlideFrame = -1;
     private float holdTime;
     /// <summary>True last frame if slide was held open (inventory or trade HowMany); used to zero holdTime immediately on dismiss instead of ~2s countdown.</summary>
     private bool inventorySlideWasOpenLastFrame;
@@ -1920,6 +1922,30 @@ public class Inventory : MonoBehaviour
     {
         return Mathf.Max(0, (count - 12) & ~3);
     }
+
+    /// <summary>
+    /// The sound of a panel - the inventory, the stats or the magic - starting to slide in or out, when
+    /// <paramref name="target"/> differs from <paramref name="lastTarget"/>, which it then takes. Ours: the
+    /// original turns its one panel in silence. The slide reaches 99% in 0.2 s; the clip lasts 0.45 s, the user's choice.
+    /// Two panels trading places in one frame sound once.
+    /// </summary>
+    public static void SoundPanelSlide(ref float lastTarget, float target)
+    {
+        if (target == lastTarget)
+        {
+            return;
+        }
+
+        bool opening = target > lastTarget;
+        lastTarget = target;
+        if (sInv != null && Time.frameCount != panelSlideFrame && PlayerInput.PanelSound)
+        {
+            panelSlideFrame = Time.frameCount;
+            Utils.PlayClip2d(opening ? sInv.slideIn : sInv.slideOut, PanelSlideVolume, false);
+        }
+    }
+
+    private const float PanelSlideVolume = 0.38f;
 
     private void OpenContainer(UUObject container)
     {
@@ -4630,6 +4656,7 @@ public class Inventory : MonoBehaviour
         }
 
         float lerpTarget = (holdTime > 0.0f ? 1.0f : 0.0f);
+        SoundPanelSlide(ref slideTarget, lerpTarget);
         lerpIn = Utils.DampedApproachUnscaledTime(lerpIn, lerpTarget, 0.2f);
 
         // counted only while the pack has the pad: A held on the map or a rune came back as a hold to pick up (fix 469)
@@ -5290,7 +5317,7 @@ public class Inventory : MonoBehaviour
     /// else held there - a ring, a crown, a vest - gives nothing. The shiny shield (0x37) counts here
     /// as a shield, which the original does not do: a choice of ours, so that it is worth holding.
     /// </summary>
-    private UUObject GetShieldHandPiece(bool armourOnly)
+    public UUObject GetShieldHandPiece(bool armourOnly)
     {
         UUObject piece = invSlotContents[(int)ShieldHandSlot];
         if (piece == null)
