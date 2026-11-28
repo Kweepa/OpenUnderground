@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Potions, scrolls, wands and enchanted food have their own short wait, as in the original, and no longer hold up your next rune cast: one used too soon is wasted, and a readied wand shows a grey cursor until it can fire again. On level 9 and on the few tiles that forbid magic, spells are cast and paid for but fail with "Casting was not successful.", where level 9 used to show an empty mana flask.
+
 - Light, Magic Arrow, Lightning and twenty-one other spells now play their own sound instead of another spell's, and so does a creature's lightning bolt. A cast refused for your level or your mana makes the refusal sound, and a mage makes the summoning sound only when something comes.
 
 - Blows sound as they end, yours and the creatures': a whoosh when the defence turns one aside, a clink or a clang when metal armour takes it whole, a thump on other armour, and the sound of struck flesh, louder the harder it hurts. An arrow trap whooshes as it fires, a closing door thumps against its frame and a portcullis clangs shut. Lurkers splash as they swim and the Slasher of Veils has footsteps. A door too strong to break is always hit, with sparks and a sound, instead of seeming to be missed. The shrines' hum and the fire elemental's roar are much quieter, and the inventory, stats and magic panels slide in and out with a sound, which Panel sounds in the audio options turns off.

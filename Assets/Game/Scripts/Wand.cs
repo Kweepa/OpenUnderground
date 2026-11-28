@@ -182,6 +182,12 @@ public class Wand : UUObject
     {
         if (enchantmentNumber == Magic.StringIndexTheFrog)
         {
+            // a spell like any other wand's, through the items' wait (Magic.BeginItemSpell())
+            if (Magic.sMagic.BeginItemSpell(true) == Magic.EItemSpell.TooSoon)
+            {
+                return EEquipAction.Nothing;
+            }
+
             // reset bullfrog puzzle
             if (LevelLoader.sLevelLoader.loadedLevel == 4)
             {
@@ -206,7 +212,7 @@ public class Wand : UUObject
             {
                 // primed — charge deferred until aim confirm
             }
-            else if (UseEnchantedScrollOrPotion())
+            else if (UseEnchantedScrollOrPotion(itemKept: true))
             {
                 ConsumeChargeAfterUse();
             }

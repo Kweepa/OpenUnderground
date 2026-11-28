@@ -233,6 +233,19 @@ public class Magic : MonoBehaviour
     private float timeBeforeCanCastAgain;
 
     /// <summary>
+    /// The items' own wait, apart from the runes': a potion, scroll, wand or enchanted food used from the
+    /// pack casts at most once every 0x2FD clock units, 765/256 of a second, and the runes neither start it
+    /// nor wait for it. UW.EXE 0x384e4 (checkSpell, USEITEMS.C). Not saved: the original zeroes it on a
+    /// restore too, UW.EXE 0x750ac (reset_game, UWEDIT.C).
+    /// </summary>
+    private float timeBeforeItemSpellAgain;
+
+    public const float ItemSpellWait = 765.0f / 256.0f;
+
+    /// <summary>The primed spell's cursor in grey, for a wand that is not ready to fire again.</summary>
+    private Texture2D greyPrimedCursorTex;
+
+    /// <summary>
     /// How often a held cast key or button tries again: the original's every held key, no sooner than 30
     /// ticks of its 256 Hz clock after the last (UW.EXE 0x1e4af (do_keyarray_input, MOUSE.C)), F8 among
     /// them, which casts whenever the wait after the last cast has passed (UW.EXE 0x78dd9 (try_cast,
@@ -1454,6 +1467,17 @@ public class Magic : MonoBehaviour
             timeBeforeCanCastAgain -= Time.deltaTime;
         }
 
+        if (timeBeforeItemSpellAgain > 0.0f)
+        {
+            timeBeforeItemSpellAgain -= Time.deltaTime;
+        }
+
+        if (mousePrimedSpellIndex >= 0 && !ReferenceEquals(mousePrimedWand, null))
+        {
+            // grey while the wand cannot fire, in colour again once it can
+            ApplyPrimedSpellCursorTexture();
+        }
+
         if (exploring)
         {
             holdTime = 2.0f;
@@ -1805,12 +1829,125 @@ public class Magic : MonoBehaviour
         DataLoader dl = DataLoader.sDataLoader;
         if (dl != null && dl.cursorTex != null && dl.cursorTex.Length > 9 && dl.cursorTex[9] != null)
         {
-            SoftwareCursorOverlay.DefaultTextureOverride = dl.cursorTex[9];
+            bool wandWaiting = !ReferenceEquals(mousePrimedWand, null) && !ItemSpellReady;
+            SoftwareCursorOverlay.DefaultTextureOverride = wandWaiting ? GreyPrimedCursor(dl.cursorTex[9]) : dl.cursorTex[9];
         }
         else
         {
             SoftwareCursorOverlay.DefaultTextureOverride = null;
         }
+    }
+
+    /// <summary>The primed spell's cursor in grey, its transparent pixels kept, made once.</summary>
+    private Texture2D GreyPrimedCursor(Texture2D source)
+    {
+        if (greyPrimedCursorTex == null)
+        {
+            Color[] pixels = source.GetPixels();
+            for (int p = 0; p < pixels.Length; ++p)
+            {
+                Color c = pixels[p];
+                float grey = 0.8f * (0.299f * c.r + 0.587f * c.g + 0.114f * c.b);
+                pixels[p] = new Color(grey, grey, grey, c.a);
+            }
+
+            greyPrimedCursorTex = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false)
+            {
+                filterMode = source.filterMode,
+                wrapMode = source.wrapMode
+            };
+            greyPrimedCursorTex.SetPixels(pixels);
+            greyPrimedCursorTex.Apply();
+        }
+
+        return greyPrimedCursorTex;
+    }
+
+    /// <summary>Whether an item used now would cast: the items' wait is over.</summary>
+    public bool ItemSpellReady => timeBeforeItemSpellAgain <= 0.0f;
+
+    public enum EItemSpell
+    {
+        /// <summary>The spell goes off.</summary>
+        Cast,
+        /// <summary>Too soon after the last item's spell: nothing is cast, and a wand keeps its charge.</summary>
+        TooSoon,
+        /// <summary>Magic is forbidden where the player stands: nothing is cast, and the use is spent all the same.</summary>
+        Forbidden
+    }
+
+    /// <summary>
+    /// The gate of every spell from an item used from the pack, as the original's: too soon after the last
+    /// one it plays the refusal sound and casts nothing; otherwise the wait starts at once, even when the
+    /// place then refuses the spell, which spends the use. UW.EXE 0x384e4 (checkSpell, USEITEMS.C) then
+    /// UW.EXE 0x34418 (do_spell, SPELLS.C), the player being the caster. The original prints nothing in
+    /// either case, and plays nothing where the place refuses; the lines and that sound are ours, as the
+    /// runes' line is (mod 51): too soon, a potion, a scroll or food is used up all the same, so it says
+    /// the magic was wasted, and a wand, which keeps its charge, that it is not ready; where magic is
+    /// forbidden the use is lost, and it says so.
+    /// </summary>
+    public EItemSpell BeginItemSpell(bool itemKept)
+    {
+        if (!ItemSpellReady)
+        {
+            Messages.Add(itemKept ? "You are not ready to use that yet." : "The magic is wasted: you were not ready to use that yet.");
+            PlayRefusalSound();
+            return EItemSpell.TooSoon;
+        }
+
+        timeBeforeItemSpellAgain = ItemSpellWait;
+        if (IsMagicForbiddenAt(PlayerObject.Player.transform.position))
+        {
+            Messages.Add("The magic is wasted.");
+            PlayRefusalSound();
+            return EItemSpell.Forbidden;
+        }
+
+        return EItemSpell.Cast;
+    }
+
+    /// <summary>
+    /// The refusal sound of a cast or an item's spell, 1.875 times as loud as its clip: at the clip's own
+    /// level it is lost under the message chime of the same frame (the user's choice, 28 November 2026,
+    /// half again and then a quarter more).
+    /// </summary>
+    private void PlayRefusalSound()
+    {
+        Utils.PlayClip2dWithGain(castFailed, 1.875f);
+    }
+
+    /// <summary>
+    /// Whether a spell cast by someone standing at the position is refused: on a tile that forbids magic,
+    /// or anywhere on level 9. UW.EXE 0x34418 (do_spell, SPELLS.C) asks both of a mobile caster, the
+    /// player or a creature, on its own tile, through UW.EXE 0x343a4 (anti_magic_p, SPELLS.C).
+    /// </summary>
+    public static bool IsMagicForbiddenAt(Vector3 position)
+    {
+        if (LevelLoader.sLevelLoader != null && LevelLoader.sLevelLoader.loadedLevel == 9)
+        {
+            return true;
+        }
+
+        Vector2Int tile = Critter.TileOf(position);
+        Tile here = LevelLoader.GetTile(tile.x, tile.y);
+        return here != null && here.NoMagic;
+    }
+
+    /// <summary>
+    /// A rune cast that the place refuses after the roll: the mana is paid, but for a missile spell, which
+    /// pays only on release; the wait starts; then "Casting was not successful." with the refusal sound.
+    /// UW.EXE 0x78ec8 (player_cast, RUNES.C) and UW.EXE 0x78ea5 (fail_spell, RUNES.C).
+    /// </summary>
+    private void RefuseCastHere(int i, bool backfire)
+    {
+        if (backfire || GetSpellMissile(spells[i].runes) == 0)
+        {
+            PayMana(spells[i].cost);
+        }
+
+        timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
+        Messages.Add(1, 213);
+        PlayRefusalSound();
     }
 
     private void BeginMousePrimedSpell(int spellIndex, bool criticalSuccess, Wand wandOrNull)
@@ -1892,6 +2029,16 @@ public class Magic : MonoBehaviour
         // a wand destroyed since it was readied compares as null, and must not fall through to the runes' path (fix 462)
         bool fromWand = !ReferenceEquals(primedWand, null);
         bool keepWandPrimed = fromWand && SpellKeepsWandPrimedAfterAimConfirm(spells[i].runes);
+
+        // A wand fires once per use, and the items' wait comes between two uses: while its cursor is grey a
+        // click is refused, and the wand stays readied with its charge.
+        if (fromWand && primedWand && primedWand.ChargesRemaining > 0 && !ItemSpellReady)
+        {
+            BeginItemSpell(true);
+            suppressMousePrimedAimUntilPrimaryReleased = true;
+            suppressWorldMousePrimaryUntilReleased = !onPad;
+            return;
+        }
         if (!keepWandPrimed)
         {
             mousePrimedSpellIndex = -1;
@@ -1912,13 +2059,14 @@ public class Magic : MonoBehaviour
                 return;
             }
 
-            timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
             if (!onPad && nameEnchantInventoryItem != null && Inventory.sInv != null)
             {
                 Inventory.sInv.SuppressInventoryMousePrimaryShortReleaseOnce();
             }
 
-            if (Cast(i, false, worldAimDirection, nameEnchantInventoryItem))
+            // The items' wait, not the runes'; where magic is forbidden the charge goes for nothing.
+            EItemSpell gate = BeginItemSpell(true);
+            if (gate == EItemSpell.Forbidden || Cast(i, false, worldAimDirection, nameEnchantInventoryItem))
             {
                 primedWand.ConsumeChargeAfterUse();
             }
@@ -2379,19 +2527,19 @@ public class Magic : MonoBehaviour
                 // tested before the circle and the mana, as the original's gate, UW.EXE
                 // 0x78dd9 (try_cast, RUNES.C), tests it before anything else.
                 Messages.Add("You are not ready to cast that spell yet.");
-                Utils.PlayClip2d(castFailed);
+                PlayRefusalSound();
             }
             else if ((PlayerData.sData.charLevel + 1) / 2 < spells[i].circle && !Cheats.sCheats.castWithoutMana)
             {
                 // The original plays its refusal sound before each of messages 210 to 213,
                 // the circle and the mana included: UW.EXE 0x78ea5 (fail_spell, RUNES.C).
                 Messages.Add(1, 210);
-                Utils.PlayClip2d(castFailed);
+                PlayRefusalSound();
             }
             else if ((!IsMagicAvailable() || PlayerData.sData.mana < spells[i].cost) && !Cheats.sCheats.castWithoutMana)
             {
                 Messages.Add(1, 211);
-                Utils.PlayClip2d(castFailed);
+                PlayRefusalSound();
             }
             else
             {
@@ -2417,6 +2565,12 @@ public class Magic : MonoBehaviour
                     // its power (0x78f71). Effect 9 is circle / 2 d8 off the hit points (0x34813).
                     // Only a plain failure skips all of this (0x78f5e).
                     Messages.Add(1, 214);
+                    if (IsMagicForbiddenAt(PlayerObject.Player.transform.position))
+                    {
+                        // the backfire is a spell too, and the place refuses it like any other
+                        RefuseCastHere(i, true);
+                        break;
+                    }
                     PayMana(spells[i].cost);
                     timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
                     PlayerObject.Player.DamageFromBackfire(spells[i].circle / 2);
@@ -2427,12 +2581,18 @@ public class Magic : MonoBehaviour
                     // (UW.EXE 0x78ea5), and 212 is the failed roll; 213, "Casting was not
                     // successful.", is a spell that went off and did nothing.
                     Messages.Add(1, 212);
-                    Utils.PlayClip2d(castFailed);
+                    PlayRefusalSound();
                     break;
                 case Skills.ESkillTestResult.Success:
                     wentOff = true;
                     // runes that worked go on the spell list, whatever happens to the spell next
                     AddToSpellList(i);
+                    if (IsMagicForbiddenAt(PlayerObject.Player.transform.position))
+                    {
+                        RefuseCastHere(i, false);
+                        break;
+                    }
+
                     if (TryBeginMousePrimedSpellAfterRuneSuccess(i, false) || MissileHasNoRoom(i, null))
                     {
                         break;
@@ -2440,12 +2600,19 @@ public class Magic : MonoBehaviour
 
                     PayMana(spells[i].cost);
                     bubbleTime = 2.0f;
+                    timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
                     TryCast(i);
                     castSpells[i] = true;
                     break;
                 case Skills.ESkillTestResult.CriticalSuccess:
                     wentOff = true;
                     AddToSpellList(i);
+                    if (IsMagicForbiddenAt(PlayerObject.Player.transform.position))
+                    {
+                        RefuseCastHere(i, false);
+                        break;
+                    }
+
                     if (TryBeginMousePrimedSpellAfterRuneSuccess(i, true) || MissileHasNoRoom(i, null))
                     {
                         break;
@@ -2460,6 +2627,7 @@ public class Magic : MonoBehaviour
                     // the longer bubble, which is only feedback.
                     PayMana(spells[i].cost);
                     bubbleTime = 3.0f;
+                    timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
                     TryCast(i);
                     castSpells[i] = true;
                     break;
@@ -2615,11 +2783,12 @@ public class Magic : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Casts spell i at once. The runes' wait is started by the rune cast that calls this, not here: a
+    /// potion, scroll, wand, food or trap has the items' wait or none (BeginItemSpell()).
+    /// </summary>
     public bool TryCast(int i, bool anonymous = false)
     {
-        // level / char level
-        timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
-
         // duration spell? Decided by the duration, not the icon: Curse has an icon, the one worn
         // Cursed items show, and was taken for a spell that lasts nothing, so its effect never ran.
         if (spells[i].duration > 0)
@@ -4134,11 +4303,8 @@ public class Magic : MonoBehaviour
             }
         }
 
-        if (LevelLoader.sLevelLoader.loadedLevel == 9)
-        {
-            return false;
-        }
-
+        // Level 9 does not take the mana away: there every spell is cast, paid and then refused
+        // (IsMagicForbiddenAt()).
         return true;
     }
 
@@ -4905,6 +5071,9 @@ public class Magic : MonoBehaviour
         lastIncrementedMana = System.Math.Max(data.lastIncrementedMana, PlayerData.sData.gameTime - 5 * 60);
         lastCheckedPermanentSpells = System.Math.Max(data.lastCheckedPermanentSpells, PlayerData.sData.gameTime - RegenerationSeconds);
         marksSet = true;
+        // the items' wait starts over on a load, as the original's does on a restore (UW.EXE 0x750ac,
+        // reset_game, UWEDIT.C)
+        timeBeforeItemSpellAgain = 0.0f;
 
         mousePrimedSpellIndex = -1;
         mousePrimedSpellWasCritical = false;

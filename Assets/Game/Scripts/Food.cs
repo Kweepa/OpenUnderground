@@ -29,7 +29,9 @@ public class Food : UUObject
     /// </summary>
     private void CastEnchantmentOnEating()
     {
-        if (isEnchanted && Enchantment.HasBit11(this))
+        // through the items' wait, like a potion (Magic.BeginItemSpell()): eaten too soon, the food
+        // is eaten and its spell lost
+        if (isEnchanted && Enchantment.HasBit11(this) && Magic.sMagic.BeginItemSpell(false) == Magic.EItemSpell.Cast)
         {
             Magic.sMagic.TryCastEnchantment(enchantmentNumber, anonymous: true);
         }

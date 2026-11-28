@@ -3099,6 +3099,13 @@ public class Critter : UUObject
     /// <summary>Whether the creature has a missile and a clear line to its target within 12 m.</summary>
     private bool HasShotLine(float distanceOffset)
     {
+        // No spell is started on a tile that forbids magic: UW.EXE 0x19d4f (crit_magik_attack, AI.C) asks
+        // UW.EXE 0x343a4 (anti_magic_p, SPELLS.C) of the creature's own tile. A sling or a bow is no spell.
+        if (CastsSpellMissile && IsOnNoMagicTile())
+        {
+            return false;
+        }
+
         if (HasProjectileWeapon || CastsFromRange)
         {
             // also needs to be close enough and have line of sight to the target
@@ -3118,6 +3125,17 @@ public class Critter : UUObject
         }
 
         return false;
+    }
+
+    /// <summary>Whether what the creature throws from afar is a spell: a cast, or a spell's missile.</summary>
+    private bool CastsSpellMissile => CastsFromRange
+        || GetProjectileType() is EObjectType.Fireball or EObjectType.LightningBolt or EObjectType.MagicMissile or EObjectType.Acid;
+
+    private bool IsOnNoMagicTile()
+    {
+        Vector2Int ownTile = TileOf(transform.position);
+        Tile here = LevelLoader.GetTile(ownTile.x, ownTile.y);
+        return here != null && here.NoMagic;
     }
 
     protected virtual EObjectType GetProjectileType()

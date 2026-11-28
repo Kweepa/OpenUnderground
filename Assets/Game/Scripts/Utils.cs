@@ -680,6 +680,28 @@ public class Utils
         return src;
     }
 
+    /// <summary>
+    /// Plays a 2d clip louder than one source can: a source's volume stops at 1, so copies are layered,
+    /// each at most 1, scheduled on the same sample so that they add up to the gain asked. For a clip
+    /// too quiet that cannot be remade. The 50 ms ahead is what the scheduling needs to start them together.
+    /// </summary>
+    public static void PlayClip2dWithGain(AudioClip clip, float gain)
+    {
+        if (clip == null)
+        {
+            return;
+        }
+
+        double start = AudioSettings.dspTime + 0.05;
+        for (float left = gain; left > 0.001f; left -= 1.0f)
+        {
+            AudioSource src = CreateClip2d(clip);
+            src.volume = ScaleEffectsVolume(Mathf.Min(left, 1.0f));
+            src.PlayScheduled(start);
+            Object.Destroy(src.gameObject, clip.length + 0.1f);
+        }
+    }
+
     public static AudioSource PlayClip2dWithPitch(AudioClip clip, float pitch)
     {
         AudioSource src = CreateClip2d(clip);
