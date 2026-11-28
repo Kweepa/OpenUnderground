@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Open, Strengthen Door and Name Enchantment wait for their target with the original's blue star instead of the red and white circle, which stays the cursor of the launched spells.
+
 - Potions, scrolls, wands and enchanted food have their own short wait, as in the original, and no longer hold up your next rune cast: one used too soon is wasted, and a readied wand shows a grey cursor until it can fire again. On level 9 and on the few tiles that forbid magic, spells are cast and paid for but fail with "Casting was not successful.", where level 9 used to show an empty mana flask.
 
 - Light, Magic Arrow, Lightning and twenty-one other spells now play their own sound instead of another spell's, and so does a creature's lightning bolt. A cast refused for your level or your mana makes the refusal sound, and a mage makes the summoning sound only when something comes.

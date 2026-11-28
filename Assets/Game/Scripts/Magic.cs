@@ -242,8 +242,8 @@ public class Magic : MonoBehaviour
 
     public const float ItemSpellWait = 765.0f / 256.0f;
 
-    /// <summary>The primed spell's cursor in grey, for a wand that is not ready to fire again.</summary>
-    private Texture2D greyPrimedCursorTex;
+    /// <summary>The readied spell's cursor in grey, for a wand not ready to fire again: target circle, then blue star.</summary>
+    private readonly Texture2D[] greyPrimedCursorTex = new Texture2D[2];
 
     /// <summary>
     /// How often a held cast key or button tries again: the original's every held key, no sooner than 30
@@ -1824,13 +1824,42 @@ public class Magic : MonoBehaviour
         return false;
     }
 
+    /// <summary>The cursor of a launched spell: the red and white target circle of CURSORS.GR.</summary>
+    private const int MissileSpellCursor = 9;
+
+    /// <summary>The cursor of a spell cast on an object: the blue star of CURSORS.GR.</summary>
+    private const int ObjectSpellCursor = 10;
+
+    /// <summary>
+    /// The cursor a readied spell waits with, as the original's: the blue star for the spells cast on an
+    /// object - Open, Strengthen Door, Name Enchantment, and Remove Trap were it readied (UW.EXE 0x359e5,
+    /// xt_spells, SPELLS.C) - and the target circle for the launched ones (UW.EXE 0x34418, do_spell,
+    /// SPELLS.C).
+    /// </summary>
+    private static int PrimedSpellCursor(string runes)
+    {
+        switch (runes)
+        {
+        case "EY":
+        case "SJ":
+        case "OWY":
+        case "AJ":
+            return ObjectSpellCursor;
+        default:
+            return MissileSpellCursor;
+        }
+    }
+
     private void ApplyPrimedSpellCursorTexture()
     {
         DataLoader dl = DataLoader.sDataLoader;
-        if (dl != null && dl.cursorTex != null && dl.cursorTex.Length > 9 && dl.cursorTex[9] != null)
+        int index = mousePrimedSpellIndex >= 0 && mousePrimedSpellIndex < spells.Count
+            ? PrimedSpellCursor(spells[mousePrimedSpellIndex].runes)
+            : MissileSpellCursor;
+        if (dl != null && dl.cursorTex != null && dl.cursorTex.Length > index && dl.cursorTex[index] != null)
         {
             bool wandWaiting = !ReferenceEquals(mousePrimedWand, null) && !ItemSpellReady;
-            SoftwareCursorOverlay.DefaultTextureOverride = wandWaiting ? GreyPrimedCursor(dl.cursorTex[9]) : dl.cursorTex[9];
+            SoftwareCursorOverlay.DefaultTextureOverride = wandWaiting ? GreyPrimedCursor(index, dl.cursorTex[index]) : dl.cursorTex[index];
         }
         else
         {
@@ -1838,10 +1867,11 @@ public class Magic : MonoBehaviour
         }
     }
 
-    /// <summary>The primed spell's cursor in grey, its transparent pixels kept, made once.</summary>
-    private Texture2D GreyPrimedCursor(Texture2D source)
+    /// <summary>A readied spell's cursor in grey, its transparent pixels kept, made once for each cursor.</summary>
+    private Texture2D GreyPrimedCursor(int index, Texture2D source)
     {
-        if (greyPrimedCursorTex == null)
+        int slot = index == ObjectSpellCursor ? 1 : 0;
+        if (greyPrimedCursorTex[slot] == null)
         {
             Color[] pixels = source.GetPixels();
             for (int p = 0; p < pixels.Length; ++p)
@@ -1851,16 +1881,16 @@ public class Magic : MonoBehaviour
                 pixels[p] = new Color(grey, grey, grey, c.a);
             }
 
-            greyPrimedCursorTex = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false)
+            greyPrimedCursorTex[slot] = new Texture2D(source.width, source.height, TextureFormat.RGBA32, false)
             {
                 filterMode = source.filterMode,
                 wrapMode = source.wrapMode
             };
-            greyPrimedCursorTex.SetPixels(pixels);
-            greyPrimedCursorTex.Apply();
+            greyPrimedCursorTex[slot].SetPixels(pixels);
+            greyPrimedCursorTex[slot].Apply();
         }
 
-        return greyPrimedCursorTex;
+        return greyPrimedCursorTex[slot];
     }
 
     /// <summary>Whether an item used now would cast: the items' wait is over.</summary>
