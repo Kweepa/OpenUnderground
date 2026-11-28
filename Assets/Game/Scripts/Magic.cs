@@ -2370,21 +2370,27 @@ public class Magic : MonoBehaviour
             {
                 // a held key: not at all (see the parameter)
             }
-            else if ((PlayerData.sData.charLevel + 1) / 2 < spells[i].circle && !Cheats.sCheats.castWithoutMana)
-            {
-                Messages.Add(1, 210);
-            }
-            else if ((!IsMagicAvailable() || PlayerData.sData.mana < spells[i].cost) && !Cheats.sCheats.castWithoutMana)
-            {
-                Messages.Add(1, 211);
-            }
             else if (timeBeforeCanCastAgain > 0.0f)
             {
                 // Too soon after the last cast the original prints nothing, it only plays a
                 // sound (UW.EXE 0x78e2e). Here that sound is lost under the cast sound of the
                 // spell just cast, so the refusal gets a line of its own, which the original's
-                // strings do not have: its message sound is what makes it heard.
+                // strings do not have: its message sound is what makes it heard. The wait is
+                // tested before the circle and the mana, as the original's gate, UW.EXE
+                // 0x78dd9 (try_cast, RUNES.C), tests it before anything else.
                 Messages.Add("You are not ready to cast that spell yet.");
+                Utils.PlayClip2d(castFailed);
+            }
+            else if ((PlayerData.sData.charLevel + 1) / 2 < spells[i].circle && !Cheats.sCheats.castWithoutMana)
+            {
+                // The original plays its refusal sound before each of messages 210 to 213,
+                // the circle and the mana included: UW.EXE 0x78ea5 (fail_spell, RUNES.C).
+                Messages.Add(1, 210);
+                Utils.PlayClip2d(castFailed);
+            }
+            else if ((!IsMagicAvailable() || PlayerData.sData.mana < spells[i].cost) && !Cheats.sCheats.castWithoutMana)
+            {
+                Messages.Add(1, 211);
                 Utils.PlayClip2d(castFailed);
             }
             else

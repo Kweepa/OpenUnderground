@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Light, Magic Arrow, Lightning and twenty-one other spells now play their own sound instead of another spell's, and so does a creature's lightning bolt. A cast refused for your level or your mana makes the refusal sound, and a mage makes the summoning sound only when something comes.
+
 - Blows sound as they end, yours and the creatures': a whoosh when the defence turns one aside, a clink or a clang when metal armour takes it whole, a thump on other armour, and the sound of struck flesh, louder the harder it hurts. An arrow trap whooshes as it fires, a closing door thumps against its frame and a portcullis clangs shut. Lurkers splash as they swim and the Slasher of Veils has footsteps. A door too strong to break is always hit, with sparks and a sound, instead of seeming to be missed. The shrines' hum and the fire elemental's roar are much quieter, and the inventory, stats and magic panels slide in and out with a sound, which Panel sounds in the audio options turns off.
 
 - Moving is closer to the original: you swim and fly as fast as there and levitate as slowly, wade through lava at half your walk, sprint up to the original's walking pace, step sideways and back at about half your forward speed, Ctrl slows every direction, in flight too, and a jump keeps its take-off speed even if you swing. In water the view sways with your strokes as in the original.
