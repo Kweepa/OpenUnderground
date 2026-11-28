@@ -1648,10 +1648,23 @@ public class UUObject : LevelObject
         return 3.0f;
     }
 
-    protected bool UseEnchantedScrollOrPotion(bool anonymous = false)
+    /// <summary>
+    /// Casts the spell of an item used from the pack, through the items' wait (Magic.BeginItemSpell()).
+    /// Returns whether the use is spent: false only when it is too soon, so that a wand keeps its charge
+    /// (itemKept); a potion or a scroll is used up either way.
+    /// </summary>
+    protected bool UseEnchantedScrollOrPotion(bool anonymous = false, bool itemKept = false)
     {
         if (!String.IsNullOrEmpty(enchantmentName))
         {
+            switch (Magic.sMagic.BeginItemSpell(itemKept))
+            {
+            case Magic.EItemSpell.TooSoon:
+                return false;
+            case Magic.EItemSpell.Forbidden:
+                return true;
+            }
+
             // all potions and wands accounted for
 
             if (enchantmentNumber == Magic.StringIndexManaBoost)
