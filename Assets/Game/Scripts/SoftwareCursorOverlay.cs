@@ -266,13 +266,15 @@ public class SoftwareCursorOverlay : MonoBehaviour
     /// (<paramref name="guiX"/>, <paramref name="guiY"/>), <paramref name="crossScaleX"/> pixels to a texel across:
     /// 3 for the free pointer here, 5 for the crosshair in <see cref="Interaction"/>. Cursor 0 (16x15) has its cross
     /// on column 7, half a texel left of the bitmap's middle, so a primed spell's circle centred on the same point
-    /// sat off the cross. Placed on whole pixels.
+    /// sat off the cross. The blue star of a spell cast on an object (12x11) has its centre on column 5, half a
+    /// texel left of its middle too, so a bitmap of even width is moved right by half a texel. Placed on whole pixels.
     /// </summary>
     private static void DrawOnCross(Texture2D tex, float guiX, float guiY, float crossScaleX)
     {
         float w = UiScale.S(3f * tex.width);
         float h = UiScale.S(3.6f * tex.height);
-        float x = Mathf.Round(guiX - UiScale.S(0.5f * crossScaleX) - w * 0.5f);
+        float evenWidth = tex.width % 2 == 0 ? UiScale.S(0.5f * 3f) : 0f;
+        float x = Mathf.Round(guiX - UiScale.S(0.5f * crossScaleX) - w * 0.5f + evenWidth);
         float y = Mathf.Round(guiY - h * 0.5f);
         UiScale.DrawTexture(new Rect(x, y, w, h), tex);
     }
