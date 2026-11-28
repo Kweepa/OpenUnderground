@@ -43,6 +43,14 @@ public class Door : Lockable
     public AudioClip doorShutClip;
     public AudioClip hitSound;
 
+    /// <summary>
+    /// Played when a closing door comes to rest, the original's sound 12 (Doorslam), which ends every
+    /// closing, the portcullis's too, and no opening (UW.EXE 0x3a359 (toast_animobj, EFFECT.C)). The door's
+    /// own shut clip ends in the click of its latch; this is the thump of the door against its frame.
+    /// </summary>
+    public AudioClip doorClosedClip;
+    public float doorClosedVolume = 1.0f;
+
     public CutscenePlayer arialCutscene;
 
     public bool spiked;
@@ -82,7 +90,12 @@ public class Door : Lockable
             }
             else
             {
+                bool wasOpen = openAmount > 0.0f;
                 openAmount = Mathf.MoveTowards(openAmount, 0.0f, 2.5f * Time.deltaTime);
+                if (wasOpen && openAmount <= 0.0f && doorClosedClip != null)
+                {
+                    Utils.PlayClip(doorClosedClip, transform.position, doorClosedVolume);
+                }
             }
 
             if (hinge != null)
@@ -1092,70 +1105,75 @@ public class Door : Lockable
 
     public override void TryDamage(int damage, Skills.ESkillTestResult result)
     {
-        if (quality != 63 && qualityClass < 3) // otherwise unbreakable
+        // Every door answers a blow, one that cannot break too: the original plays its hit sound at the
+        // door before any damage and shows the puff of a blow that did damage, and only then does
+        // damage_object refuse an unbreakable door (UW.EXE 0x24cb5 (do_damage, COMBAT.C), 0x25f97
+        // (damage_object, DAMAGE.C)). Here the sparks and the hit sound came only on a breakable door, so a
+        // blow on a strong one looked like a miss.
+        int appliedDamage = damage >> qualityClass;
+
+        // Spawn sparks on the door face closest to the player (front or back only)
+        if (cachedDoorCollider != null && ParticleSpawner.sParticleSpawner != null)
         {
-            int appliedDamage = damage >> qualityClass;
-
-            // Spawn sparks on the door face closest to the player (front or back only)
-            if (cachedDoorCollider != null && ParticleSpawner.sParticleSpawner != null)
+            Vector3 playerPosition = PlayerObject.Player.mainCamera.transform.position;
+            Vector3 doorCenter = cachedDoorCollider.transform.TransformPoint(cachedDoorCollider.center);
+            Vector3 doorSize = Vector3.Scale(cachedDoorCollider.size, cachedDoorCollider.transform.lossyScale);
+            
+            // Calculate which front/back face is closest to player
+            Vector3 toPlayer = playerPosition - doorCenter;
+            Vector3 localToPlayer = cachedDoorCollider.transform.InverseTransformDirection(toPlayer);
+            
+            // Use front or back face based on Z component
+            Vector3 faceNormal = localToPlayer.z > 0 ? cachedDoorCollider.transform.forward : -cachedDoorCollider.transform.forward;
+            Vector3 faceBase = doorCenter + faceNormal * (doorSize.z * 0.5f);
+            
+            // Determine if door is wooden based on texture index
+            EParticleType particleType = EParticleType.SparkSplat;
+            
+            int doorTypeIndex = GetDoorTypeIndex();
+            // 6 is portcullis, 7 is secret door - always use spark for these
+            if (doorTypeIndex != 6 && doorTypeIndex != 7)
             {
-                Vector3 playerPosition = PlayerObject.Player.mainCamera.transform.position;
-                Vector3 doorCenter = cachedDoorCollider.transform.TransformPoint(cachedDoorCollider.center);
-                Vector3 doorSize = Vector3.Scale(cachedDoorCollider.size, cachedDoorCollider.transform.lossyScale);
-                
-                // Calculate which front/back face is closest to player
-                Vector3 toPlayer = playerPosition - doorCenter;
-                Vector3 localToPlayer = cachedDoorCollider.transform.InverseTransformDirection(toPlayer);
-                
-                // Use front or back face based on Z component
-                Vector3 faceNormal = localToPlayer.z > 0 ? cachedDoorCollider.transform.forward : -cachedDoorCollider.transform.forward;
-                Vector3 faceBase = doorCenter + faceNormal * (doorSize.z * 0.5f);
-                
-                // Determine if door is wooden based on texture index
-                EParticleType particleType = EParticleType.SparkSplat;
-                
-                int doorTypeIndex = GetDoorTypeIndex();
-                // 6 is portcullis, 7 is secret door - always use spark for these
-                if (doorTypeIndex != 6 && doorTypeIndex != 7)
+                Level level = GetLevel();
+                if (level != null)
                 {
-                    Level level = GetLevel();
-                    if (level != null)
+                    int textureIndex = GetTextureIndex(level, doorTypeIndex);
+                    
+                    // hardcoded values to identify wooden doors
+                    bool isWoodenDoor = textureIndex is 0 or 1 or 2 or 7 or 8;
+                    if (isWoodenDoor)
                     {
-                        int textureIndex = GetTextureIndex(level, doorTypeIndex);
-                        
-                        // hardcoded values to identify wooden doors
-                        bool isWoodenDoor = textureIndex is 0 or 1 or 2 or 7 or 8;
-                        if (isWoodenDoor)
-                        {
-                            particleType = EParticleType.WoodSplat;
-                        }
+                        particleType = EParticleType.WoodSplat;
                     }
                 }
+            }
+            
+            // Spawn each particle with randomized position
+            int numSparks = Mathf.Min(1 + appliedDamage, 9);
+            for (int i = 0; i < numSparks; ++i)
+            {
+                // 60-80% up, 25-75% across (X axis) - randomized for each particle
+                float upPercent = Random.Range(0.6f, 0.8f);
+                float acrossPercent = Random.Range(0.25f, 0.75f);
+                Vector3 sparkPosition = faceBase;
+                sparkPosition += cachedDoorCollider.transform.up * (doorSize.y * (upPercent - 0.5f));
+                sparkPosition += cachedDoorCollider.transform.right * (doorSize.x * (acrossPercent - 0.5f));
                 
-                // Spawn each particle with randomized position
-                int numSparks = Mathf.Min(1 + appliedDamage, 9);
-                for (int i = 0; i < numSparks; ++i)
+                // Push out 0.1m from the face
+                sparkPosition += faceNormal * 0.1f;
+                
+                GameObject particle = ParticleSpawner.SpawnParticle(particleType, sparkPosition);
+                if (particle == null)
                 {
-                    // 60-80% up, 25-75% across (X axis) - randomized for each particle
-                    float upPercent = Random.Range(0.6f, 0.8f);
-                    float acrossPercent = Random.Range(0.25f, 0.75f);
-                    Vector3 sparkPosition = faceBase;
-                    sparkPosition += cachedDoorCollider.transform.up * (doorSize.y * (upPercent - 0.5f));
-                    sparkPosition += cachedDoorCollider.transform.right * (doorSize.x * (acrossPercent - 0.5f));
-                    
-                    // Push out 0.1m from the face
-                    sparkPosition += faceNormal * 0.1f;
-                    
-                    GameObject particle = ParticleSpawner.SpawnParticle(particleType, sparkPosition);
-                    if (particle == null)
-                    {
-                        Utils.CreateFallbackSplat(sparkPosition, SplatType.Spark);
-                    }
+                    Utils.CreateFallbackSplat(sparkPosition, SplatType.Spark);
                 }
-
-                Utils.PlayClip2d(hitSound);
             }
 
+            Utils.PlayClip2d(hitSound);
+        }
+
+        if (quality != 63 && qualityClass < 3) // otherwise unbreakable
+        {
             // The spike takes the blow first, and while it has strength left the door loses nothing
             // and cannot break: UW.EXE 0x25f97 (damage_object, DAMAGE.C), after the shift by the
             // quality class, and what is left of a blow over the spike's strength is lost. So a

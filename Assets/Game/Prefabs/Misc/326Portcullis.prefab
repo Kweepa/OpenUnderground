@@ -199,6 +199,8 @@ MonoBehaviour:
   cachedDoorCollider: {fileID: 0}
   doorOpenClip: {fileID: 8300000, guid: 371b20ab24cf3db45bf38e4244ceb972, type: 3}
   doorShutClip: {fileID: 8300000, guid: 371b20ab24cf3db45bf38e4244ceb972, type: 3}
+  doorClosedClip: {fileID: 8300000, guid: fe1355f887df5b846a7d874961bd1c59, type: 3}
+  doorClosedVolume: 1
   arialCutscene: {fileID: 8637131845431467200, guid: cfbb6522d81699d4ab8d9bfcb4df9ac3,
     type: 3}
   spiked: 0

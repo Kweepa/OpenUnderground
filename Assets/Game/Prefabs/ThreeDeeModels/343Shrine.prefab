@@ -263,8 +263,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   audioSource: {fileID: 5167356911889867947}
-  visibleVolume: 1
-  hiddenVolume: 0.2
+  visibleVolume: 0.25
+  hiddenVolume: 0.05
   transitionSpeed: 1
 --- !u!1 &8346319821982625950
 GameObject:

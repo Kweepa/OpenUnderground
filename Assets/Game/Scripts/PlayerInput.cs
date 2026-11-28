@@ -83,6 +83,14 @@ public static class PlayerInput
     public static bool KeepMusicOnMap => PlayerPrefs.GetInt("Options_KeepMusicOnMap", 1) == 1;
 
     /// <summary>
+    /// Whether the inventory, stats and magic panels make their slide sound (Inventory.SoundPanelSlide()).
+    /// On unless the player turns it off: some may find it a nuisance, the user's words of 28 November 2026.
+    /// </summary>
+    public const string PanelSoundKey = "Options_PanelSound";
+
+    public static bool PanelSound => PlayerPrefs.GetInt(PanelSoundKey, 1) == 1;
+
+    /// <summary>
     /// The longest stretch of quiet left between two ambient tracks, in seconds. Zero means none,
     /// and the tracks run back to back the way they used to.
     /// </summary>

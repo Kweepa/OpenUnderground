@@ -202,8 +202,8 @@ MonoBehaviour:
   equip: {fileID: 8300000, guid: ef9add06a61c83e4da4f0a8884d54ccd, type: 3}
   unequip: {fileID: 8300000, guid: faf6a1ff549174a42a93ff846bfaf9a3, type: 3}
   place: {fileID: 8300000, guid: 3306a84f0b3d2964ca0c236b2ea5474f, type: 3}
-  slideIn: {fileID: 0}
-  slideOut: {fileID: 0}
+  slideIn: {fileID: 8300000, guid: 68558c0b19fb4ea7a4dd44d0515e1e48, type: 3}
+  slideOut: {fileID: 8300000, guid: 68558c0b19fb4ea7a4dd44d0515e1e48, type: 3}
   combine: {fileID: 8300000, guid: 05f26577ae4f7e242ae503e02d3043f4, type: 3}
   fail: {fileID: 8300000, guid: f51d31f4e84a2f2409ec2db198a418cd, type: 3}
   throwClip: {fileID: 8300000, guid: 12e21eb571c349e429aef2dc8143c96a, type: 3}

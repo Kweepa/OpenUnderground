@@ -2132,7 +2132,7 @@ public class Critter : UUObject
                         AudioClip clip = category.GetRandomClip();
                         if (clip != null)
                         {
-                            AudioSource src = Utils.PlayClipOccluded(clip, transform.position, category.volume);
+                            AudioSource src = Utils.PlayClipOccluded(clip, SoundOrigin, category.volume);
                             if (src != null)
                             {
                                 float basePitch = category.pitch;
@@ -2184,6 +2184,135 @@ public class Critter : UUObject
             }
         }
         return false;
+    }
+
+    /// <summary>
+    /// Where this creature's own sounds start: a little above its feet. The transform is at the feet, on
+    /// the floor (a lurker's on the water's surface, where Lurker.Update() lays its ripple), and the ray
+    /// Utils.PlayClipOccluded() casts from the camera to a point on the floor's plane can meet the floor
+    /// at its very end, which muffles a creature in plain sight as if it stood behind a wall.
+    /// </summary>
+    private Vector3 SoundOrigin => transform.position + SoundLift * Vector3.up;
+
+    private const float SoundLift = 0.25f;
+
+    // The volume of the original's hit: SOUNDS.DAT's velocity, 72, over the MIDI maximum, 127.
+    private const float BlowLandedVelocity = 72.0f;
+
+    /// <summary>How a blow or a missile ended, for its sound.</summary>
+    public enum EBlowEnd
+    {
+        Evaded,   // the roll failed: the defence turned it aside
+        Absorbed, // it landed and the armour took all of it
+        Landed,   // it landed and hurt, or was too weak to hurt at all
+    }
+
+    /// <summary>The end of a blow whose damage was <paramref name="beforeArmour"/> before armour and <paramref name="afterArmour"/> after.</summary>
+    public static EBlowEnd BlowEnd(int beforeArmour, int afterArmour)
+    {
+        return afterArmour <= 0 && beforeArmour > 0 ? EBlowEnd.Absorbed : EBlowEnd.Landed;
+    }
+
+    /// <summary>
+    /// The sound of a blow or a missile meeting someone, the player (<paramref name="onPlayer"/>, heard
+    /// centred) or a creature at <paramref name="at"/>. The user's rule of 28 November 2026, for both sides:
+    /// a blow the defence turns aside whooshes; one the armour takes whole rings on metal (a clink or a
+    /// clang at random) and thumps on anything else (one of two thumps at random); one that hurts strikes
+    /// flesh (one of four punches at random), louder with the damage as the original's sound 4, Hit
+    /// (velocity 72 plus four times the damage,
+    /// UW.EXE 0x24cb5 (do_damage, COMBAT.C)). The original itself plays the hit on every blow that lands
+    /// and a clink or a thump on one that misses (UW.EXE 0x25039 (do_miss)).
+    /// </summary>
+    public static void PlayBlowSound(Vector3 at, bool onPlayer, EBlowEnd end, bool metal, int damage)
+    {
+        DataLoader data = DataLoader.sDataLoader;
+        AudioClip clip;
+        float volume;
+        switch (end)
+        {
+        case EBlowEnd.Evaded:
+            clip = data.blowEvaded.clip;
+            volume = data.blowEvaded.volume;
+            break;
+        case EBlowEnd.Absorbed:
+            DataLoader.VolumedClip[] choices = metal ? data.blowOnMetal : data.blowOnArmour;
+            if (choices == null || choices.Length == 0)
+            {
+                return;
+            }
+
+            DataLoader.VolumedClip pick = choices[Random.Range(0, choices.Length)];
+            clip = pick.clip;
+            volume = pick.volume;
+            break;
+        default:
+            if (data.blowLanded == null || data.blowLanded.Length == 0)
+            {
+                return;
+            }
+
+            DataLoader.VolumedClip hurt = data.blowLanded[Random.Range(0, data.blowLanded.Length)];
+            clip = hurt.clip;
+            volume = hurt.volume * Mathf.Min(BlowLandedVelocity + 4.0f * Mathf.Max(0, damage), 127.0f) / 127.0f;
+            break;
+        }
+
+        if (onPlayer)
+        {
+            Utils.PlayClip2d(clip, volume, false);
+        }
+        else
+        {
+            Utils.PlayClipOccluded(clip, at, volume);
+        }
+    }
+
+    /// <summary>
+    /// The sound of a blow or a missile meeting this creature. Its armour rings as metal when its armour
+    /// kind, bits 4-5 of critterStats byte 0x10, is 1 - the goblins, mountainmen, fighters and outcast in
+    /// mail or plate, the stone and metal golems - the original's own split of hard targets; except for the
+    /// skeleton, the earth golem and the Slasher of Veils, which have that kind and no metal to ring
+    /// (bone, earth, a demon's hide: the user's exception of 28 November 2026, for the sound only).
+    /// </summary>
+    public void PlayBlowSound(EBlowEnd end, int damage)
+    {
+        bool metal = ((stats.Category >> 4) & 3) == 1
+            && type is not (EObjectType.Skeleton or EObjectType.EarthGolem or EObjectType.SlasherOfVeils);
+        PlayBlowSound(SoundOrigin, false, end, metal, damage);
+    }
+
+    /// <summary>The same for the player, struck on <paramref name="bodyPart"/>.</summary>
+    public static void PlayBlowSoundOnPlayer(EBlowEnd end, EBodyPart bodyPart, int damage)
+    {
+        PlayBlowSound(Vector3.zero, true, end, PlayerWearsMetalOn(bodyPart), damage);
+    }
+
+    /// <summary>
+    /// Whether metal covers a body part of the player: mail, plate, a chain cowl, the helmet or a crown on it,
+    /// or a buckler, tower, shiny or jeweled shield in the shield hand for the torso and the arms, which a
+    /// shield covers (Inventory.GetArmourByBodyPart()); the wooden and the small shield are wood. The
+    /// user's list, 28 November 2026.
+    /// </summary>
+    private static bool PlayerWearsMetalOn(EBodyPart bodyPart)
+    {
+        UUObject[] worn = Inventory.sInv.invSlotContents;
+        bool metal = bodyPart switch
+        {
+            EBodyPart.Head => IsMetal(worn[(int)EInvSlot.Head]),
+            EBodyPart.Torso => IsMetal(worn[(int)EInvSlot.Torso]),
+            EBodyPart.Arms => IsMetal(worn[(int)EInvSlot.Hands]),
+            _ => IsMetal(worn[(int)EInvSlot.Legs]) || IsMetal(worn[(int)EInvSlot.Feet]),
+        };
+        return metal || (bodyPart is EBodyPart.Torso or EBodyPart.Arms && IsMetal(Inventory.sInv.GetShieldHandPiece(armourOnly: true)));
+    }
+
+    private static bool IsMetal(UUObject piece)
+    {
+        return piece != null && piece.type is EObjectType.MailShirt or EObjectType.Breastplate or EObjectType.MailLeggings
+            or EObjectType.PlateLeggings or EObjectType.ChainGauntlets or EObjectType.PlateGauntlets or EObjectType.ChainBoots
+            or EObjectType.PlateBoots or EObjectType.ChainCowl or EObjectType.Helmet or EObjectType.CrownA or EObjectType.CrownB
+            or EObjectType.CrownC or EObjectType.Buckler or EObjectType.TowerShield or EObjectType.ShinyShield
+            or EObjectType.JeweledShield;
     }
 
     private bool flinchSoundChecked;
@@ -4072,6 +4201,8 @@ public class Critter : UUObject
         }
 
         distanceToPlayer = Mathf.Sqrt(distanceToPlayer);
+
+        StepWithoutFootstepEvents();
 
         // Still on its way: keep the warning music alive. These four
         // states are a creature that has the player and is closing on him without having swung
@@ -7419,7 +7550,14 @@ public class Critter : UUObject
         {
         case Skills.ESkillTestResult.CriticalFailure:
         case Skills.ESkillTestResult.Failure:
-            // play sound
+            if (attackTarget == null)
+            {
+                PlayBlowSoundOnPlayer(EBlowEnd.Evaded, bodyPart, 0);
+            }
+            else
+            {
+                attackTarget.PlayBlowSound(EBlowEnd.Evaded, 0);
+            }
             break;
         default:
             if (attackTarget == null)
@@ -7428,12 +7566,17 @@ public class Critter : UUObject
                 // creature's venom - the higher of the two, never added - unless the player
                 // resists poison (UW.EXE 0x259ee at 0x25aba-0x25afc).
                 bool poisoning = poison > PlayerData.sData.poison && PlayerObject.TryPoison(poison);
-                damage = PlayerObject.EasyCut(PlayerObject.Player.AbsorbWithArmour(damage, bodyPart));
+                int beforeArmour = damage;
+                damage = PlayerObject.Player.AbsorbWithArmour(damage, bodyPart);
+                PlayBlowSoundOnPlayer(BlowEnd(beforeArmour, damage), bodyPart, damage);
+                damage = PlayerObject.EasyCut(damage);
                 PlayerObject.Player.DamageFromBlow(result, damage, poisoning ? EDamageType.Poison : EDamageType.Damage, Resistance.Blow);
             }
             else
             {
+                int beforeArmour = damage;
                 damage = attackTarget.AbsorbWithArmour(damage, bodyPart);
+                attackTarget.PlayBlowSound(BlowEnd(beforeArmour, damage), damage);
                 attackTarget.TryDamage(damage, result, Resistance.Blow);
             }
             break;
@@ -8095,23 +8238,107 @@ public class Critter : UUObject
 
     protected void Footstep(string boneName)
     {
-        Transform t = transform;
+        PlayFootstep(boneName);
+    }
+
+    /// <summary>One footstep at the bone, or above the feet without one; the clip's length, 0 for none.</summary>
+    private float PlayFootstep(string boneName)
+    {
+        Vector3 at = SoundOrigin;
         if (boneName.Length > 0)
         {
-            t = Utils.FindDeepChild(t, boneName);
+            Transform bone = Utils.FindDeepChild(transform, boneName);
+            if (bone != null)
+            {
+                at = bone.position;
+            }
         }
 
-        foreach (var category in GetSounds())
+        CritterSoundCategory[] sounds = GetSounds();
+        if (sounds == null)
+        {
+            return 0.0f;
+        }
+
+        foreach (var category in sounds)
         {
             if (category.soundType == CritterSoundType.Footstep)
             {
                 AudioClip clip = category.GetRandomClip();
                 if (clip != null)
                 {
-                    Utils.PlayClipOccluded(clip, t.position, 10.0f, AudioRolloffMode.Linear, category.volume);
+                    Utils.PlayClipOccluded(clip, at, 10.0f, AudioRolloffMode.Linear, category.volume);
+                    return clip.length;
                 }
                 break;
             }
+        }
+
+        return 0.0f;
+    }
+
+    private bool footstepEventsChecked;
+    private bool footstepEvents;
+    private int stepHalfCycle = -1;
+    private float stepBusyUntil;
+
+    /// <summary>Whether a clip of this creature's animator plays a footstep, as a walk clip does.</summary>
+    private bool HasFootstepEvents()
+    {
+        if (!footstepEventsChecked)
+        {
+            footstepEventsChecked = true;
+            RuntimeAnimatorController controller = cachedAnimator != null ? cachedAnimator.runtimeAnimatorController : null;
+            if (controller != null)
+            {
+                foreach (AnimationClip clip in controller.animationClips)
+                {
+                    foreach (AnimationEvent clipEvent in clip.events)
+                    {
+                        // Most walkers step through PlaySound("Footstep"), a few through Footstep()
+                        footstepEvents |= clipEvent.functionName == nameof(Footstep)
+                            || (clipEvent.functionName == nameof(PlaySound) && clipEvent.stringParameter == nameof(CritterSoundType.Footstep));
+                    }
+                }
+            }
+        }
+
+        return footstepEvents;
+    }
+
+    /// <summary>
+    /// Footsteps for a creature whose sound data has them and whose clips never play one: the two
+    /// lurkers, whose swim has a clip of its own, and the Slasher of Veils. The original plays a moving
+    /// creature's sound on the odd frames of its four-frame walk sequence (UW.EXE 0x1b8fa (critter_mv,
+    /// AI.C)): the lurkers' is a splash, sound 5, the Slasher's the two steps, 1 and 2. Here a step comes at
+    /// each half of the Walk or Run clip, and not before the last one is three quarters through, so the
+    /// lurkers' long swim clip does not pile up on itself.
+    /// </summary>
+    private void StepWithoutFootstepEvents()
+    {
+        if (cachedAnimator == null || cachedAnimator.speed <= 0.0f || !HasSound(CritterSoundType.Footstep) || HasFootstepEvents())
+        {
+            return;
+        }
+
+        AnimatorStateInfo clipState = cachedAnimator.GetCurrentAnimatorStateInfo(0);
+        if (!clipState.IsName("Walk") && !clipState.IsName("Run"))
+        {
+            stepHalfCycle = -1;
+            return;
+        }
+
+        int halfCycle = Mathf.FloorToInt(clipState.normalizedTime * 2.0f);
+        if (halfCycle == stepHalfCycle)
+        {
+            return;
+        }
+
+        bool first = stepHalfCycle < 0;
+        stepHalfCycle = halfCycle;
+        if (!first && Time.time >= stepBusyUntil)
+        {
+            stepBusyUntil = Time.time + 0.75f * PlayFootstep("");
         }
     }
 

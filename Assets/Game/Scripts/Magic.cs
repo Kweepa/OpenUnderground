@@ -137,6 +137,7 @@ public class Magic : MonoBehaviour
     public static Magic sMagic;
 
     private float lerpIn;
+    private float slideTarget;
     private float holdTime;
     private int index;
 
@@ -1592,6 +1593,7 @@ public class Magic : MonoBehaviour
         }
 
         float lerpTarget = holdTime > 0.0f ? 1.0f : 0.0f;
+        Inventory.SoundPanelSlide(ref slideTarget, lerpTarget);
         lerpIn = Utils.DampedApproachUnscaledTime(lerpIn, lerpTarget, 0.2f);
 
         for (int i = activeSpells.Count - 1; i >= 0; --i)

@@ -94,6 +94,23 @@ public class Trap : UUObject
                         arrow.WorldInitialize(t, t.x, t.y);
                         arrow.PostLoadInitialize();
                         Debug.Log($"Trap spawned {arrow.name} ({typeToCreate})");
+
+                        // Level 5's crossbow-bolt trap (object 563) hangs near the ceiling, and its bolt came
+                        // down on the player from above, too fast to be seen. Ours, the user's choice of
+                        // 28 November 2026: it leaves from tile 19,48, in front of him as he steps on the
+                        // trigger at 19,51, at the height it is aimed at, so it flies flat toward him.
+                        if (originalLevel == 5 && objectIndex == 563 && PlayerObject.Player != null)
+                        {
+                            Vector3 start = LevelLoader.GetTile(19, 48).GetCenter();
+                            start.y = PlayerObject.Player.transform.position.y + 1.0f;
+                            arrow.transform.position = start;
+                            Physics.SyncTransforms();
+                        }
+
+                        // Whatever it throws leaves with the original's sound 10 (Whoosh): the trap fires it
+                        // through the routine every missile takes (UW.EXE 0x27ef1 (missile_fire, MISSILE.C),
+                        // from trap_fire).
+                        Utils.PlayClipOccluded(DataLoader.sDataLoader.missileLaunched, arrow.transform.position);
                         
                         // Check if spawned object is a rock/boulder and spawn ceiling dust
                         if (typeToCreate is EObjectType.LargeBoulder or EObjectType.MediumBoulder)

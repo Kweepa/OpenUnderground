@@ -2467,13 +2467,19 @@ public class PlayerObject : MonoBehaviour
             }
             flinch = flinch && !PlayerData.sData.dead;
 
-            DamageFlash flash = mainCamera.GetComponentInChildren<DamageFlash>();
+            // A blow the armour takes whole costs nothing, and shows and sounds as nothing but the armour
+            // (Critter.PlayBlowSound()): no flash, no grunt, no rumble, no flinch. It flashed and grunted
+            // with the hit points unchanged.
+            bool hurt = damage > 0;
+            flinch = flinch && hurt;
+
+            DamageFlash flash = hurt ? mainCamera.GetComponentInChildren<DamageFlash>() : null;
             if (flash != null)
             {
                 flash.Flash(damage / 4.0f + (result == Skills.ESkillTestResult.CriticalSuccess ? 0.5f : 0.0f), damageType);
             }
 
-            if (shake)
+            if (shake && hurt)
             {
                 if (flinch)
                 {
@@ -2488,7 +2494,7 @@ public class PlayerObject : MonoBehaviour
                 blowNoiseTime = Mathf.Max(blowNoiseTime, 0.25f * damage);
             }
 
-            if (grunt)
+            if (grunt && hurt)
             {
                 PlayDamageGrunt(Math.Min(0.75f + damage / 8.0f, 1.0f), flinch);
             }

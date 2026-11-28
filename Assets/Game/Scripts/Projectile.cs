@@ -521,7 +521,11 @@ public class Projectile : UUObject
                     // Missiles and melee share the damage routine in the original (UW.EXE
                     // 0x259e7 and 0x2527e), so armour soaks an arrow exactly as it soaks a
                     // swing, by the protection covering wherever it struck.
-                    damage = PlayerObject.EasyCut(player.AbsorbWithArmour(damage, transform.position.y));
+                    EBodyPart struck = player.PickBodyPart(transform.position.y);
+                    int beforeArmour = damage;
+                    damage = player.AbsorbWithArmour(damage, struck);
+                    Critter.PlayBlowSoundOnPlayer(Critter.BlowEnd(beforeArmour, damage), struck, damage);
+                    damage = PlayerObject.EasyCut(damage);
                     if (damage > 0)
                     {
                         player.Damage(Skills.ESkillTestResult.Success, damage, EDamageType.Damage, mask);
@@ -535,7 +539,9 @@ public class Projectile : UUObject
                         // Same routine as a swing in the original (UW.EXE 0x259e7 and 0x2527e both
                         // call 0x24cb5), and the missile path picks a body part of its own before
                         // it gets there (0x25988), so a creature's armour soaks an arrow too.
+                        int beforeArmour = damage;
                         damage = critter.AbsorbWithArmour(damage, transform.position.y);
+                        critter.PlayBlowSound(Critter.BlowEnd(beforeArmour, damage), damage);
                         critter.TryDamage(damage, Skills.ESkillTestResult.Success, mask);
                         if (projectileOwner == PlayerObject.Player.gameObject)
                         {
