@@ -2,6 +2,10 @@
 
 ## Next release
 
+- Goldthirst keeps only gold: the coins he carries are gold as well as his piles, the six at his feet hold 21 to 23 coins each, a full heap, and a game saved before this gets them too.
+
+- Piles of coins show how many coins they hold, on the floor and in the pack: one, two or three coins, then a small heap, a larger one and the full heap from 21. A single silver coin showed two coins, and a gold pile of a hundred showed three.
+
 - A shield or ring of Toughness now protects the arms as well as the torso. The original gave the torso its value twice and the arms nothing, a slip the remake had copied.
 
 - A save that fails now says so and leaves the save it would have replaced as it was, and a save that cannot be loaded says so instead of leaving you stuck: if a load fails halfway, you go back to the title screen to choose another. A save that lost its small header file shows in the list again, the game menu no longer opens on a dead character, and a creature already dead no longer dies a second time with a second victory fanfare.

@@ -402,13 +402,17 @@ public class LevelLoader : MonoBehaviour
         switch (loadedLevel)
         {
         case 2:
-            // Ours, not the original's: the piles of coins around Goldthirst and in his treasure room, the one the golem
-            // guards, are gold coins instead of common ones. The dwarf king loves gold and would not keep silver about
-            // him. Same value (3) and the same counts, so nothing else changes.
-            if (objectIndex is >= 610 and <= 615 or 764 or 765 or 941 or 951 or 952 or 953 or 986
-                && (objData[0] & 0x1ff) == (int)EObjectType.Coin)
+            // Ours, not the original's: Goldthirst's piles are gold coins, the six at his feet full heaps
+            // (Coin.IsGoldthirstsPile(), Coin.GoldthirstsFeetCount()).
+            if (Coin.IsGoldthirstsPile(loadedLevel, objectIndex) && (objData[0] & 0x1ff) == (int)EObjectType.Coin)
             {
                 objData[0] = (ushort)((objData[0] & ~0x1ff) | (int)EObjectType.GoldCoin);
+                // the count is the link field, ten bits above the owner's six
+                int feet = Coin.GoldthirstsFeetCount(objectIndex);
+                if (feet > 0)
+                {
+                    objData[3] = (ushort)((objData[3] & 0x3f) | (feet << 6));
+                }
             }
             break;
         case 7:
