@@ -7,6 +7,10 @@ public class ProjectileSaveData : UUObjectSaveData
     // Projectile-specific state
     public bool doDamage;
     public bool isPlayerProjectile;  // For collision layers and skill checks
+    // the creature that shot it, by its object index on the missile's level; 0, none, for the
+    // player's missiles and in an older save
+    public int shooterIndex;
+    public bool createdByCursedEntity;
 }
 
 public class Projectile : UUObject
@@ -698,6 +702,9 @@ public class Projectile : UUObject
         {
             projData.doDamage = doDamage;
             projData.isPlayerProjectile = (projectileOwner == PlayerObject.Player?.gameObject);
+            projData.shooterIndex = !projData.isPlayerProjectile && projectileOwner != null
+                && projectileOwner.TryGetComponent(out Critter shooter) ? shooter.objectIndex : 0;
+            projData.createdByCursedEntity = createdByCursedEntity;
         }
     }
 
@@ -708,9 +715,31 @@ public class Projectile : UUObject
         if (data is ProjectileSaveData projData)
         {
             doDamage = projData.doDamage;
+            createdByCursedEntity = projData.createdByCursedEntity;
             
-            // Set owner to player or null (enemy projectiles have no specific owner on reload)
+            // The player, or for now no one: the creature that shot it may not be restored yet, and
+            // is found in PostLoadInitialize().
             projectileOwner = projData.isPlayerProjectile ? PlayerObject.Player.gameObject : null;
+            pendingShooterIndex = projData.isPlayerProjectile ? 0 : projData.shooterIndex;
+        }
+    }
+
+    /// <summary>The object index of the creature that shot this missile, read from a save and not yet looked up.</summary>
+    private int pendingShooterIndex;
+
+    public override void PostLoadInitialize(bool restoredFromSave = false)
+    {
+        base.PostLoadInitialize(restoredFromSave);
+
+        // A creature's missile gets its shooter back, so the shooter hears of the hit or the miss and
+        // is not struck by its own missile.
+        if (restoredFromSave && pendingShooterIndex > 0)
+        {
+            if (LevelLoader.GetObj(pendingShooterIndex, levelIndex) is Critter shooter)
+            {
+                projectileOwner = shooter.gameObject;
+            }
+            pendingShooterIndex = 0;
         }
     }
 

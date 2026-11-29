@@ -150,6 +150,25 @@ public class Chest : Lockable
         Debug.Log(setup);
     }
     
+    /// <summary>
+    /// A chest with nothing in it is drawn open: LockableOpen() empties it into the room and leaves
+    /// <see cref="UUObject.link"/> at 0, which a save keeps, while the lid's state is not saved. One
+    /// that was empty from the start shows open as well.
+    /// </summary>
+    public override void PostLoadInitialize(bool restoredFromSave = false)
+    {
+        base.PostLoadInitialize(restoredFromSave);
+        if (link == 0)
+        {
+            shouldOpen = true;
+            openAmount = 1.0f;
+            if (lid != null)
+            {
+                lid.localRotation = Quaternion.Euler(-80.0f, 0.0f, 0.0f);
+            }
+        }
+    }
+
     public override void LockableOpen()
     {
         shouldOpen = true;

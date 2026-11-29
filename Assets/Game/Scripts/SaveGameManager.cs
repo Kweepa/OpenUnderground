@@ -819,6 +819,7 @@ public class SaveGameManager : MonoBehaviour
             LevelLoader.sLevelLoader.CreateLavaLights();
 
             PlayerObject.Player?.GetComponent<PlayerEffectsController>()?.RestoreTrip(saveData.playerData.tripStage, saveData.playerData.tripTimer);
+            TutorialManager.ResetSession();
             PlayerObject.Player?.StartAfterLoad();
             
             ++gamesLoaded;
@@ -1142,6 +1143,7 @@ public class SaveGameManager : MonoBehaviour
         // Position and rotation
         data.position = player.transform.position;
         data.rotation = player.transform.rotation;
+        data.lookPitch = player.LookPitch;
         
         // Basic stats
         data.female = playerData.female;
@@ -1309,6 +1311,7 @@ public class SaveGameManager : MonoBehaviour
         
         // Restore position and rotation
         player.TeleportTo(data.position, data.rotation);
+        player.RestoreLookPitch(data.lookPitch);
         player.ResetMotionAfterLoad();
         
         // Restore player movement state
@@ -1612,8 +1615,10 @@ public class SaveGameManager : MonoBehaviour
             }
         }
 
+        // An item held with the pad's Move is still in the pack, and saved there: written again here
+        // it would come back twice.
         UUObject usingObj = Inventory.sInv.usingItem;
-        if (usingObj != null && usingObj != carried)
+        if (usingObj != null && usingObj != carried && !Inventory.sInv.Carries(usingObj))
         {
             ObjectSaveData usingSave = usingObj.SaveToData();
             if (!IsEmptyInventoryObjectSaveData(usingSave))
@@ -1709,6 +1714,25 @@ public class SaveGameManager : MonoBehaviour
                 
                 // Equip the item to properly parent it to the camera and disable colliders
                 item.Equip();
+            }
+        }
+
+        // The fist outlives the load (DeleteNonPersistentObjects()) as the game left had it: put away
+        // or out, raised or not. It follows the loaded weapon hand, as Inventory puts it away when a
+        // weapon goes in the hand and back when one comes out; left out with a weapon in the hand, a
+        // raised fist stayed on screen beside the weapon.
+        WeaponBase fist = Inventory.sInv.fist;
+        if (fist != null)
+        {
+            EInvSlot hand = PlayerData.sData.leftHanded ? EInvSlot.LeftHand : EInvSlot.RightHand;
+            bool weaponInHand = Inventory.sInv.invSlotContents[(int)hand] is WeaponBase;
+            if (weaponInHand && fist.isActiveAndEnabled)
+            {
+                fist.Unequip();
+            }
+            else if (!weaponInHand && !fist.isActiveAndEnabled)
+            {
+                fist.Equip();
             }
         }
 

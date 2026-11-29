@@ -12,7 +12,9 @@ public class GlowingRock : UUObject
     {
         base.PostLoadInitialize(restoredFromSave);
 
-        int which = Random.Range(0, 3); 
+        // from the object's own index, so a load keeps the shape it had (an index out of the level's
+        // list, as a carried object may have, still gives one of the three)
+        int which = ((objectIndex % 3) + 3) % 3;
         rockA.SetActive(which == 0);
         rockB.SetActive(which == 1);
         rockC.SetActive(which == 2);

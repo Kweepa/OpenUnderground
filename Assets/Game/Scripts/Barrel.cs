@@ -82,7 +82,20 @@ public class Barrel : Lockable
         Debug.Log(setup);
     }
     
-    public override void LockableOpen()
+    /// <summary>
+    /// A barrel with nothing in it is drawn open, as Chest.PostLoadInitialize() draws a chest: the lid's
+    /// state is not saved, the emptied barrel's link of 0 is.
+    /// </summary>
+    public override void PostLoadInitialize(bool restoredFromSave = false)
+    {
+        base.PostLoadInitialize(restoredFromSave);
+        if (link == 0)
+        {
+            ShowOpen();
+        }
+    }
+
+    private void ShowOpen()
     {
         if (barrelLid != null)
         {
@@ -92,6 +105,11 @@ public class Barrel : Lockable
         {
             openBarrelLid.SetActive(true);
         }
+    }
+
+    public override void LockableOpen()
+    {
+        ShowOpen();
         if (link > 0)
         {
             PlaceContentsInBarrel();
