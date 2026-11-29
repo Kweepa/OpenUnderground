@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A shield or ring of Toughness now protects the arms as well as the torso. The original gave the torso its value twice and the arms nothing, a slip the remake had copied.
+
 - A save that fails now says so and leaves the save it would have replaced as it was, and a save that cannot be loaded says so instead of leaving you stuck: if a load fails halfway, you go back to the title screen to choose another. A save that lost its small header file shows in the list again, the game menu no longer opens on a dead character, and a creature already dead no longer dies a second time with a second victory fanfare.
 
 - Saving and loading a game sound like a real floppy drive writing, always at the same pitch, where a recording a little off each time made it hard to recognise, and deleting a save plays a short stretch of it. Loading from Journey Onward on the title screen now plays it too.
