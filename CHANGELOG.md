@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Saving and loading a game sound like a real floppy drive writing, always at the same pitch, where a recording a little off each time made it hard to recognise, and deleting a save plays a short stretch of it. Loading from Journey Onward on the title screen now plays it too.
+
 - Armour and weapons wear as in the original, far less than before: armour only when a creature lands a critical hit, on a piece covering the part struck, and a weapon on your critical misses and when it strikes some doors. A piece that breaks leaves a broken sword, a broken shield, wood chips or a pile of debris at your feet.
 
 - Jeweled weapons, the jeweled shield and the crowns now wear too, and the anvil cannot repair them: it says so instead of throwing them. You can see their condition when you look at them.

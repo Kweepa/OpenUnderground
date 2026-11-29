@@ -72,6 +72,8 @@ MonoBehaviour:
   moveSelection: {fileID: 8300000, guid: a88270b24a9026049881300617bc5df3, type: 3}
   makeSelection: {fileID: 8300000, guid: 71c08b128ff975647a8eab647e29722c, type: 3}
   backSelection: {fileID: 8300000, guid: 774e45ccf82aaab46aa4537dcaed8a52, type: 3}
+  diskSound: {fileID: 8300000, guid: bb0fd4622ad10e547a93394fd2a0c765, type: 3}
+  deleteSound: {fileID: 8300000, guid: 53cc14f8307441c2a542cf8421e95317, type: 3}
   style:
     m_Name: 
     m_Normal:

@@ -26,7 +26,7 @@ public class TitleLoadScreen : IGameMenuHost
     public TitleLoadScreen(FrontEnd frontEnd)
     {
         this.frontEnd = frontEnd;
-        page = new SaveListPage(() => menu, frontEnd.buttonLabelStyle, frontEnd.makeSelection);
+        page = new SaveListPage(() => menu, frontEnd.buttonLabelStyle, frontEnd.deleteSound != null ? frontEnd.deleteSound : frontEnd.makeSelection);
         // the rock round the panel darkened, as on Setup
         menu = new GameMenu(SetupScreen.TitleSkin(frontEnd), this, new[] { GameMenu.ETab.Load }, true);
         // on the newest save, the one a player coming back to the game almost always wants; before Open(), whose
