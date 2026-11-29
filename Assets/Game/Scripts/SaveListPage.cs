@@ -54,7 +54,7 @@ public sealed class SaveListPage
 
     /// <param name="menu">The menu the page is drawn in, asked for when needed: the host makes it after the page.</param>
     /// <param name="text">The style whose font the rows and the preview are written in.</param>
-    /// <param name="deleteSound">Played when a save is deleted, or null.</param>
+    /// <param name="deleteSound">Played when a save is deleted, at its own pitch, or null.</param>
     public SaveListPage(Func<GameMenu> menu, GUIStyle text, AudioClip deleteSound)
     {
         this.menu = menu;
@@ -180,7 +180,7 @@ public sealed class SaveListPage
             SaveGameManager.sInstance.DeleteSaveSlot(slot);
             if (deleteSound != null)
             {
-                Utils.PlayClip2d(deleteSound);
+                Utils.PlayClip2d(deleteSound, false);
             }
             // the row after the deleted one takes its place, or the one before at the end of the list
             Refresh();

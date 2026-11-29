@@ -26,6 +26,9 @@ public class FrontEnd : MonoBehaviour
     public AudioClip moveSelection;
     public AudioClip makeSelection;
     public AudioClip backSelection;
+    // The floppy drive of the save screen, for a save loaded or deleted from Journey Onward as in the game.
+    public AudioClip diskSound;
+    public AudioClip deleteSound;
     
     public GUIStyle style;
 
@@ -434,7 +437,10 @@ public class FrontEnd : MonoBehaviour
             titleLoad.Update();
             if (titleLoad.ChosenSlot != null)
             {
-                if (makeSelection != null)
+                // the same drive as a load from the game's own save screen
+                if (diskSound != null)
+                    Utils.PlayClip2d(diskSound, false);
+                else if (makeSelection != null)
                     Utils.PlayClip2d(makeSelection);
                 pendingLoadSlot = titleLoad.ChosenSlot;
                 titleLoad = null;

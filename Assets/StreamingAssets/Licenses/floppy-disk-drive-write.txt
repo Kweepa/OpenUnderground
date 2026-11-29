@@ -1,0 +1,9 @@
+The sound of a game being saved or loaded (Assets/Game/Sounds/Misc/UI_SaveGame.wav) and of one being
+deleted (UI_DeleteSave.wav, beside it) are made from "Floppy disk drive - write" by MrAuralization,
+https://freesound.org/s/259291/, licensed under Creative Commons Attribution 4.0 International
+(CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+
+Changed from the original: two parts of the recording, 1.70-2.80 s and 7.19-9.75 s, joined into
+one with a short crossfade; made 17 dB louder; the drive's hiss between the clicks turned down;
+converted from 24 to 16 bits; then the second of its two short clicks taken out, at 1.25 s. The
+delete sound is its first 0.6 s alone, the first long stretch of the drive.

@@ -192,6 +192,7 @@ MonoBehaviour:
   xButtonChargeRingMaterial: {fileID: 2100000, guid: 9d5e6f7a8b9c0d1e2f3a4b5c6d7e8f90,
     type: 2}
   diskSound: {fileID: 8300000, guid: bb0fd4622ad10e547a93394fd2a0c765, type: 3}
+  deleteSound: {fileID: 8300000, guid: 53cc14f8307441c2a542cf8421e95317, type: 3}
   moveSound: {fileID: 8300000, guid: a88270b24a9026049881300617bc5df3, type: 3}
   makeSound: {fileID: 8300000, guid: 71c08b128ff975647a8eab647e29722c, type: 3}
   backSound: {fileID: 8300000, guid: 774e45ccf82aaab46aa4537dcaed8a52, type: 3}

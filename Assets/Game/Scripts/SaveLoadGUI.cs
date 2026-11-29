@@ -36,7 +36,11 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
     [Tooltip("Open the save/load screen, and so pause the game, when the window loses focus.")]
     public bool pauseOnFocusLoss = true;
 
+    // A floppy drive writing, played when a game is saved, quicksaved or loaded, and its first stretch alone when one is
+    // deleted. Always at the pitch they were recorded at: a recognisable recording a semitone off no longer sounds like
+    // the drive it is.
     public AudioClip diskSound;
+    public AudioClip deleteSound;
     public AudioClip moveSound;
     public AudioClip makeSound;
     public AudioClip backSound;
@@ -65,7 +69,7 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
 
     // The list of saves of SAVE and LOAD, one page that is shown as either.
     private SaveListPage page;
-    private SaveListPage Page => page ??= new SaveListPage(() => Menu, text, diskSound);
+    private SaveListPage Page => page ??= new SaveListPage(() => Menu, text, deleteSound);
 
     private string saveName;
 
@@ -400,7 +404,7 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
                 if (SaveGameManager.sInstance != null)
                 {
                     SaveGameManager.sInstance.SaveGameToSlot(slotFileName, saveName);
-                    Utils.PlayClip2d(diskSound);
+                    Utils.PlayClip2d(diskSound, false);
                     Page.Refresh();
                 }
             }
@@ -422,7 +426,7 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
         if (SaveGameManager.sInstance != null)
         {
             SaveGameManager.sInstance.LoadGameFromSlot(Page.Selected.slotName);
-            Utils.PlayClip2d(diskSound);
+            Utils.PlayClip2d(diskSound, false);
         }
         Hide();
     }
@@ -477,7 +481,7 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
         string slotName = SaveGameManager.sInstance.QuickSave();
         if (!string.IsNullOrEmpty(slotName))
         {
-            Utils.PlayClip2d(diskSound);
+            Utils.PlayClip2d(diskSound, false);
             Messages.Add("Quicksaved.");
         }
     }
