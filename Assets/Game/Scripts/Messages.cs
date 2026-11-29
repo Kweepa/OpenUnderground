@@ -23,6 +23,7 @@ public class Messages : MonoBehaviour
     {
         public string message;
         public float time;
+        public EHistoryKind kind;
     }
 
     private List<SDisplayMessage> messages = new ();
@@ -57,6 +58,8 @@ public class Messages : MonoBehaviour
         Player,
         /// <summary>A line of a conversation nobody says, the appraisal of a trade.</summary>
         Narration,
+        /// <summary>Something that went wrong and the player has to know, in red: a quicksave that could not be written.</summary>
+        Warning,
     }
 
     /// <summary>Pale yellow while browsing: without a cue there is no telling history from live text.</summary>
@@ -67,7 +70,10 @@ public class Messages : MonoBehaviour
     /// brown for who speaks, an orange for the player, and a dark grey for the appraisal, black
     /// on the scroll. Chosen in play.
     /// </summary>
-    private static readonly string[] KindColor = { null, "#874406", "#EA882E", "#292827" };
+    private static readonly string[] KindColor = { null, "#874406", "#EA882E", "#292827", WarningColor };
+
+    /// <summary>A warning's red, the one of the game menu's warnings (GameMenu.WarningColor), on screen and in the history.</summary>
+    private const string WarningColor = "#EB4838";
 
     /// <summary>
     /// Scrollback of the last <see cref="HistoryCapacity"/> messages, oldest at index 0, with the
@@ -138,6 +144,8 @@ public class Messages : MonoBehaviour
 
     /// <summary>The live messages wrapped to the box, rebuilt on every repaint.</summary>
     private readonly List<string> liveLines = new ();
+    // the live lines without their colour, for the shadow under a warning
+    private readonly List<string> liveLinesPlain = new ();
 
     private float historyRepeatTimer;
 
@@ -416,12 +424,35 @@ public class Messages : MonoBehaviour
         else
         {
             liveLines.Clear();
+            bool anyWarning = false;
             for (int i = 0; i < messages.Count; ++i)
             {
+                int first = liveLines.Count;
                 WrapInto(messages[i].message, textWidth, liveLines);
+                // a warning in red, line by line so that a tag never spans two (AppendColoured()); the shadow is
+                // the same lines with no colour
+                if (messages[i].kind == EHistoryKind.Warning)
+                {
+                    anyWarning = true;
+                    for (int k = first; k < liveLines.Count; ++k)
+                    {
+                        liveLinesPlain.Add(liveLines[k]);
+                        System.Text.StringBuilder red = new ();
+                        AppendColoured(red, liveLines[k], WarningColor);
+                        liveLines[k] = red.ToString();
+                    }
+                }
+                else
+                {
+                    for (int k = first; k < liveLines.Count; ++k)
+                    {
+                        liveLinesPlain.Add(liveLines[k]);
+                    }
+                }
             }
             allMessages = string.Join("\n", liveLines).TrimEnd('\n');
-            shadowMessages = allMessages;
+            shadowMessages = anyWarning ? string.Join("\n", liveLinesPlain).TrimEnd('\n') : allMessages;
+            liveLinesPlain.Clear();
 
             // Without this an empty box would sit on screen whenever there are no messages. A
             // label with empty text was simply invisible before.
@@ -770,7 +801,7 @@ public class Messages : MonoBehaviour
         for (int i = Mathf.Max(0, lines.Count - HistoryCapacity); i < lines.Count; ++i)
         {
             int kind = kinds != null && i < kinds.Count ? kinds[i] : 0;
-            if (kind < 0 || kind > (int)EHistoryKind.Narration)
+            if (kind < 0 || kind > (int)EHistoryKind.Warning)
             {
                 kind = 0;
             }
@@ -803,7 +834,13 @@ public class Messages : MonoBehaviour
         // the new message alone (WrapHistory()).
     }
 
-    void AddMessageInternal(string messageText, float time)
+    /// <summary>A message in red, on screen and in the history: something went wrong that the player has to know.</summary>
+    public static void AddWarning(string messageText, float time = 7.0f)
+    {
+        sMessages.AddMessageInternal(messageText, time, EHistoryKind.Warning);
+    }
+
+    void AddMessageInternal(string messageText, float time, EHistoryKind kind = EHistoryKind.Message)
     {
         float actualTime = time;
         
@@ -838,9 +875,9 @@ public class Messages : MonoBehaviour
 
         currentSource = Utils.PlayClip2d(actualClip, randomizePitch);
 
-        RecordInHistory(messageText, EHistoryKind.Message);
+        RecordInHistory(messageText, kind);
 
-        SDisplayMessage mess = new SDisplayMessage { message = messageText, time = actualTime };
+        SDisplayMessage mess = new SDisplayMessage { message = messageText, time = actualTime, kind = kind };
         messages.Add(mess);
     }
 }

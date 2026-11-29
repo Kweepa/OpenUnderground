@@ -3251,7 +3251,9 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && (critter.attitude is Critter.EAttitude.Upset or Critter.EAttitude.Hostile)
+                // not a dying creature: fear sent it from Die to flight, and it died a second time (fix 400)
+                if (critter != null && critter.IsDamageable()
+                    && (critter.attitude is Critter.EAttitude.Upset or Critter.EAttitude.Hostile)
                     && !critter.SavesAgainstMagic())
                 {
                     critter.CreateFear();
@@ -3599,7 +3601,11 @@ public class Magic : MonoBehaviour
                 {
                     critter.TryDamage(5, Skills.ESkillTestResult.Success);
                     critter.StruckByPlayer();
-                    critter.CreateFear();
+                    // not if those 5 points killed it: fear would take it out of its death (fix 400)
+                    if (critter.IsDamageable())
+                    {
+                        critter.CreateFear();
+                    }
                 }
             }
         }
@@ -3995,7 +4001,7 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && !critter.SavesAgainstMagic())
+                if (critter != null && critter.IsDamageable() && !critter.SavesAgainstMagic())
                 {
                     critter.TryParalyze();
                 }
@@ -4015,7 +4021,7 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null)
+                if (critter != null && critter.IsDamageable())
                 {
                     critter.TryCurse();
 
@@ -4180,7 +4186,7 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && !critter.SavesAgainstMagic())
+                if (critter != null && critter.IsDamageable() && !critter.SavesAgainstMagic())
                 {
                     critter.TryAlly();
                 }
@@ -4201,7 +4207,7 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && !critter.SavesAgainstMagic())
+                if (critter != null && critter.IsDamageable() && !critter.SavesAgainstMagic())
                 {
                     critter.TryConfuse();
                 }

@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using System.Collections;
@@ -125,6 +124,7 @@ public class FrontEnd : MonoBehaviour
     // Journey Onward: the game menu with its LOAD tab alone (fix 433).
     private TitleLoadScreen titleLoad;
     private string pendingLoadSlot;
+    private SaveGameData pendingLoadData;
     private bool hasSaves = false;
 
     private const float OpeningScreenCropTop = 27f;
@@ -422,6 +422,15 @@ public class FrontEnd : MonoBehaviour
             FadeIn();
             SelectFirstMenuItem();
             state = EState.Menu;
+            // Back here from a load that failed halfway (fix 153): Journey Onward at once, saying so, so that another
+            // save can be chosen. With no fade-in, which runs only on the menu. If no save is left, its list says so,
+            // and closing it leaves the menu without Journey Onward.
+            if (SaveGameManager.TakeLoadFailure())
+            {
+                fadeAlpha = 0.0f;
+                OpenLoadMenu();
+                titleLoad.Refuse(SaveGameManager.LoadFailedMessage);
+            }
             break;
         case EState.Menu:
             palCycle = ((int)(10 * stateTime)) % openingScreen.Length;
@@ -437,12 +446,23 @@ public class FrontEnd : MonoBehaviour
             titleLoad.Update();
             if (titleLoad.ChosenSlot != null)
             {
+                // Read before the level loader and the player are made: a save that cannot be read stays on this
+                // screen and says so. It left the player on level 0 with no level and Esc doing nothing (fix 153).
+                SaveGameData saveData = SaveGameManager.sInstance != null
+                    ? SaveGameManager.sInstance.ReadSave(titleLoad.ChosenSlot)
+                    : null;
+                if (saveData == null)
+                {
+                    titleLoad.Refuse(SaveGameManager.ReadFailedMessage);
+                    break;
+                }
                 // the same drive as a load from the game's own save screen
                 if (diskSound != null)
                     Utils.PlayClip2d(diskSound, false);
                 else if (makeSelection != null)
                     Utils.PlayClip2d(makeSelection);
                 pendingLoadSlot = titleLoad.ChosenSlot;
+                pendingLoadData = saveData;
                 titleLoad = null;
                 StartCoroutine(LoadAGame());
                 state = EState.Done;
@@ -706,27 +726,15 @@ public class FrontEnd : MonoBehaviour
         revealAchievements = !revealAchievements;
     }
 
-	private void CheckSavesExist()
-	{
-		// Lightweight check: just see if any save files exist without unzipping them
-		try
-		{
-			string savesDirectoryPath = Application.persistentDataPath + "/Saves";
-			if (Directory.Exists(savesDirectoryPath))
-			{
-				string[] files = Directory.GetFiles(savesDirectoryPath, "*.json.gz");
-				hasSaves = files.Length > 0;
-			}
-			else
-			{
-				hasSaves = false;
-			}
-		}
-		catch
-		{
-			hasSaves = false;
-		}
-	}
+    /// <summary>
+    /// Whether Journey Onward is offered: when the list it opens has a save in it. It counted the .json.gz files, and
+    /// the list shows the saves with a header, so a save without one offered an empty list (fix 521); the list now
+    /// makes a missing header again, and this asks the list.
+    /// </summary>
+    private void CheckSavesExist()
+    {
+        hasSaves = SaveGameManager.sInstance != null && SaveGameManager.sInstance.ListSaveSlots().Length > 0;
+    }
 
     /// <summary>Journey Onward: the game menu with its LOAD tab, on the newest save.</summary>
     private void OpenLoadMenu()
@@ -1017,11 +1025,12 @@ public class FrontEnd : MonoBehaviour
 
         yield return null;
         
-        if (!string.IsNullOrEmpty(pendingLoadSlot) && SaveGameManager.sInstance != null)
+        if (pendingLoadData != null && SaveGameManager.sInstance != null)
         {
-            // Loading from save - SaveGameManager handles level loading
-            SaveGameManager.sInstance.LoadGameFromSlot(pendingLoadSlot);
+            // Loading from save - SaveGameManager handles level loading; a failure halfway goes back to the title
+            SaveGameManager.sInstance.LoadGameFromSlot(pendingLoadSlot, pendingLoadData);
             pendingLoadSlot = null;
+            pendingLoadData = null;
         }
         
         Destroy(gameObject);

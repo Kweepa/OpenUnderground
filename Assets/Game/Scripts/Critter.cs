@@ -868,8 +868,11 @@ public class Critter : UUObject
         // A creature saved dying or dead comes back without what SetState() did on the way in - its
         // CharacterController on over the body, a goblin's weapons back in its hand, a fire elemental
         // crackling - so it goes at once and leaves its remains, as when the player comes back to its
-        // level (OnEnable()); from Update(), since the load walks the level's objects (fix 567)
-        if (restoredFromSave && state is EState.Die or EState.Dead)
+        // level (OnEnable()); from Update(), since the load walks the level's objects (fix 567). So does
+        // a body a build of 24-28 November 2026 stood up and saved standing (fix 652): its death is
+        // counted and it has no hit points, whatever its state says. Restored as a creature, it died
+        // again with the victory fanfare when the player came near (fix 667).
+        if (restoredFromSave && (state is EState.Die or EState.Dead || (deathProcessed && hp <= 0)))
         {
             SetState(EState.Cleanup);
         }
@@ -2863,7 +2866,9 @@ public class Critter : UUObject
             // experience, reached only when the player struck the last blow, his missiles and spells
             // included (UW.EXE 0x25b35, player_killed_a, COMBAT.C, from 0x1c2d2, damage_critter, AI.C).
             // A death by another creature, a trap, lava or a fall plays nothing.
-            if (lastBlowByPlayer)
+            // Once: a death already counted is a creature dying a second time, which nothing should make
+            // (fixes 400 and 667), and if anything does, the fanfare is not played for it again.
+            if (lastBlowByPlayer && !deathProcessed)
             {
                 Music.EnemyDied();
             }
