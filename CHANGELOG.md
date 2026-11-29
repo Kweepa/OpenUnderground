@@ -2,6 +2,14 @@
 
 ## Next release
 
+- Armour and weapons wear as in the original, far less than before: armour only when a creature lands a critical hit, on a piece covering the part struck, and a weapon on your critical misses and when it strikes some doors. A piece that breaks leaves a broken sword, a broken shield, wood chips or a pile of debris at your feet.
+
+- Jeweled weapons, the jeweled shield and the crowns now wear too, and the anvil cannot repair them: it says so instead of throwing them. You can see their condition when you look at them.
+
+- A weapon striking a portcullis or an iron door rings iron on iron.
+
+- The jeweled shield protects as well as a tower shield at its best or the Shield of Valor, where it was no better than a small shield.
+
 - A loaded game looks where you were looking when you saved, up or down as well as around, and moving the mouse while it loads no longer turns you before the picture comes back. A load also brings back the game as you saved it and nothing of the one you leave: the waits after a cast or an item, opened chests and barrels, a closed pack after a death, and no doubled item, readied spell or raised fist left on screen.
 
 - A fall broken by Fly, Levitate or Gate Travel no longer hurts you when the spell ends or at the moonstone.

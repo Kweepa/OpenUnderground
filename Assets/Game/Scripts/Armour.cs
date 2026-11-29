@@ -36,6 +36,12 @@ public class Armour : UUObject
         {
             return 30;
         }
+        // The crowns and the rings take the words of quality type 7 (COMOBJ.DAT byte 10), as in the
+        // original's look: tarnished, undamaged, perfect rather than worn, servicable, excellent.
+        if (type is >= EObjectType.CrownA and <= EObjectType.RedRing and not EObjectType.ShinyShield)
+        {
+            return 42;
+        }
         return 6;
     }
 
@@ -44,9 +50,14 @@ public class Armour : UUObject
         return DataLoader.sDataLoader.objectsData.armourStats[(int)type & 31].durability;
     }
 
+    /// <summary>
+    /// The quality word, for every piece that can wear: the original's look leaves it out only at
+    /// quality 0 and gives quality class 3 a fixed word (LookAt, LOOK.C). The jeweled shield and the
+    /// crowns wear, so their word shows how far they have gone before they break.
+    /// </summary>
     protected override void GetQualityString(System.Text.StringBuilder sb)
     {
-        if (GetDurability() == 255)
+        if (qualityClass == 3)
         {
             return;
         }
@@ -62,7 +73,17 @@ public class Armour : UUObject
         // A Toughness enchantment is not part of it either. That one does soak damage, but the
         // original spreads it over the body parts by a rule of its own, so it is spread by
         // Inventory.GetToughnessByBodyPart() rather than carried on the piece's armour value.
-        return 1 + DataLoader.sDataLoader.objectsData.armourStats[(int)type & 31].protection * quality / 64;
+        int protection = DataLoader.sDataLoader.objectsData.armourStats[(int)type & 31].protection;
+        if (type == EObjectType.JeweledShield)
+        {
+            // A choice of this remake: 4 instead of the table's 2, which was less than the tower
+            // shield's 3. The three jeweled shields of the game are placed at quality 40 and no
+            // creature carries one; they never wear, so they stay there and give 3 a part, as much
+            // as a tower shield at its best or the Shield of Valor.
+            protection = 4;
+        }
+
+        return 1 + protection * quality / 64;
     }
 
     /// <summary>
@@ -127,39 +148,44 @@ public class Armour : UUObject
         return GetDefence();
     }
 
-    public override void TryDamage(int unscaledDamage, Skills.ESkillTestResult result)
+    /// <summary>
+    /// A blow on the piece itself, worn or lying, wears it by the original's rule for any object
+    /// (<see cref="UUObject.WearDown"/>). What a creature's critical hit does to the player's
+    /// armour is <see cref="Inventory.WearFromCriticalHit"/>.
+    /// </summary>
+    public override void TryDamage(int damage, Skills.ESkillTestResult result)
     {
-        // Check durability first - if it's 255, armor is indestructible
-        int durability = GetDurability();
-        if (durability != 255)
-        {
-            int damage = result == Skills.ESkillTestResult.CriticalSuccess ? 2 * unscaledDamage : unscaledDamage;
+        WearDown(damage);
+    }
 
-            // A Toughness enchantment no longer slows this down. It soaks damage instead - see
-            // GetToughness(). The original does wear equipment, in three places all inside
-            // UW.EXE 0x24ac9, and none of them looks at the enchantment: a critical hit taken
-            // wears a worn piece by a flat 2d4 (0x24c35 rolls it, 0x24c3f spends it) with the slot
-            // taken from the body part struck, and the other two work the same way on the weapon.
-            // Nor could they: the only six places that decode an item's enchantment are the swing
-            // (0x25406), two item-use paths (0x37ca4, 0x384e4), two that build its name (0x7bd5a,
-            // 0x7bdbc) and the equipment recalculation (0x7e729).
-            int damageToArmour = Random.Range(0, damage) - durability / 4;
-            if (damageToArmour > 0)
-            {
-                quality -= damageToArmour; 
-                // for armor, this rule is good
-                string wasSlashWere = singularName.EndsWith('s') ? "were" : "was"; 
-                if (quality <= 0)
-                {
-                    Messages.Add($"Your {singularName} {wasSlashWere} destroyed.");
-                    Inventory.sInv.DestroyEquippedItem(this);
-                }
-                else
-                {
-                    Messages.Add($"Your {singularName} {wasSlashWere} damaged.");
-                }
-            }
+    /// <summary>
+    /// The jeweled shield wears as the other metal shields do, a quarter of each amount (class 2).
+    /// Ours, the user's choice of 29 November 2026: its type has class 1 in COMOBJ.DAT, so it wore
+    /// twice as fast as a tower shield or a buckler, and it cannot be repaired.
+    /// </summary>
+    protected override int GetWearClass()
+    {
+        return type == EObjectType.JeweledShield ? 2 : base.GetWearClass();
+    }
+
+    /// <summary>
+    /// What a broken piece leaves at the player's feet: wood chips for the wooden shield, a broken
+    /// shield for the other shields, a pile of debris for the rest. Ours: the original drops a pile
+    /// of debris whatever broke (UW.EXE 0x79c7f, DamageInventory, INVDATA.C).
+    /// </summary>
+    public override EObjectType GetBrokenRemainsType()
+    {
+        if (type == EObjectType.WoodenShield)
+        {
+            return EObjectType.PileOfWoodChips;
         }
+
+        if (type is >= EObjectType.TowerShield and <= EObjectType.JeweledShield or EObjectType.ShinyShield)
+        {
+            return EObjectType.BrokenShield;
+        }
+
+        return base.GetBrokenRemainsType();
     }
 
     protected override void UpdateEnchantmentState()
@@ -248,13 +274,15 @@ public class Armour : UUObject
     }
 
     /// <summary>
-    /// What the anvil can work on: not a type of durability 255, which it always refuses
-    /// (Anvil.TryInteract()) - the crowns, the rings, the dragon skin boots, the jeweled and the
-    /// shiny shield. So near an anvil those are thrown, and the pad does not offer to repair them.
+    /// Whether the anvil takes it up: every piece, so that one aimed at the anvil stays in the hand
+    /// instead of being thrown. A type of durability 255 - the crowns, the rings, the dragon skin
+    /// boots, the jeweled and the shiny shield - is refused there with "You cannot repair that."
+    /// (Anvil.TryInteract()), as the original's anvil refuses it (get_rep_diff, WORLDEV.C, reads 255 as
+    /// -1). Those wear now (UUObject.WearDown()), so the player must be told.
     /// </summary>
     public override bool IsRepairable()
     {
-        return GetDurability() != 255;
+        return true;
     }
 
     protected override string GetIdentifiedName(string baseName)

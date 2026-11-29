@@ -855,32 +855,34 @@ public class WeaponBase : UUObject
         return DataLoader.sDataLoader.objectsData.weaponStats[(int)type & 15].Durability;
     }
 
+    /// <summary>
+    /// A blow on the weapon itself, wielded or lying, wears it by the original's rule for any object
+    /// (<see cref="UUObject.WearDown"/>). The player's own swings wear it in <see cref="Attack"/>.
+    /// </summary>
     public override void TryDamage(int damage, Skills.ESkillTestResult result)
     {
-        // Check durability first - if it's 255, weapon is indestructible
-        int durability = GetDurability();
-        if (durability != 255)
+        WearDown(damage);
+    }
+
+    /// <summary>
+    /// What a broken weapon leaves at the player's feet: a broken sword, axe or mace by its skill,
+    /// wood chips for the cudgel, a pile of debris for anything else. Ours: the original drops a pile
+    /// of debris whatever broke (UW.EXE 0x79c7f, DamageInventory, INVDATA.C).
+    /// </summary>
+    public override EObjectType GetBrokenRemainsType()
+    {
+        if (type == EObjectType.Cudgel)
         {
-            // Calculate damage to weapon - depends on durability
-            int damageToWeapon = Random.Range(0, damage) * 8 / durability;
-            if (damageToWeapon > 0)
-            {
-                quality -= damageToWeapon;
-                if (quality <= 0)
-                {
-                    // "were" for a name that ends in s, as for armour: the original uses one routine
-                    // for both (UW.EXE 0x79e0b).
-                    string wasSlashWere = singularName.EndsWith('s') ? "were" : "was";
-                    Messages.Add($"Your {singularName} {wasSlashWere} destroyed.");
-                    Unequip();
-                    Inventory.sInv.DestroyEquippedItem(this);
-                }
-                else
-                {
-                    Messages.Add($"Your {singularName} was damaged.");
-                }
-            }
+            return EObjectType.PileOfWoodChips;
         }
+
+        return skill switch
+        {
+            ESkill.Sword => EObjectType.BrokenSword,
+            ESkill.Axe => EObjectType.BrokenAxe,
+            ESkill.Mace => EObjectType.BrokenMace,
+            _ => base.GetBrokenRemainsType()
+        };
     }
 
     /// <summary>
@@ -949,9 +951,11 @@ public class WeaponBase : UUObject
                         PlayerObject.Player.Damage(res, weaponDamage, EDamageType.Direct);
                     }
                 }
-                else
+                else if (obj is Critter { IsPassive: false })
                 {
-                    TryDamage(5, res);
+                    // The original wears the weapon by 2d3 on the player's critical miss, unless the
+                    // creature's record has the passive bit (UW.EXE 0x24ac9, frp_check, COMBAT.C).
+                    WearDown(Utils.DiceRoll(3, 2));
                 }
                 break;
             case Skills.ESkillTestResult.Failure:
@@ -1012,6 +1016,14 @@ public class WeaponBase : UUObject
                     }
 
                     obj.TryDamage(damage, res, Resistance.Blow);
+
+                    // Striking a door may wear the weapon by 2d4: 2 x (door type & 7) chances in 12,
+                    // so never on the plain door, always on the portcullis and the secret door
+                    // (UW.EXE 0x24ac9, frp_check, COMBAT.C). Not the fist, which is no weapon there.
+                    if (obj is Door && type != EObjectType.Fist && Random.Range(0, 12) < 2 * ((int)obj.type & 7))
+                    {
+                        WearDown(Utils.DiceRoll(4, 2));
+                    }
                 
                     PlayerObject.Rumble(0.05f, 0.4f, 0.2f);
                 
@@ -1177,9 +1189,14 @@ public class WeaponBase : UUObject
         return 6;
     }
 
+    /// <summary>
+    /// The quality word, for every weapon that can wear: the original's look leaves it out only at
+    /// quality 0 and gives quality class 3 a fixed word (LookAt, LOOK.C). A jeweled weapon wears, so
+    /// its word shows how far it has gone before it breaks; the swords that never wear show none.
+    /// </summary>
     protected override void GetQualityString(System.Text.StringBuilder sb)
     {
-        if (GetDurability() == 255)
+        if (qualityClass == 3)
         {
             return;
         }
@@ -1187,13 +1204,15 @@ public class WeaponBase : UUObject
     }
 
     /// <summary>
-    /// What the anvil can work on: not a type of durability 255, which it always refuses
-    /// (Anvil.TryInteract()) - the shiny, jeweled and black swords, and every missile weapon.
-    /// So near an anvil those are thrown, and the pad does not offer to repair them.
+    /// Whether the anvil takes it up: every piece, so that one aimed at the anvil stays in the hand
+    /// instead of being thrown. A type of durability 255 - the shiny, jeweled and black swords, and
+    /// every missile weapon - is refused there with "You cannot repair that." (Anvil.TryInteract()), as
+    /// the original's anvil refuses it (get_rep_diff, WORLDEV.C, reads 255 as -1). Those wear now
+    /// (UUObject.WearDown()), so the player must be told.
     /// </summary>
     public override bool IsRepairable()
     {
-        return GetDurability() != 255;
+        return true;
     }
 
     protected override string GetIdentifiedName(string baseName)

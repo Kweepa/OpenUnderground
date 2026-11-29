@@ -254,6 +254,46 @@ public class Door : Lockable
         return level.doors[doorTypeIndex > 5 ? 0 : doorTypeIndex];
     }
 
+    /// <summary>
+    /// Whether the door is wood, by the texture its level gives it (0, 1, 2, 7 and 8 are the wooden
+    /// ones): a blow on it raises splinters instead of sparks. The portcullis and the secret door
+    /// are never wood.
+    /// </summary>
+    private bool IsWoodenDoor(int doorTypeIndex)
+    {
+        if (doorTypeIndex is 6 or 7)
+        {
+            return false;
+        }
+
+        Level level = GetLevel();
+        return level != null && GetTextureIndex(level, doorTypeIndex) is 0 or 1 or 2 or 7 or 8;
+    }
+
+    /// <summary>
+    /// The sound of a blow on the door. A weapon on iron - the portcullis, or a door that is not wood
+    /// and not the secret door, which is stone - rings iron on iron, with the clinks and clangs of a
+    /// blow on metal armour (Critter.PlayBlowSound()). A fist, a wooden door or the secret door keep
+    /// the door's own hit. Ours, the user's wish of 29 November 2026. Played whether or not the
+    /// sparks could be, so that no blow on a door is silent.
+    /// </summary>
+    private void PlayHitSound(int doorTypeIndex, bool wooden)
+    {
+        DataLoader.VolumedClip[] onMetal = DataLoader.sDataLoader.blowOnMetal;
+        EInvSlot weaponHand = PlayerData.sData.leftHanded ? EInvSlot.LeftHand : EInvSlot.RightHand;
+        UUObject inHand = Inventory.sInv.invSlotContents[(int)weaponHand];
+        bool iron = doorTypeIndex == 6 || (doorTypeIndex != 7 && !wooden);
+        if (iron && inHand != null && onMetal != null && onMetal.Length > 0)
+        {
+            DataLoader.VolumedClip pick = onMetal[Random.Range(0, onMetal.Length)];
+            Utils.PlayClip2d(pick.clip, pick.volume, false);
+        }
+        else
+        {
+            Utils.PlayClip2d(hitSound);
+        }
+    }
+
     private void CreateDoorGeometry()
     {
         Shader shader = Shader.Find("Standard");
@@ -1111,6 +1151,8 @@ public class Door : Lockable
         // (damage_object, DAMAGE.C)). Here the sparks and the hit sound came only on a breakable door, so a
         // blow on a strong one looked like a miss.
         int appliedDamage = damage >> qualityClass;
+        int doorTypeIndex = GetDoorTypeIndex();
+        bool wooden = IsWoodenDoor(doorTypeIndex);
 
         // Spawn sparks on the door face closest to the player (front or back only)
         if (cachedDoorCollider != null && ParticleSpawner.sParticleSpawner != null)
@@ -1127,26 +1169,7 @@ public class Door : Lockable
             Vector3 faceNormal = localToPlayer.z > 0 ? cachedDoorCollider.transform.forward : -cachedDoorCollider.transform.forward;
             Vector3 faceBase = doorCenter + faceNormal * (doorSize.z * 0.5f);
             
-            // Determine if door is wooden based on texture index
-            EParticleType particleType = EParticleType.SparkSplat;
-            
-            int doorTypeIndex = GetDoorTypeIndex();
-            // 6 is portcullis, 7 is secret door - always use spark for these
-            if (doorTypeIndex != 6 && doorTypeIndex != 7)
-            {
-                Level level = GetLevel();
-                if (level != null)
-                {
-                    int textureIndex = GetTextureIndex(level, doorTypeIndex);
-                    
-                    // hardcoded values to identify wooden doors
-                    bool isWoodenDoor = textureIndex is 0 or 1 or 2 or 7 or 8;
-                    if (isWoodenDoor)
-                    {
-                        particleType = EParticleType.WoodSplat;
-                    }
-                }
-            }
+            EParticleType particleType = wooden ? EParticleType.WoodSplat : EParticleType.SparkSplat;
             
             // Spawn each particle with randomized position
             int numSparks = Mathf.Min(1 + appliedDamage, 9);
@@ -1169,8 +1192,9 @@ public class Door : Lockable
                 }
             }
 
-            Utils.PlayClip2d(hitSound);
         }
+
+        PlayHitSound(doorTypeIndex, wooden);
 
         if (quality != 63 && qualityClass < 3) // otherwise unbreakable
         {
