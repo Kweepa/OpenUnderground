@@ -5336,13 +5336,13 @@ public class Inventory : MonoBehaviour
     /// </summary>
     /// <remarks>
     /// The same loop and the same slots as <see cref="GetMagicProtectionByBodyPart"/> - the two
-    /// enchantments are one case in the original, told apart by bit 3 of the parameter - with one
-    /// difference that is the original's and is reproduced here deliberately. For a slot covering
-    /// two parts, the write that lands Toughness indexes the part list at 0 instead of at the loop
-    /// counter (UW.EXE 0x7e1d4 against 0x7e1af in the same case), so both turns of the loop land on
-    /// the torso and the arms get nothing. The base armour of a shield is not like this: it is two
-    /// separate writes, one per part (0x7e512 and 0x7e521), which is why
-    /// <see cref="GetArmourByBodyPart"/> splits that one evenly and this one does not.
+    /// enchantments are one case in the original, told apart by bit 3 of the parameter. A ring or
+    /// the shield hand covers torso and arms, and gives each its Toughness once, as it does its
+    /// Protection. The original slips there: for a slot covering two parts, the write that lands
+    /// Toughness indexes the part list at 0 instead of at the loop counter (UW.EXE 0x7e1d4 against
+    /// 0x7e1af in the same case, player_affected_by, PLAYDATA.C), so both turns of the loop land on
+    /// the torso and the arms get nothing. Copied on purpose until 29 November 2026 (fix 78), then
+    /// mended as a bug by the user's decision (fix 665).
     /// </remarks>
     public int[] GetToughnessByBodyPart(bool asKnown = false)
     {
@@ -5362,14 +5362,16 @@ public class Inventory : MonoBehaviour
             UUObject piece = invSlotContents[(int)slot];
             if (piece != null)
             {
-                toughness[(int)EBodyPart.Torso] += 2 * Of(piece, asKnown);
+                toughness[(int)EBodyPart.Torso] += Of(piece, asKnown);
+                toughness[(int)EBodyPart.Arms] += Of(piece, asKnown);
             }
         }
 
         UUObject shield = GetShieldHandPiece(armourOnly: false);
         if (shield != null)
         {
-            toughness[(int)EBodyPart.Torso] += 2 * Of(shield, asKnown);
+            toughness[(int)EBodyPart.Torso] += Of(shield, asKnown);
+            toughness[(int)EBodyPart.Arms] += Of(shield, asKnown);
         }
 
         return toughness;
