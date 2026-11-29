@@ -45,7 +45,8 @@ public class SaveGameData
     }
 }
 
-// Simplified header for parsing just basic info without circular references
+// The fields of a save its header is made from, to make the header again from a save that has none
+// (SaveGameManager.RebuildHeader()): JsonUtility reads these and skips the rest.
 [System.Serializable]
 public class SaveGameDataHeader
 {
@@ -55,6 +56,8 @@ public class SaveGameDataHeader
     public string displayName;
     public string savedAtIso;
     public PlayerSaveData playerData;
+    public string gameVersion;
+    public string buildGuid;
 }
 
 // Minimal header data for fast slot listing (stored in separate .header.json file)

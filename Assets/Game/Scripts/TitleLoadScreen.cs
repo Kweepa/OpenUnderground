@@ -57,6 +57,22 @@ public class TitleLoadScreen : IGameMenuHost
         menu.OnGUI();
     }
 
+    /// <summary>
+    /// The save chosen could not be read: the screen comes back, on the same row, with the message in the
+    /// menu's box (fix 153). Also how the title says that a load failed halfway.
+    /// </summary>
+    public void Refuse(string message)
+    {
+        // Choose() closed the menu; at the title's start it is still open
+        if (ChosenSlot != null)
+        {
+            menu.Open(GameMenu.ETab.Load);
+        }
+        ChosenSlot = null;
+        page.Refresh();
+        menu.Tell(message);
+    }
+
     private void Choose()
     {
         if (ChosenSlot != null || !page.SelectedIsSave)

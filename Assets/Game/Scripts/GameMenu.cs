@@ -143,6 +143,8 @@ public sealed class GameMenu
         Host,
         /// <summary>Keep the monitor, display mode and resolution just put into effect? Goes back by itself (ScreenOptions).</summary>
         Display,
+        /// <summary>Something the host tells, through <see cref="Tell"/>: one button, OK.</summary>
+        Notice,
     }
 
     private enum EButton
@@ -406,7 +408,29 @@ public sealed class GameMenu
         Sound(skin.MakeSound);
     }
 
-    /// <summary>True while the Yes/No box is up.</summary>
+    /// <summary>
+    /// Tells the player something in the question's box, with one button, OK, which Enter, A, Esc and B all
+    /// press: a save that could not be written, or read.
+    /// </summary>
+    public void Tell(string message, bool warning = true)
+    {
+        hostQuestion = message;
+        hostYes = null;
+        hostNo = null;
+        hostWarning = warning;
+        confirmUntil = 0f;
+        confirmYes = true;
+        confirm = EConfirm.Notice;
+        // the key that led here - Enter on the on-screen keyboard, A - must not also close it
+        toldFrame = Time.frameCount;
+        padAcceptArmed = false;
+        Sound(skin.MakeSound);
+    }
+
+    // the frame a notice went up, when no key answers it
+    private int toldFrame = -1;
+
+    /// <summary>True while the Yes/No box, or a box of <see cref="Tell"/>, is up.</summary>
     public bool Asking => confirm != EConfirm.None;
 
     /// <summary>
@@ -628,6 +652,7 @@ public sealed class GameMenu
                     ? hostQuestion + $" ({Mathf.Max(0, Mathf.CeilToInt(confirmUntil - Time.unscaledTime))})"
                     : hostQuestion;
             case EConfirm.Display: return $"Keep this display? It goes back in {ScreenOptions.ConfirmSecondsLeft} s.";
+            case EConfirm.Notice: return hostQuestion;
             default:
                 return Section == EOptionSection.Keyboard
                     ? "Set every key to the original game's, as on its reference card?"
@@ -650,6 +675,11 @@ public sealed class GameMenu
             {
                 ScreenOptions.Revert();
             }
+            Sound(yes ? skin.MakeSound : skin.BackSound);
+            return;
+        }
+        if (what == EConfirm.Notice)
+        {
             Sound(yes ? skin.MakeSound : skin.BackSound);
             return;
         }
@@ -790,7 +820,15 @@ public sealed class GameMenu
 
         if (confirm != EConfirm.None)
         {
-            if (nav.Left || nav.Right)
+            if (confirm == EConfirm.Notice)
+            {
+                // one button: whatever answers, closes it
+                if (Time.frameCount != toldFrame && (back || nav.Accept))
+                {
+                    Answer(nav.Accept);
+                }
+            }
+            else if (nav.Left || nav.Right)
             {
                 confirmYes = !confirmYes;
                 Sound(skin.MoveSound);
@@ -1555,7 +1593,20 @@ public sealed class GameMenu
         float choiceW = 220f;
         Rect yes = new Rect(confirmBox.center.x - 20 - choiceW, confirmBox.yMax - 40 - ButtonHeight, choiceW, ButtonHeight);
         Rect no = new Rect(confirmBox.center.x + 20, yes.y, choiceW, ButtonHeight);
-        if (confirm != EConfirm.None)
+        // a notice's one button, in the middle
+        Rect ok = new Rect(confirmBox.center.x - choiceW / 2, yes.y, choiceW, ButtonHeight);
+        if (confirm == EConfirm.Notice)
+        {
+            if (Clicked(ok))
+            {
+                Answer(true);
+            }
+            else if (GuiInput.IsLeftMouseDownGui)
+            {
+                Event.current.Use();
+            }
+        }
+        else if (confirm != EConfirm.None)
         {
             if (Clicked(yes))
             {
@@ -1641,7 +1692,7 @@ public sealed class GameMenu
         }
         if (confirm != EConfirm.None)
         {
-            DrawConfirm(confirmBox, yes, no);
+            DrawConfirm(confirmBox, yes, no, ok);
         }
         else if (controlsMap.WaitBox != null)
         {
@@ -2177,12 +2228,18 @@ public sealed class GameMenu
         }
     }
 
-    private void DrawConfirm(Rect box, Rect yes, Rect no)
+    private void DrawConfirm(Rect box, Rect yes, Rect no, Rect ok)
     {
         Fill(box, new Color(0f, 0f, 0f, 0.92f));
         Frame(box, SelectColor);
+        bool warning = (confirm == EConfirm.Host || confirm == EConfirm.Notice) && hostWarning;
         Text(new Rect(box.x + 40f, box.y + 30f, box.width - 80f, box.height - 120f - ButtonHeight), ConfirmQuestion(), DetailTitleFont,
-            TextAnchor.MiddleCenter, confirm == EConfirm.Host && hostWarning ? WarningColor : Color.white, true);
+            TextAnchor.MiddleCenter, warning ? WarningColor : Color.white, true);
+        if (confirm == EConfirm.Notice)
+        {
+            DrawChoice(ok, "OK", true);
+            return;
+        }
         DrawChoice(yes, "Yes", confirmYes);
         DrawChoice(no, "No", !confirmYes);
     }
@@ -2242,6 +2299,10 @@ public sealed class GameMenu
     /// <summary>What the keys do while the Yes/No box is up, in place of the page's (fix 473).</summary>
     private Hint[] ConfirmHints(bool pad)
     {
+        if (confirm == EConfirm.Notice)
+        {
+            return new[] { new Hint("OK", pad ? HintKey.Of(skin.AButton) : HintKey.Keyboard("Enter")) };
+        }
         return pad
             ? new[]
             {

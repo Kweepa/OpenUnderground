@@ -258,7 +258,9 @@ public class CascadingSpellEffect : LevelObject
             for (int j = 0; j < count; j++)
             {
                 Critter critter = cachedColliders[j].transform.root.GetComponent<Critter>();
-                if (critter != null && !hitList.Contains(critter))
+                // not a body: a creature dying still has its collider, and each wave struck it again, its
+                // hit points falling below zero and its pack alarm sounding from the corpse (fix 400)
+                if (critter != null && critter.IsDamageable() && !hitList.Contains(critter))
                 {
                     hitList.Add(critter);
                     critter.TryDamage(Random.Range(minDamage, maxDamage), Skills.ESkillTestResult.Success, DamageMask);

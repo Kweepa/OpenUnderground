@@ -195,6 +195,12 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
         {
             return false;
         }
+        // Not between the killing blow and the death cutscene: the pad's Start, F1 and the window losing focus opened it
+        // there, and the panel stops the clock, so the cutscene waited under it for a save or a load (fix 518).
+        if (PlayerData.sData != null && PlayerData.sData.dead)
+        {
+            return false;
+        }
         if (KeyboardActive())
         {
             return false;
@@ -399,18 +405,24 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
         KeyboardGUI.sKeyboard.Show(saveName, (result) =>
         {
             saveName = result;
-            if (saveName.Length > 0)
+            if (saveName.Length > 0 && SaveGameManager.sInstance != null)
             {
-                if (SaveGameManager.sInstance != null)
+                // A write that failed says so and leaves the panel open, on the same row, to try again or elsewhere:
+                // it played the drive and closed as after one that worked (fix 517). The save it would have
+                // replaced is still there.
+                if (!SaveGameManager.sInstance.SaveGameToSlot(slotFileName, saveName))
                 {
-                    SaveGameManager.sInstance.SaveGameToSlot(slotFileName, saveName);
-                    Utils.PlayClip2d(diskSound, false);
                     Page.Refresh();
+                    Menu.Tell("The game could not be saved.");
+                    return;
                 }
+                Utils.PlayClip2d(diskSound, false);
+                Page.Refresh();
+                Hide();
+                SaveGameManager.sInstance.RequestScreenshotForSlot(slotFileName);
+                return;
             }
             Hide();
-            if (saveName.Length > 0 && SaveGameManager.sInstance != null)
-                SaveGameManager.sInstance.RequestScreenshotForSlot(slotFileName);
         }, () => { }, new Vector2(Screen.width / 2, Screen.height / 2), "Save name:", false, true,
             MaxSaveNameLength);
     }
@@ -425,8 +437,19 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
 
         if (SaveGameManager.sInstance != null)
         {
-            SaveGameManager.sInstance.LoadGameFromSlot(Page.Selected.slotName);
+            // Read first: a save that cannot be read leaves the game as it was, and the panel open to say so. It
+            // played the drive and closed as if it had loaded (fix 153).
+            string slotName = Page.Selected.slotName;
+            SaveGameData saveData = SaveGameManager.sInstance.ReadSave(slotName);
+            if (saveData == null)
+            {
+                Page.Refresh();
+                Menu.Tell(SaveGameManager.ReadFailedMessage);
+                return;
+            }
             Utils.PlayClip2d(diskSound, false);
+            // false: it failed halfway, and the game is on its way back to the title, which says so
+            SaveGameManager.sInstance.LoadGameFromSlot(slotName, saveData);
         }
         Hide();
     }
@@ -478,11 +501,16 @@ public class SaveLoadGUI : MonoBehaviour, IGameMenuHost
             return;
         }
 
-        string slotName = SaveGameManager.sInstance.QuickSave();
+        string slotName = SaveGameManager.sInstance.QuickSave(out bool failed);
         if (!string.IsNullOrEmpty(slotName))
         {
             Utils.PlayClip2d(diskSound, false);
             Messages.Add("Quicksaved.");
+        }
+        else if (failed)
+        {
+            // a write that failed says so, in red: it said nothing, and the player believed the game saved (fix 517)
+            Messages.AddWarning("The game could not be quicksaved.");
         }
     }
 

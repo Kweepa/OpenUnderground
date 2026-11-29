@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 using System.Collections.Generic;
 
 public class SaveGameManager : MonoBehaviour
@@ -302,7 +303,9 @@ public class SaveGameManager : MonoBehaviour
     {
         return PlayerObject.Player != null && PlayerData.sData != null && LevelLoader.sLevelLoader != null
             && LevelLoader.sLevelLoader.loadedLevel > 0 && LevelLoader.sLevelLoader.loadedLevel != VoidLevel
-            && !PlayerData.sData.dead;
+            && !PlayerData.sData.dead
+            // not the half built world of a load that failed, on its way back to the title (fix 153)
+            && PlayerObject.Player != brokenPlayer;
     }
 
     /// <summary>How long the quicksave key is dead after it has written one.</summary>
@@ -317,10 +320,12 @@ public class SaveGameManager : MonoBehaviour
 
     /// <summary>
     /// Writes one of the rolling quicksaves. Returns the slot written, or null when the game
-    /// cannot be saved at this moment, or when one was written a moment ago.
+    /// cannot be saved at this moment, or when one was written a moment ago, or when the write
+    /// failed, which alone sets <paramref name="failed"/>.
     /// </summary>
-    public string QuickSave()
+    public string QuickSave(out bool failed)
     {
+        failed = false;
         if (!CanSaveNow())
         {
             return null;
@@ -346,6 +351,7 @@ public class SaveGameManager : MonoBehaviour
         // nothing would take its place.
         if (!SaveGameToSlot(slotName, BuildGeneratedSaveName("Quick", level)))
         {
+            failed = true;
             return null;
         }
 
@@ -594,6 +600,8 @@ public class SaveGameManager : MonoBehaviour
         if (write.Status != System.Threading.Tasks.TaskStatus.RanToCompletion || !write.Result)
         {
             PlayerData.sData.autoSavedLevels &= ~(1 << level);
+            // in red, as a quicksave that fails: it said nothing, and the level's save was believed made (fix 517)
+            Messages.AddWarning("The level could not be autosaved.");
             yield break;
         }
 
@@ -638,9 +646,11 @@ public class SaveGameManager : MonoBehaviour
     /// </summary>
     private SaveGameData CaptureSaveData(string slotName, string displayName)
     {
-        if (PlayerObject.Player == null || PlayerData.sData == null || LevelLoader.sLevelLoader == null)
+        // Asked here, where every save passes, so that no caller can forget it: a dead character
+        // was saved through the save panel, which did not ask (fix 518).
+        if (!CanSaveNow())
         {
-            Debug.LogError("Cannot save: Required components not initialized");
+            Debug.LogError("Cannot save: there is no game to save, or the player is dead");
             return null;
         }
         if (string.IsNullOrWhiteSpace(slotName))
@@ -671,70 +681,164 @@ public class SaveGameManager : MonoBehaviour
     /// thread - JsonUtility can be used off the main thread on an object nobody else is changing,
     /// and nothing else holds this one. The paths are worked out by the caller for the same reason.
     /// </summary>
+    /// <remarks>
+    /// Both files are written beside the ones they replace, as .tmp, and moved over them only once
+    /// both are complete (fix 517): written in place, a write cut half way - a full disk, the game
+    /// killed - left a truncated save under the old header, a row that no longer loaded, and the
+    /// save it overwrote was gone too. Now a failed write leaves the old save as it was.
+    /// </remarks>
     private static bool WriteSaveData(SaveGameData saveData, string filePath, string headerFilePath)
     {
         string slotName = saveData.slotName;
-        string json = JsonUtility.ToJson(saveData, prettyPrint: true);
+        string tempPath = filePath + ".tmp";
+        string tempHeaderPath = headerFilePath + ".tmp";
         try
         {
-            // Write compressed full save file
+            string json = JsonUtility.ToJson(saveData, prettyPrint: true);
             byte[] compressed = CompressString(json);
-            File.WriteAllBytes(filePath, compressed);
+            WriteToDisk(tempPath, compressed);
+
+            // the header, for listing without unpacking the save
+            SaveSlotHeader header = MakeHeader(saveData.slotName, saveData.displayName, saveData.savedAtIso,
+                saveData.currentLevel, saveData.playerData, saveData.gameVersion, saveData.buildGuid);
+            WriteToDisk(tempHeaderPath, Encoding.UTF8.GetBytes(JsonUtility.ToJson(header, prettyPrint: false)));
+
+            // the save first: a header over a save that is not there yet would list a row that cannot load
+            ReplaceFile(tempPath, filePath);
+            ReplaceFile(tempHeaderPath, headerFilePath);
             Debug.Log($"Saved slot '{slotName}' to {filePath} (compressed {json.Length} -> {compressed.Length} bytes)");
-            
-            // Write header file for fast listing
-            SaveSlotHeader header = new SaveSlotHeader
-            {
-                slotName = saveData.slotName,
-                displayName = saveData.displayName,
-                savedAtIso = saveData.savedAtIso,
-                currentLevel = saveData.currentLevel,
-                playerName = saveData.playerData?.playerName,
-                xp = saveData.playerData?.xp ?? 0,
-                playerClass = saveData.playerData?.playerClass ?? 0,
-                inGameTime = FormatInGameTime(saveData.playerData?.gameTime ?? 0.0),
-                charLevel = saveData.playerData?.charLevel ?? 1,
-                gameVersion = saveData.gameVersion,
-                buildGuid = saveData.buildGuid
-            };
-            string headerJson = JsonUtility.ToJson(header, prettyPrint: false);
-            File.WriteAllText(headerFilePath, headerJson);
         }
         catch (System.Exception e)
         {
             Debug.LogError($"Failed to save slot '{slotName}': {e.Message}");
+            TryDelete(tempPath);
+            TryDelete(tempHeaderPath);
             return false;
         }
 
         return true;
     }
 
-    public void LoadGameFromSlot(string slotName)
+    /// <summary>What a save's header holds, for listing it without unpacking the save.</summary>
+    private static SaveSlotHeader MakeHeader(string slotName, string displayName, string savedAtIso, int currentLevel,
+        PlayerSaveData playerData, string gameVersion, string buildGuid)
+    {
+        return new SaveSlotHeader
+        {
+            slotName = slotName,
+            displayName = displayName,
+            savedAtIso = savedAtIso,
+            currentLevel = currentLevel,
+            playerName = playerData?.playerName,
+            xp = playerData?.xp ?? 0,
+            playerClass = playerData?.playerClass ?? 0,
+            inGameTime = FormatInGameTime(playerData?.gameTime ?? 0.0),
+            charLevel = playerData?.charLevel ?? 1,
+            gameVersion = gameVersion,
+            buildGuid = buildGuid
+        };
+    }
+
+    /// <summary>Writes a file and waits for it to reach the disk, so that a file moved into place afterwards is whole.</summary>
+    private static void WriteToDisk(string path, byte[] bytes)
+    {
+        using (FileStream stream = new FileStream(path, FileMode.Create, FileAccess.Write))
+        {
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush(true);
+        }
+    }
+
+    /// <summary>Moves a finished file over the one it replaces, in one step where the file system has one.</summary>
+    /// <remarks>
+    /// A file the player has no right to change - set read-only, say - is refused as access denied,
+    /// and that reaches the caller with the old file still there.
+    /// </remarks>
+    private static void ReplaceFile(string tempPath, string path)
+    {
+        if (!File.Exists(path))
+        {
+            File.Move(tempPath, path);
+            return;
+        }
+
+        try
+        {
+            File.Replace(tempPath, path, null);
+        }
+        catch (System.Exception e) when (e is IOException || e is System.PlatformNotSupportedException)
+        {
+            // where the file system has no replace that cannot be interrupted, this short gap is the best on offer
+            File.Delete(path);
+            File.Move(tempPath, path);
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (System.Exception)
+        {
+            // a leftover .tmp is written over by the next save of the slot
+        }
+    }
+
+    /// <summary>What the player is told when a save cannot be read: nothing has been touched, the game goes on.</summary>
+    public const string ReadFailedMessage = "This save could not be read: the file is damaged.";
+
+    /// <summary>What the title tells the player after a load that failed halfway sent him back there.</summary>
+    public const string LoadFailedMessage = "The save could not be loaded: the file may be damaged.";
+
+    /// <summary>
+    /// Reads a save and parses it, touching nothing else: null when the file is missing, cut short or
+    /// not a save (fix 153). A load reads first and only then takes the world apart, so a file that
+    /// cannot be read leaves the game, or the title, as it was.
+    /// </summary>
+    public SaveGameData ReadSave(string slotName)
     {
         if (string.IsNullOrWhiteSpace(slotName))
         {
             Debug.LogError("Cannot load: slotName is empty");
-            return;
+            return null;
         }
         string filePath = GetSlotFilePath(slotName);
-        if (!File.Exists(filePath))
-        {
-            Debug.LogError($"No save file found for slot '{slotName}' at path: {filePath}");
-            return;
-        }
+        try
         {
             byte[] compressed = File.ReadAllBytes(filePath);
             string json = DecompressString(compressed);
-            Debug.Log($"Loaded slot '{slotName}' (decompressed {compressed.Length} -> {json.Length} bytes)");
-            SaveGameData saveData;
+            SaveGameData saveData = JsonUtility.FromJson<SaveGameData>(json);
+            // JsonUtility makes an object of anything: a save has a level
+            if (saveData == null || saveData.currentLevel <= 0)
             {
-                saveData = JsonUtility.FromJson<SaveGameData>(json);
-                if (saveData == null)
-                {
-                    Debug.LogError("Failed to parse save file - JsonUtility returned null");
-                    return;
-                }
+                Debug.LogError($"Could not read slot '{slotName}' at {filePath}: not a save");
+                return null;
             }
+            Debug.Log($"Loaded slot '{slotName}' (decompressed {compressed.Length} -> {json.Length} bytes)");
+            return saveData;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogError($"Could not read slot '{slotName}' at {filePath}: {e.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Puts a save read by <see cref="ReadSave"/> in place of the game: the world is taken apart and
+    /// built again from it. False when that failed halfway: the world is then neither the old game nor
+    /// the save, nothing may be saved from it, and the game goes back to the title, which tells the
+    /// player (fix 153, the user's decision of 29 November 2026). The caller does nothing more.
+    /// </summary>
+    public bool LoadGameFromSlot(string slotName, SaveGameData saveData)
+    {
+        try
+        {
             Debug.Log(string.IsNullOrEmpty(saveData.gameVersion)
                 ? $"Slot '{slotName}' was written by an older build, which did not record its version"
                 : $"Slot '{slotName}' was written by {saveData.gameVersion} (build {saveData.buildGuid}); this is {FrontEnd.DisplayVersion} (build {Application.buildGUID})");
@@ -825,8 +929,59 @@ public class SaveGameManager : MonoBehaviour
             ++gamesLoaded;
             Debug.Log($"Game loaded successfully in {Time.realtimeSinceStartup - startTime:F3}s");
         }
+        catch (System.Exception e)
+        {
+            Debug.LogError($"Loading slot '{slotName}' failed halfway, back to the title: {e}");
+            LeaveForTitleAfterFailedLoad();
+            return false;
+        }
+
+        return true;
     }
 
+    // The player of a world a failed load left half built: nothing is saved from it (CanSaveNow()). A
+    // new game or a load makes another player, so this needs no clearing.
+    private PlayerObject brokenPlayer;
+
+    // A load failed halfway and the title has not said so yet (TakeLoadFailure()).
+    private static bool loadFailed;
+
+    /// <summary>
+    /// After a load that failed halfway: the clock running again, and the World scene loaded anew, the
+    /// way the game menu's Main Menu and a death go back to the title. The title then opens Journey
+    /// Onward with <see cref="LoadFailedMessage"/>.
+    /// </summary>
+    private void LeaveForTitleAfterFailedLoad()
+    {
+        brokenPlayer = PlayerObject.Player;
+        loadFailed = true;
+        LoadingCoinsAtSixtyThree = false;
+        Time.timeScale = 1.0f;
+        SceneManager.LoadScene("World");
+    }
+
+    /// <summary>True once after a load failed halfway and sent the game back to the title.</summary>
+    public static bool TakeLoadFailure()
+    {
+        bool failed = loadFailed;
+        loadFailed = false;
+        return failed;
+    }
+
+    private const string SaveExtension = ".json.gz";
+    private const string HeaderExtension = ".header.json";
+
+    /// <summary>
+    /// Every save on disk that can be loaded, from its header: a save and its header, under one name.
+    /// </summary>
+    /// <remarks>
+    /// The slot is the file's name, not the name written inside the header (fix 521): a pair renamed in
+    /// the file browser was listed under its old name and loaded from that name's file, which was
+    /// missing or another save. A header without its save is not listed, since it cannot be loaded;
+    /// a save without its header - a copy of the .json.gz alone, a header lost - gets its header
+    /// back, made from the save, and is listed, where Journey Onward was offered for it and showed
+    /// an empty list.
+    /// </remarks>
     public SaveSlotInfo[] ListSaveSlots()
     {
         try
@@ -836,32 +991,21 @@ public class SaveGameManager : MonoBehaviour
                 return new SaveSlotInfo[0];
             }
 
-            // read header files for fast listing
-            string[] headerFiles = Directory.GetFiles(savesDirectoryPath, "*.header.json");
-            Dictionary<string, SaveSlotInfo> slotMap = new Dictionary<string, SaveSlotInfo>();
-
-            // Process header files (fast path)
-            foreach (string headerFile in headerFiles)
+            // without case, as Windows names files: Slot0.json.gz is the save of slot0.header.json
+            Dictionary<string, SaveSlotInfo> slotMap = new Dictionary<string, SaveSlotInfo>(System.StringComparer.OrdinalIgnoreCase);
+            foreach (string headerFile in Directory.GetFiles(savesDirectoryPath, "*" + HeaderExtension))
             {
+                string slotName = SlotNameOf(headerFile, HeaderExtension);
+                if (slotName == null || !File.Exists(GetSlotFilePath(slotName)))
+                {
+                    continue;
+                }
                 try
                 {
-                    string headerJson = File.ReadAllText(headerFile);
-                    SaveSlotHeader header = JsonUtility.FromJson<SaveSlotHeader>(headerJson);
-                    if (header != null && !string.IsNullOrEmpty(header.slotName))
+                    SaveSlotHeader header = JsonUtility.FromJson<SaveSlotHeader>(File.ReadAllText(headerFile));
+                    if (header != null)
                     {
-                        SaveSlotInfo info = new SaveSlotInfo
-                        {
-                            slotName = header.slotName,
-                            displayName = !string.IsNullOrEmpty(header.displayName) ? header.displayName : header.slotName,
-                            savedAtIso = !string.IsNullOrEmpty(header.savedAtIso) ? header.savedAtIso : File.GetLastWriteTimeUtc(headerFile).ToString("o"),
-                            level = header.currentLevel,
-                            playerName = header.playerName,
-                            xp = header.xp,
-                            playerClass = header.playerClass,
-                            inGameTime = header.inGameTime,
-                            charLevel = header.charLevel > 0 ? header.charLevel : 1
-                        };
-                        slotMap[header.slotName] = info;
+                        slotMap[slotName] = SlotInfoFrom(slotName, header, headerFile);
                     }
                 }
                 catch (System.Exception e)
@@ -869,14 +1013,100 @@ public class SaveGameManager : MonoBehaviour
                     Debug.LogWarning($"Could not parse header file {headerFile}: {e.Message}");
                 }
             }
-            
-            List<SaveSlotInfo> result = new List<SaveSlotInfo>(slotMap.Values);
-            return result.ToArray();
+
+            // the saves with no header, or with one that could not be read
+            foreach (string saveFile in Directory.GetFiles(savesDirectoryPath, "*" + SaveExtension))
+            {
+                string slotName = SlotNameOf(saveFile, SaveExtension);
+                if (slotName == null || slotMap.ContainsKey(slotName))
+                {
+                    continue;
+                }
+                SaveSlotHeader header = RebuildHeader(slotName, saveFile);
+                if (header != null)
+                {
+                    slotMap[slotName] = SlotInfoFrom(slotName, header, saveFile);
+                }
+            }
+
+            return new List<SaveSlotInfo>(slotMap.Values).ToArray();
         }
         catch
         {
             return new SaveSlotInfo[0];
         }
+    }
+
+    /// <summary>The slot a save's file belongs to: its name without the extension, or null if it does not end so.</summary>
+    private static string SlotNameOf(string path, string extension)
+    {
+        string name = Path.GetFileName(path);
+        if (name == null || name.Length <= extension.Length
+            || !name.EndsWith(extension, System.StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+        return name.Substring(0, name.Length - extension.Length);
+    }
+
+    private static SaveSlotInfo SlotInfoFrom(string slotName, SaveSlotHeader header, string file)
+    {
+        return new SaveSlotInfo
+        {
+            slotName = slotName,
+            displayName = !string.IsNullOrEmpty(header.displayName) ? header.displayName : slotName,
+            savedAtIso = !string.IsNullOrEmpty(header.savedAtIso) ? header.savedAtIso : File.GetLastWriteTimeUtc(file).ToString("o"),
+            level = header.currentLevel,
+            playerName = header.playerName,
+            xp = header.xp,
+            playerClass = header.playerClass,
+            inGameTime = header.inGameTime,
+            charLevel = header.charLevel > 0 ? header.charLevel : 1
+        };
+    }
+
+    /// <summary>
+    /// A header made again from the save itself, and written beside it so the next listing is quick; null
+    /// when the save cannot be read, which is then not listed.
+    /// </summary>
+    private static SaveSlotHeader RebuildHeader(string slotName, string saveFile)
+    {
+        SaveGameDataHeader data;
+        try
+        {
+            // the header's fields only: JsonUtility leaves out what the class does not have
+            data = JsonUtility.FromJson<SaveGameDataHeader>(DecompressString(File.ReadAllBytes(saveFile)));
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"Save file {saveFile} has no header and could not be read: {e.Message}");
+            return null;
+        }
+        // JsonUtility makes an object of anything: a save has a level
+        if (data == null || data.currentLevel <= 0)
+        {
+            Debug.LogWarning($"Save file {saveFile} has no header and is not a save");
+            return null;
+        }
+
+        string savedAtIso = !string.IsNullOrEmpty(data.savedAtIso) ? data.savedAtIso : File.GetLastWriteTimeUtc(saveFile).ToString("o");
+        SaveSlotHeader header = MakeHeader(slotName, !string.IsNullOrEmpty(data.displayName) ? data.displayName : slotName,
+            savedAtIso, data.currentLevel, data.playerData, data.gameVersion, data.buildGuid);
+        string headerFile = saveFile.Substring(0, saveFile.Length - SaveExtension.Length) + HeaderExtension;
+        string tempPath = headerFile + ".tmp";
+        try
+        {
+            WriteToDisk(tempPath, Encoding.UTF8.GetBytes(JsonUtility.ToJson(header, prettyPrint: false)));
+            ReplaceFile(tempPath, headerFile);
+            Debug.Log($"Save file {saveFile} had no header: made one from the save");
+        }
+        catch (System.Exception e)
+        {
+            // listed all the same, from the header in hand
+            Debug.LogWarning($"Could not write the header made for {saveFile}: {e.Message}");
+            TryDelete(tempPath);
+        }
+        return header;
     }
 
     public void DeleteSaveSlot(string slotName)
@@ -915,13 +1145,13 @@ public class SaveGameManager : MonoBehaviour
     private string GetSlotFilePath(string slotName)
     {
         string safe = SanitizeFileName(slotName);
-        return Path.Combine(savesDirectoryPath, safe + ".json.gz");
+        return Path.Combine(savesDirectoryPath, safe + SaveExtension);
     }
 
     private string GetSlotHeaderFilePath(string slotName)
     {
         string safe = SanitizeFileName(slotName);
-        return Path.Combine(savesDirectoryPath, safe + ".header.json");
+        return Path.Combine(savesDirectoryPath, safe + HeaderExtension);
     }
 
     /// <summary>Where a screenshot for this slot is written. JPEG since 23 September 2026.</summary>
