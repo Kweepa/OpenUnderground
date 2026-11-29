@@ -5124,12 +5124,6 @@ public class Inventory : MonoBehaviour
         GUI.Label(UiScale.R(x + 23, y, 2 * digit + 2, 20), right.ToString(), UiScale.Style(ratingRightStyle ?? carryStyle));
     }
 
-    private EInvSlot[] armorSlots =
-    {
-        EInvSlot.Head, EInvSlot.Torso, EInvSlot.Hands, EInvSlot.Legs, EInvSlot.Feet, EInvSlot.LeftHand,
-        EInvSlot.RightHand
-    };
-
     /// <summary>
     /// The armour rating for the panel: every piece counted once for each body part it covers. A
     /// shield covers torso and arms, so it counts twice; a helmet covers the head, so it counts
@@ -5386,25 +5380,84 @@ public class Inventory : MonoBehaviour
         }
     }
 
-    public UUObject GetRandomArmourPiece()
+    /// <summary>
+    /// A creature's critical hit wears one piece of the player's armour by 2d4, chosen by the part
+    /// struck (UW.EXE 0x24ac9, frp_check, COMBAT.C; the amount then goes through
+    /// <see cref="UUObject.WearDown"/>). Legs and head are the original's: the leggings, the boots
+    /// one time in five, and nothing when that slot is empty; the head, the helmet or the crown.
+    /// </summary>
+    /// <remarks>
+    /// Torso and arms are ours. The original sends both to the shield hand, so a shield takes every
+    /// critical on torso and arms, and body armour and gloves never wear at all; without a shield
+    /// those criticals wear nothing. Here the torso wears the shield or the body armour, the arms the
+    /// shield or the gloves, one of the two at even odds when both are there, else the one that is.
+    /// The shield hand counts as it does for the enchantments (<see cref="GetShieldHandPiece"/>).
+    /// </remarks>
+    public void WearFromCriticalHit(EBodyPart part)
     {
-        List<UUObject> equippedArmour = new List<UUObject>();
-        foreach (var armorSlot in armorSlots)
+        UUObject piece;
+        switch (part)
         {
-            UUObject armour = invSlotContents[(int)armorSlot];
-            if (armour != null
-                && (armour.getClass == UUObject.EClass.Armour || armour.getClass == UUObject.EClass.Armour2))
+        case EBodyPart.Torso:
+            piece = OneOf(GetShieldHandPiece(armourOnly: false), invSlotContents[(int)EInvSlot.Torso]);
+            break;
+        case EBodyPart.Arms:
+            piece = OneOf(GetShieldHandPiece(armourOnly: false), invSlotContents[(int)EInvSlot.Hands]);
+            break;
+        case EBodyPart.Legs:
+            piece = invSlotContents[(int)(Random.Range(0, 5) == 0 ? EInvSlot.Feet : EInvSlot.Legs)];
+            break;
+        default:
+            piece = invSlotContents[(int)EInvSlot.Head];
+            break;
+        }
+
+        if (piece != null)
+        {
+            piece.WearDown(Utils.DiceRoll(4, 2));
+        }
+
+        static UUObject OneOf(UUObject a, UUObject b)
+        {
+            if (a == null || b == null)
             {
-                equippedArmour.Add(armour);
+                return a ?? b;
             }
-        }
 
-        if (equippedArmour.Count > 0)
+            return Random.Range(0, 2) == 0 ? a : b;
+        }
+    }
+
+    /// <summary>Whether the object sits in one of the paperdoll's slots: worn, wielded or on a shoulder.</summary>
+    public bool IsInEquipmentSlot(UUObject obj)
+    {
+        return obj != null && System.Array.IndexOf(invSlotContents, obj) >= 0;
+    }
+
+    /// <summary>
+    /// Makes an object of <paramref name="type"/> and puts it down beside the player, within about
+    /// half a tile and short of any wall, as the original's near_mob_put_at does with the debris of
+    /// a broken piece (UW.EXE 0x79c7f, DamageInventory, INVDATA.C). It falls to the floor from there.
+    /// </summary>
+    public void DropNearPlayer(EObjectType type)
+    {
+        UUObject obj = LevelLoader.CreateObjectOfType(type);
+        if (obj == null || PlayerObject.Player == null)
         {
-            return equippedArmour[Random.Range(0, equippedArmour.Count)];
+            return;
         }
 
-        return null;
+        obj.PostLoadInitialize();
+        PlayerObject.Player.GetBody(out float feet, out float _);
+        Vector3 at = PlayerObject.Player.transform.position;
+        Vector3 castStart = new Vector3(at.x, feet + 0.5f, at.z);
+        Vector2 circle = Random.insideUnitCircle.normalized;
+        Vector3 castDir = new Vector3(circle.x, 0.0f, circle.y);
+        const float reach = 0.6f;
+        float distance = Physics.Raycast(castStart, castDir, out RaycastHit hit, reach + 0.2f, LayerMasks.EnvironmentAndCeiling)
+            ? Mathf.Max(0.0f, hit.distance - 0.2f)
+            : reach;
+        obj.WorldInitialize(castStart + distance * castDir);
     }
 
     public void DestroyEquippedItem(UUObject obj)

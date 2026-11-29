@@ -1102,6 +1102,13 @@ public class Critter : UUObject
 
     public int race => stats.Race;
 
+    /// <summary>
+    /// Bit 0 of the record's byte 0x0a, the passive bit of the original's creature record: the
+    /// player's critical miss on such a creature does not wear his weapon (UW.EXE 0x24ac9,
+    /// frp_check, COMBAT.C). The beasts, slugs, bats, spiders, lurkers, ghosts and the wisp have it.
+    /// </summary>
+    public bool IsPassive => (stats.Passive & 1) != 0;
+
     private int blood => stats.Blood;
 
     private int poison => stats.Poison;
@@ -7584,6 +7591,15 @@ public class Critter : UUObject
                 // creature's venom - the higher of the two, never added - unless the player
                 // resists poison (UW.EXE 0x259ee at 0x25aba-0x25afc).
                 bool poisoning = poison > PlayerData.sData.poison && PlayerObject.TryPoison(poison);
+
+                // A critical hit wears a piece of the player's armour by 2d4, chosen by the part
+                // struck, before the damage (UW.EXE 0x24ac9, frp_check, COMBAT.C); nothing else a
+                // creature does wears it.
+                if (result == Skills.ESkillTestResult.CriticalSuccess)
+                {
+                    Inventory.sInv.WearFromCriticalHit(bodyPart);
+                }
+
                 int beforeArmour = damage;
                 damage = PlayerObject.Player.AbsorbWithArmour(damage, bodyPart);
                 PlayBlowSoundOnPlayer(BlowEnd(beforeArmour, damage), bodyPart, damage);

@@ -2528,17 +2528,10 @@ public class PlayerObject : MonoBehaviour
                 }
             }
 
-            // try to damage armour - not by lava, which in the original wears nothing
-            if (damageType is not EDamageType.Drowning and not EDamageType.Poison and not EDamageType.Direct
-                and not EDamageType.Lava)
-            {
-                UUObject armour = Inventory.sInv.GetRandomArmourPiece();
-                if (armour != null)
-                {
-                    armour.TryDamage(damage, result);
-                }
-            }
-            
+            // No wear here. The original wears armour only on a creature's critical hit, on the piece
+            // covering the part struck (Critter.TryDamageTarget(), Inventory.WearFromCriticalHit()),
+            // never on missiles, spells, traps, falls or lava.
+
             if (shake)
             {
                 GetComponentInChildren<ScreenShake>().Shake(flinch ? FlinchShake : 1.0f);

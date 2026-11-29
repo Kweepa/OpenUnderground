@@ -1328,6 +1328,76 @@ public class UUObject : LevelObject
     {
     }
 
+    /// <summary>
+    /// Takes quality off a weapon or a piece of armour, worn or lying, as the original's
+    /// damage_object does for every object that is not a creature or a door (UW.EXE 0x25f97,
+    /// DAMAGE.C): the amount is shifted right by the quality class of the type (COMOBJ.DAT byte 6
+    /// bits 2-3), so class 0 takes it whole, class 1 half, class 2 a quarter, and class 3 nothing;
+    /// bit 13 of the object's first word spares it too. A piece at 0 is destroyed.
+    /// </summary>
+    /// <remarks>
+    /// The durability of the type plays no part: that is the anvil's difficulty, not how fast a
+    /// piece wears. So a jeweled weapon (class 2) or the jeweled shield (class 1) wears, slowly,
+    /// and a crown (class 0) at full rate, while the anvil still refuses all of them, as the
+    /// original's does (get_rep_diff, WORLDEV.C, reads durability 255 as -1). A worn or carried
+    /// piece says so, as the original's DamageInventory (INVDATA.C) does, and when it breaks it
+    /// leaves its remains at the player's feet (<see cref="GetBrokenRemainsType"/>).
+    /// </remarks>
+    public void WearDown(int amount)
+    {
+        int wearClass = GetWearClass();
+        if (wearClass == 3 || isTurned)
+        {
+            return;
+        }
+
+        amount >>= wearClass;
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        quality = Mathf.Max(0, quality - amount);
+        bool destroyed = quality == 0;
+        if (!Inventory.sInv.IsInEquipmentSlot(this))
+        {
+            if (destroyed)
+            {
+                Utils.DestroyItem(this);
+            }
+
+            return;
+        }
+
+        string wasSlashWere = singularName.EndsWith('s') ? "were" : "was";
+        if (destroyed)
+        {
+            Messages.Add($"Your {singularName} {wasSlashWere} destroyed.");
+            Inventory.sInv.DropNearPlayer(GetBrokenRemainsType());
+            Inventory.sInv.DestroyEquippedItem(this);
+        }
+        else
+        {
+            Messages.Add($"Your {singularName} {wasSlashWere} damaged.");
+        }
+    }
+
+    /// <summary>The quality class <see cref="WearDown"/> shifts by: the type's, unless a class says otherwise.</summary>
+    protected virtual int GetWearClass()
+    {
+        return qualityClass;
+    }
+
+    /// <summary>
+    /// What a worn piece leaves when it breaks. The original drops a pile of debris for every piece,
+    /// type 213 or 214 at random (UW.EXE 0x79c7f, DamageInventory, INVDATA.C); weapons and shields
+    /// leave something that looks like them here (<see cref="WeaponBase"/>, <see cref="Armour"/>).
+    /// </summary>
+    public virtual EObjectType GetBrokenRemainsType()
+    {
+        return Random.Range(0, 2) == 0 ? EObjectType.PileOfDebrisD : EObjectType.PileOfDebrisE;
+    }
+
     /// <summary>The kinds of damage this object is immune to, from its type (COMOBJ.DAT byte 8).</summary>
     public int resistances => DataLoader.sDataLoader.comObjProps[(int)type].resistances;
 
