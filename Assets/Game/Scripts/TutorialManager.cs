@@ -38,6 +38,31 @@ public class TutorialManager : MonoBehaviour
         sInstance = this;
     }
 
+    /// <summary>
+    /// Forgets what was seen and done in this run, as a new TutorialManager would. Called when a game
+    /// is loaded over another: the attack, cast, use and pickup of the game left would otherwise
+    /// dismiss the loaded game's hints the frame they first show.
+    /// </summary>
+    public static void ResetSession()
+    {
+        if (sInstance == null)
+        {
+            return;
+        }
+
+        sInstance.activeStep = ETutorialStep.Count;
+        sInstance.activeSessionDisplayTime = 0f;
+        System.Array.Clear(sInstance.stepSessionDisplayTimes, 0, sInstance.stepSessionDisplayTimes.Length);
+        sInstance.weaponEquipRealTime = -1f;
+        sInstance.weaponEquippedPending = false;
+        sInstance.attackPerformedThisSession = false;
+        sInstance.interactableUsedThisSession = false;
+        sInstance.pickupOccurredThisSession = false;
+        sInstance.castAttemptedThisSession = false;
+        sInstance.mouseInventoryHintArmed = false;
+        sInstance.movementHintReshowPending = false;
+    }
+
     private void OnDestroy()
     {
         if (sInstance == this)

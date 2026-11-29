@@ -80,6 +80,8 @@ public class PlayerSaveData
 {
     public Vector3 position;
     public Quaternion rotation;
+    // the view's pitch (PlayerObject.LookPitch), positive downwards; 0, straight ahead, in an older save
+    public float lookPitch;
     
     // Core stats
     public bool female;

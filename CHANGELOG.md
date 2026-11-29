@@ -2,6 +2,10 @@
 
 ## Next release
 
+- A loaded game looks where you were looking when you saved, up or down as well as around, and moving the mouse while it loads no longer turns you before the picture comes back. A load also brings back the game as you saved it and nothing of the one you leave: the waits after a cast or an item, opened chests and barrels, a closed pack after a death, and no doubled item, readied spell or raised fist left on screen.
+
+- A fall broken by Fly, Levitate or Gate Travel no longer hurts you when the spell ends or at the moonstone.
+
 - Open, Strengthen Door and Name Enchantment wait for their target with the original's blue star instead of the red and white circle, which stays the cursor of the launched spells.
 
 - Potions, scrolls, wands and enchanted food have their own short wait, as in the original, and no longer hold up your next rune cast: one used too soon is wasted, and a readied wand shows a grey cursor until it can fire again. On level 9 and on the few tiles that forbid magic, spells are cast and paid for but fail with "Casting was not successful.", where level 9 used to show an empty mana flask.

@@ -73,14 +73,12 @@ public class MagicSaveData
     /// read in the game. Null in older saves, where only the spells already cast are on the list.</summary>
     public bool[] learnedSpells;
 
-    /// <summary>Mouse-only primed aim after rune success; mana not yet spent. Missing in older saves: JsonUtility defaults to false.</summary>
-    public bool hasMousePrimedSpell;
-
-    /// <summary>Index into <see cref="Magic"/> static spell list when <see cref="hasMousePrimedSpell"/>.</summary>
-    public int mousePrimedSpellListIndex;
-
-    /// <summary>Whether the primed cast was a critical success (halved mana on finalize).</summary>
-    public bool mousePrimedSpellWasCritical;
+    /// <summary>
+    /// The seconds still to wait before the runes cast again, and before an item (potion, scroll, wand,
+    /// enchanted food) casts again. 0 in older saves.
+    /// </summary>
+    public float castWait;
+    public float itemSpellWait;
 
     /// <summary>
     /// Runes laid out on the shelf, ready to cast. Null in older saves, in which case the shelf
@@ -235,8 +233,9 @@ public class Magic : MonoBehaviour
     /// <summary>
     /// The items' own wait, apart from the runes': a potion, scroll, wand or enchanted food used from the
     /// pack casts at most once every 0x2FD clock units, 765/256 of a second, and the runes neither start it
-    /// nor wait for it. UW.EXE 0x384e4 (checkSpell, USEITEMS.C). Not saved: the original zeroes it on a
-    /// restore too, UW.EXE 0x750ac (reset_game, UWEDIT.C).
+    /// nor wait for it. UW.EXE 0x384e4 (checkSpell, USEITEMS.C). Saved, as the runes' wait is: the
+    /// original zeroes both on a restore (UW.EXE 0x750ac, reset_game, UWEDIT.C), and a save and a load
+    /// would skip the wait.
     /// </summary>
     private float timeBeforeItemSpellAgain;
 
@@ -5081,12 +5080,10 @@ public class Magic : MonoBehaviour
             });
         }
 
-        saveData.hasMousePrimedSpell = mousePrimedSpellIndex >= 0;
-        if (saveData.hasMousePrimedSpell)
-        {
-            saveData.mousePrimedSpellListIndex = mousePrimedSpellIndex;
-            saveData.mousePrimedSpellWasCritical = mousePrimedSpellWasCritical;
-        }
+        // A readied spell is not kept, from the runes or a wand: it is cast or readied again after the
+        // load. The waits are, so that a save and a load do not skip them.
+        saveData.castWait = Mathf.Max(0.0f, timeBeforeCanCastAgain);
+        saveData.itemSpellWait = Mathf.Max(0.0f, timeBeforeItemSpellAgain);
 
         saveData.runeShelf = spellInProgress.ToArray();
         
@@ -5101,25 +5098,23 @@ public class Magic : MonoBehaviour
         lastIncrementedMana = System.Math.Max(data.lastIncrementedMana, PlayerData.sData.gameTime - 5 * 60);
         lastCheckedPermanentSpells = System.Math.Max(data.lastCheckedPermanentSpells, PlayerData.sData.gameTime - RegenerationSeconds);
         marksSet = true;
-        // the items' wait starts over on a load, as the original's does on a restore (UW.EXE 0x750ac,
-        // reset_game, UWEDIT.C)
-        timeBeforeItemSpellAgain = 0.0f;
+        // The two waits come back as they were saved, so that a save and a load do not skip them. The
+        // original zeroes them on a restore (lstime and nextSpellTime in UW.EXE 0x750ac, reset_game,
+        // UWEDIT.C); here a quicksave and a quickload take a second. Never longer than a wait can be:
+        // the longest after the runes is a circle 8 spell at level 1.
+        timeBeforeCanCastAgain = Mathf.Clamp(data.castWait, 0.0f, 8.0f);
+        timeBeforeItemSpellAgain = Mathf.Clamp(data.itemSpellWait, 0.0f, ItemSpellWait);
+        // Nothing of the game being left: the last cast, whose runes the next one would wipe from the
+        // loaded shelf, the spells learned there and not yet announced. And no readied spell, from the
+        // runes or a wand: none is saved, and one readied in the game left is put away.
+        castASpellWithTheseRunes = false;
+        spellListAnnouncements.Clear();
+        ClearMousePrimedSpellIfAny();
 
         mousePrimedSpellIndex = -1;
         mousePrimedSpellWasCritical = false;
         primedOnPad = false;
         SoftwareCursorOverlay.DefaultTextureOverride = null;
-        if (data.hasMousePrimedSpell
-            && data.mousePrimedSpellListIndex >= 0
-            && data.mousePrimedSpellListIndex < spells.Count
-            && SpellUsesMousePrimedAiming(spells[data.mousePrimedSpellListIndex].runes))
-        {
-            mousePrimedSpellIndex = data.mousePrimedSpellListIndex;
-            mousePrimedSpellWasCritical = data.mousePrimedSpellWasCritical;
-            // aimed with the device in use now, or Update() would put it away at once
-            primedOnPad = GameInput.LastActiveDevice == GameInputDevice.Gamepad;
-            ApplyPrimedSpellCursorTexture();
-        }
 
         for (int i = 0; i < castSpells.Length; i++)
         {

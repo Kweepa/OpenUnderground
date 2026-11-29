@@ -333,6 +333,10 @@ public class PlayerObject : MonoBehaviour
         
         Player = this;
 
+        // The open panel is static and outlives the scene: after a death that reloads it, the next
+        // game would start with the pack or the runes open.
+        PlayerPanelState.SetPanel(EPlayerPanel.None, false);
+
         if (GetComponent<PlayerPanelInput>() == null)
             gameObject.AddComponent<PlayerPanelInput>();
 
@@ -373,6 +377,15 @@ public class PlayerObject : MonoBehaviour
     }
 
     private float cameraLookUp;
+
+    /// <summary>
+    /// Whether the view ignores the look controls: from a load or a new game until its fade-in has
+    /// ended (StartAfterLoad()). The load is one long frame, whose mouse movement arrives whole in the
+    /// next frame's delta, and the fade keeps the screen black for a second after it: the view would
+    /// turn where the player cannot see it.
+    /// </summary>
+    private bool lookHeldAfterLoad;
+
     private float smoothedMousePitchDelta;
     private float smoothedMouseYawDelta;
     private float yVelocity;
@@ -1699,6 +1712,7 @@ public class PlayerObject : MonoBehaviour
             if (fade == 0.0f)
             {
                 fadeIn = false;
+                lookHeldAfterLoad = false;
             }
         }
 
@@ -1816,6 +1830,8 @@ public class PlayerObject : MonoBehaviour
             {
                 // NormalMovement() doesn't run, so water flags stay stale; force dry camera while airborne.
                 isInWater = false;
+                // a fall the spell has broken is not paid when it ends
+                ForgetFall();
                 Flight();
             }
             else
@@ -1828,7 +1844,11 @@ public class PlayerObject : MonoBehaviour
 
             GameObject cam = gameObject.transform.GetChild(0).gameObject;
 
-            if (controlsActive || (controlsDisabled & ~(EControlMask.Inventory | EControlMask.Magic)) == 0)
+            if (lookHeldAfterLoad)
+            {
+                ResetMouseLookSmoothing();
+            }
+            else if (controlsActive || (controlsDisabled & ~(EControlMask.Inventory | EControlMask.Magic)) == 0)
             {
                 float pitch = 0f;
                 float yaw = 0f;
@@ -2640,9 +2660,38 @@ public class PlayerObject : MonoBehaviour
         blowNoiseTime = 0.0f;
     }
 
+    /// <summary>The view's pitch in degrees, positive downwards, which a save keeps beside the heading.</summary>
+    public float LookPitch => cameraLookUp;
+
+    /// <summary>
+    /// Gives the view back the pitch of a save. The original saves the heading and not the pitch:
+    /// UW.EXE 0x7ddc0 (read_player_data, PLAYDATA.C) restores the facing only, and a restore keeps
+    /// the pitch of the game it replaced; here the pitch goes up to 89 degrees, not 22.5, so it is
+    /// kept with the save, and a save from before it was kept loads looking straight ahead.
+    /// </summary>
+    public void RestoreLookPitch(float pitch)
+    {
+        cameraLookUp = Mathf.Clamp(pitch, -89.0f, 89.0f);
+        transform.GetChild(0).localEulerAngles = Vector3.right * cameraLookUp;
+        ResetMouseLookSmoothing();
+    }
+
+    /// <summary>
+    /// Drops the speed of a fall and counts the player as on the ground, so no landing damage is due:
+    /// for a fall broken by Fly or Levitate, and ended by a teleport (Gate Travel, a level change).
+    /// A fall that starts afterwards is measured from there.
+    /// </summary>
+    private void ForgetFall()
+    {
+        yVelocity = 0.0f;
+        previousYVelocity = 0.0f;
+        wasGrounded = true;
+    }
+
     public void TeleportTo(Vector3 pos, Quaternion rot)
     {
         PlayerObject.Player.gameObject.transform.SetPositionAndRotation(pos, rot);
+        ForgetFall();
         // don't smooth eye pos
         cameraYPos = transform.position.y + cameraOffset;
         cameraBobOffset = 0.0f;
@@ -2683,6 +2732,7 @@ public class PlayerObject : MonoBehaviour
         gameStarted = true;
         fade = 1.0f;
         fadeIn = true;
+        lookHeldAfterLoad = true;
         timeToNextSecretDoorCheck = SecretDoorSearch.checkInterval;
         timeToNextTrapCheck = TrapSearch.checkInterval;
         timeToNextTrackCheck = trackCheckInterval;
