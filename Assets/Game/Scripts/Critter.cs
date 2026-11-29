@@ -7826,6 +7826,13 @@ public class Critter : UUObject
             return;
         }
 
+        // Ours, not the original's: Goldthirst carries gold, as his piles are (Coin.IsGoldthirstsPile()). Both coins
+        // are worth 3, so the count above is the same.
+        if (whoami == EWhoAmI.Goldthirst && treasureType == (int)EObjectType.Coin)
+        {
+            treasureType = (int)EObjectType.GoldCoin;
+        }
+
         UUObject lootObj = LevelLoader.CreateObjectOfType((EObjectType)treasureType);
         lootObj.quantity = quant;
         lootObj.PostLoadInitialize();

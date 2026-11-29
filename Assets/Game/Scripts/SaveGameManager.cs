@@ -672,6 +672,7 @@ public class SaveGameManager : MonoBehaviour
         SaveMapData(saveData);
         saveData.messageHistory = Messages.GetHistory(out saveData.messageHistoryKinds);
         saveData.coinsKeepQuality = true;
+        saveData.goldthirstsGold = true;
         return saveData;
     }
 
@@ -904,6 +905,10 @@ public class SaveGameManager : MonoBehaviour
             // Call PostLoadInitialize on all loaded objects
             PostLoadInitializeAllLoadedObjects();
             PostLoadInitializeCritterLootIfUnnamed();
+            if (!saveData.goldthirstsGold)
+            {
+                GoldthirstsGoldInOlderSave();
+            }
             FinishWandChargeRecoveryAfterLoad();
 
             // Link objects to tiles (bridges, stairs, moving platforms)
@@ -2478,6 +2483,46 @@ public class SaveGameManager : MonoBehaviour
             if (wand != null)
             {
                 wand.TryFinishLegacyChargeRecovery();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Goldthirst's coins in a save made before they were gold: the piles of level 2 that LevelLoader.CreateObject()
+    /// now makes gold, wherever they lie, the six at his feet raised to their full heaps if nobody has touched their
+    /// count, and the common coins he carries.
+    /// </summary>
+    private void GoldthirstsGoldInOlderSave()
+    {
+        foreach (Coin coin in FindObjectsByType<Coin>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (coin.type != EObjectType.Coin || coin.levelIndex != 2 || coin.originalLevel != 2
+                || !Coin.IsGoldthirstsPile(2, coin.objectIndex))
+            {
+                continue;
+            }
+
+            coin.BecomeGold();
+            int feet = Coin.GoldthirstsFeetCount(coin.objectIndex);
+            if (feet > 0 && coin.quantity == Coin.GoldthirstsFeetDataCount(coin.objectIndex))
+            {
+                coin.quantity = feet;
+            }
+        }
+
+        foreach (Critter critter in FindObjectsByType<Critter>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (critter.whoami != EWhoAmI.Goldthirst || critter.loot == null)
+            {
+                continue;
+            }
+
+            foreach (UUObject uu in critter.loot)
+            {
+                if (uu is Coin coin && coin.type == EObjectType.Coin)
+                {
+                    coin.BecomeGold();
+                }
             }
         }
     }
