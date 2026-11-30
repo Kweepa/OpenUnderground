@@ -3557,36 +3557,8 @@ public class Magic : MonoBehaviour
         for (int i = 0; i < 12; ++i)
         {
             Vector2 off = 4.0f * Tile.xzScale * Random.insideUnitCircle;
-            Vector3 pos = PlayerObject.Player.transform.position + new Vector3(off.x, 0.0f, off.y);
-            int tx = Tile.GetTileX(pos.x);
-            int ty = Tile.GetTileY(pos.z);
-            Tile t = LevelLoader.GetTile(tx, ty);
-            if (t != null && t.type != 0)
-            {
-                pos.y = 14.0f * Tile.yScale;
-
-                // Cast upward to find the ceiling and spawn ceiling dust
-                int environmentLayerMask = LayerMasks.EnvironmentAndCeiling;
-                float maxDistance = 50.0f; // Reasonable ceiling height
-                    
-                if (Physics.Raycast(pos, Vector3.up, out RaycastHit ceilingHit, maxDistance, environmentLayerMask))
-                {
-                    // Spawn ceiling dust particle at the ceiling hit point
-                    ParticleSpawner.SpawnParticle(EParticleType.CeilingDust, ceilingHit.point);
-                }
-                
-                UUObject rock = LevelLoader.CreateObjectOfType(EObjectType.MediumBoulder + Random.Range(0, 3));
-                if (rock != null)
-                {
-                    // Initialize name properties so rock has proper name
-                    rock.PostLoadInitialize();
-                    rock.transform.root.SetPositionAndRotation(pos, Quaternion.identity);
-                    rock.isStatic = false;
-                    LevelLoader.AddToWorld(rock);
-                }
-            }
+            DropTremorRock(PlayerObject.Player.transform.position + new Vector3(off.x, 0.0f, off.y));
         }
-
         // find enemies and hurt them, set them to flee/confuse
         int count = Physics.OverlapSphereNonAlloc(PlayerObject.Player.transform.position, 4.0f * Tile.xzScale,
                      cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
@@ -3611,6 +3583,56 @@ public class Magic : MonoBehaviour
         }
 
         StartCoroutine(Tremor());
+    }
+
+    /// <summary>
+    /// Tremor cast by a creature, which the sequel lets through where the first game does not (its
+    /// xt_spells, SPELLS2.C; UW.EXE 0x359e5 acts for the player alone): boulders drop on twelve points
+    /// within three tiles of the spot five tiles ahead of the caster, towards the player, as the
+    /// original's drops them on squares around the square five ahead (gronk_area(caster, 8d3, ..., 5, 3)),
+    /// with the ceiling's dust, and the view shakes. Unlike the player's Tremor here, it hurts no creature.
+    /// Under Critter.CastDefensiveSpell()'s option.
+    /// </summary>
+    public void CastTremorByCreature(Critter caster)
+    {
+        Vector3 toward = PlayerObject.Player.transform.position - caster.transform.position;
+        toward.y = 0.0f;
+        Vector3 centre = caster.transform.position + Mathf.Min(toward.magnitude, 5.0f * Tile.xzScale) * toward.normalized;
+        for (int i = 0; i < 12; ++i)
+        {
+            Vector2 off = 3.0f * Tile.xzScale * Random.insideUnitCircle;
+            DropTremorRock(centre + new Vector3(off.x, 0.0f, off.y));
+        }
+        if (castSpellSound != null && (int)ESpell.Tremor < castSpellSound.Length)
+        {
+            Utils.PlayClipOccluded(castSpellSound[(int)ESpell.Tremor], caster.transform.position);
+        }
+        StartCoroutine(Tremor());
+    }
+
+    /// <summary>One boulder of a Tremor, dropped from high over an open tile, with the ceiling's dust.</summary>
+    private void DropTremorRock(Vector3 pos)
+    {
+        int tx = Tile.GetTileX(pos.x);
+        int ty = Tile.GetTileY(pos.z);
+        Tile t = LevelLoader.GetTile(tx, ty);
+        if (t == null || t.type == 0)
+        {
+            return;
+        }
+        pos.y = 14.0f * Tile.yScale;
+        if (Physics.Raycast(pos, Vector3.up, out RaycastHit ceilingHit, 50.0f, LayerMasks.EnvironmentAndCeiling))
+        {
+            ParticleSpawner.SpawnParticle(EParticleType.CeilingDust, ceilingHit.point);
+        }
+        UUObject rock = LevelLoader.CreateObjectOfType(EObjectType.MediumBoulder + Random.Range(0, 3));
+        if (rock != null)
+        {
+            rock.PostLoadInitialize();
+            rock.transform.root.SetPositionAndRotation(pos, Quaternion.identity);
+            rock.isStatic = false;
+            LevelLoader.AddToWorld(rock);
+        }
     }
 
     private IEnumerator Tremor()

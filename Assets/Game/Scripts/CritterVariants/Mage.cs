@@ -88,9 +88,6 @@ namespace Game.Scripts.CritterVariants
         // Array of pre-defined customizations
         public MageCustomization[] customizations;
 
-        // Track spawned critters to limit spawns
-        private System.Collections.Generic.List<Critter> spawnedCritters = new ();
-
         protected override string[] GetAttackCandidateStates()
         {
             if (type == EObjectType.Tyball)
@@ -268,107 +265,135 @@ namespace Game.Scripts.CritterVariants
                 return;
             }
 
-            // On level 4, mages sometimes spawn monsters instead of launching projectiles
-            if (LevelLoader.sLevelLoader != null && LevelLoader.sLevelLoader.loadedLevel == 4)
+            // The summoning mage's third spell (Critter.ChooseCastSpell()): a creature instead of a missile.
+            if (state == EState.ProjectileAttack && castSpell == SpellSummonMonster)
             {
-                // 30% chance to spawn a monster instead of launching a projectile
-                if (Random.value < 0.3f)
+                if (SummonMonster() != null)
                 {
-                    // Clean up dead critters from the list
-                    spawnedCritters.RemoveAll(critter => critter == null || critter.hp <= 0 || critter.state == EState.Die || critter.state == EState.Dead);
-
-                    // Only spawn if we have less than 3 living spawns
-                    if (spawnedCritters.Count < 3)
-                    {
-                        // The summoning sound only when something came: with no kind to
-                        // summon the mage throws its missile instead, and that has its own.
-                        Critter spawnedMonster = SpawnMonster();
-                        if (spawnedMonster != null)
-                        {
-                            Utils.PlayClipOccluded(Magic.sMagic.castSpellSound[(int)Magic.ESpell.SummonMonster], transform.position);
-                            return; // Don't launch projectile when spawning monster
-                        }
-                    }
+                    Utils.PlayClipOccluded(Magic.sMagic.castSpellSound[(int)Magic.ESpell.SummonMonster], transform.position);
                 }
+                return;
             }
 
             base.LaunchProjectile();
         }
 
-        private Critter SpawnMonster()
-        {
-            // Find a spot near the mage to spawn the monster
-            Vector3 spawnPos = transform.position + transform.forward * 2.0f;
-            spawnPos.y = transform.position.y;
+        /// <summary>How far ahead the summoned creature appears: twelve eighths of a tile (UW.EXE 0x351e5).</summary>
+        private const float SummonDistance = 1.5f * Tile.xzScale;
 
-            // Raycast down to find ground
-            int layerMask = LayerMasks.EnvironmentOnly;
+        /// <summary>How far the summoning turns from the mage's heading, either way: 13 of 256 of a turn.</summary>
+        private const float SummonSpreadDegrees = 13.0f * 360.0f / 256.0f;
+
+        /// <summary>
+        /// Summon Monster cast by a mage, as the original casts it (UW.EXE 0x351e5, creat_spell, SPELLS.C,
+        /// mode 4): only the mage whose third spell it is, type 106, on any level, with no limit. The type is
+        /// 64 + n + rand() % n, n four times the dungeon level and at least 2, drawn again for one with no hit
+        /// points, one with bit 1 of byte 0x0a, one that swims, and 123 and 124; it appears 1.5 tiles ahead,
+        /// the heading turned by up to 13/256 of a turn, if there is room, hostile and heading for the
+        /// player. Its mark (summonerIndex) lets the mage's missiles pass through it and takes it away when
+        /// the mage dies, both ours (fix 662). This
+        /// replaces the remake's summoning of every mage on level 4, 30% of its casts and three at most,
+        /// from a list of five: the user's choice of 30 November 2026, fix 266.
+        /// </summary>
+        private Critter SummonMonster()
+        {
+            EObjectType monsterType = SummonedType();
+            if (monsterType == 0)
+            {
+                return null;
+            }
+
+            // The original's spot, ahead; with the defensive spells' option, in close combat the player stands
+            // there, so the mage's left and right are tried after it (ours, the user's rule of 30 November 2026).
+            Vector3 ahead = Quaternion.AngleAxis(Random.Range(-SummonSpreadDegrees, SummonSpreadDegrees), Vector3.up) * transform.forward;
+            Vector3[] headings = PlayerInput.CreatureDefensiveSpells
+                ? new[] { ahead, Quaternion.AngleAxis(90.0f, Vector3.up) * ahead, Quaternion.AngleAxis(-90.0f, Vector3.up) * ahead }
+                : new[] { ahead };
+            Vector3 spawnPos = Vector3.zero;
+            bool found = false;
+            foreach (Vector3 heading in headings)
+            {
+                if (SummonSpot(heading, out spawnPos))
+                {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                // no room: the original makes nothing, and says nothing for a creature's cast
+                return null;
+            }
+
+            // its hit points as the original rolls a new creature's: the average times 16 to 39 over 32
+            // (UW.EXE 0x7010e, creature_obj_init, CREATURE.C)
+            int hitPoints = getStats(monsterType).AvgHit * (Random.Range(0, 24) + 16) / 32;
+            Critter monster = CreateFromStats(monsterType, EAttitude.Hostile, hitPoints);
+            if (monster == null)
+            {
+                return null;
+            }
+            monster.transform.position = spawnPos;
+            monster.x = Tile.GetSubTileX(spawnPos.x);
+            monster.y = Tile.GetSubTileY(spawnPos.z);
+            LevelLoader.AddToWorld(monster);
+            monster.WorldInitialize();
+            monster.PostLoadInitialize();
+            if (monster.movementType == EMovementType.Flying)
+            {
+                spawnPos.y += 2.0f;
+            }
+            monster.transform.position = spawnPos; // Reposition after WorldInitialize snaps to tile corner
+            monster.xhome = Tile.GetTileX(spawnPos.x);
+            monster.yhome = Tile.GetTileY(spawnPos.z);
+            monster.attitude = EAttitude.Hostile;
+            monster.attackTarget = PlayerObject.Player.GetComponent<Critter>();
+            monster.summonerIndex = objectIndex;
+            ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, spawnPos);
+            return monster;
+        }
+
+        /// <summary>
+        /// Where a summoned creature appears along a heading: 1.5 tiles out, on the floor there, with no wall
+        /// on the way and no body in the spot (the original's can_place, UW.EXE 0x351e5).
+        /// </summary>
+        private bool SummonSpot(Vector3 heading, out Vector3 spawnPos)
+        {
+            heading.y = 0.0f;
+            heading.Normalize();
+            spawnPos = transform.position + heading * SummonDistance;
+            if (Physics.Raycast(transform.position + Vector3.up, heading, SummonDistance + 0.5f, LayerMasks.EnvironmentAndCeiling))
+            {
+                return false;
+            }
             if (Physics.Raycast(spawnPos + Vector3.up * 2.0f, Vector3.down, out RaycastHit hit, 5.0f, LayerMasks.EnvironmentOnly))
             {
                 spawnPos = hit.point + Vector3.up * 0.1f;
             }
+            int bodies = (1 << LayerMask.NameToLayer("Characters")) | (1 << LayerMask.NameToLayer("Player"));
+            return !Physics.CheckSphere(spawnPos + Vector3.up, 0.5f, bodies);
+        }
 
-            // Choose which monster to spawn (gazer less often - 10% chance, others 22.5% each)
-            EObjectType monsterType;
-            float roll = Random.value;
-            if (roll < 0.1f)
+        /// <summary>The type a summoning makes on this level, 0 if none can be found (UW.EXE 0x351e5).</summary>
+        private static EObjectType SummonedType()
+        {
+            int n = Mathf.Max(2, LevelLoader.sLevelLoader.loadedLevel * 4);
+            for (int tries = 0; tries < 100; ++tries)
             {
-                monsterType = EObjectType.Gazer;
-            }
-            else if (roll < 0.325f)
-            {
-                monsterType = EObjectType.GiantRatGrey;
-            }
-            else if (roll < 0.55f)
-            {
-                monsterType = EObjectType.Skeleton;
-            }
-            else if (roll < 0.775f)
-            {
-                monsterType = EObjectType.Mongbat;
-            }
-            else
-            {
-                monsterType = EObjectType.DreadSpider;
-            }
-
-            // Get encounter data for this monster type
-            CritterEncounterData? encounterData = PlayerObject.Player.GetEncounteredCritterData(monsterType);
-            if (encounterData != null)
-            {
-                // Create dummy objData (unlink it)
-                ushort[] objData = { (ushort)((int)monsterType | (1 << 15)), 0, 40, 0 };
-                // Read critterData from the level where this critter was encountered
-                byte[] critterData = LevelLoader.sLevelLoader.ReadCritterDataFromLevel(encounterData.Value.level, encounterData.Value.objectIndex);
-                
-                if (critterData != null)
+                int t = 64 + n + Random.Range(0, n);
+                if (t >= 128 || t == (int)EObjectType.Tyball || t == (int)EObjectType.SlasherOfVeils)
                 {
-                    Critter spawnedMonster = LevelLoader.sLevelLoader.CreateObjectOfType(objData, critterData) as Critter;
-                    if (spawnedMonster != null)
-                    {
-                        spawnedMonster.transform.position = spawnPos;
-                        // Calculate sub-tile coordinates (0-7) from world position
-                        spawnedMonster.x = Tile.GetSubTileX(spawnPos.x);
-                        spawnedMonster.y = Tile.GetSubTileY(spawnPos.z);
-                        LevelLoader.AddToWorld(spawnedMonster);
-                        spawnedMonster.WorldInitialize();
-                        spawnedMonster.PostLoadInitialize();
-                        spawnedMonster.transform.position = spawnPos; // Reposition after WorldInitialize snaps to tile corner
-                        
-                        // Make it hostile to the player
-                        spawnedMonster.attitude = Critter.EAttitude.Hostile;
-                        spawnedMonster.attackTarget = PlayerObject.Player.GetComponent<Critter>();
-
-                        // Track this spawned critter
-                        spawnedCritters.Add(spawnedMonster);
-
-                        // Spawn particle effect (same as CastSummonMonster)
-                        ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, spawnPos);
-                    }
-                    return spawnedMonster;
+                    continue;
                 }
+                ObjectsData.CritterData stats = getStats((EObjectType)t);
+                // byte 0x0a: bit 1, and bit 6 the swimmers
+                if (stats.AvgHit == 0 || (stats.Passive & 0x02) != 0 || (stats.Passive & 0x40) != 0)
+                {
+                    continue;
+                }
+                return (EObjectType)t;
             }
-            return null;
+            return 0;
         }
 
         public override void Update()

@@ -27,9 +27,33 @@ namespace Game.Scripts.CritterVariants
             if (animationName == "ProjectileAttack" && CastsFromRange)
             {
                 string[] castStates = GetCastStates();
-                animationName = castStates[Random.Range(0, castStates.Length)];
+                animationName = castStates.Length == 1 || castSpell < 0
+                    ? castStates[Random.Range(0, castStates.Length)]
+                    : CastStateFor(castSpell);
             }
             base.ChangeAnimation(animationName);
+        }
+
+        /// <summary>
+        /// The clip of a staffless caster for the spell it casts: Cast1 throws from the hands at the chest
+        /// (the fireball's clip), Cast2 sweeps them with the crackle between (the lightning bolt's, and
+        /// here the magic missile's too). A spell that does nothing, the third slot's heal, is cast with
+        /// the first, which has no crackle.
+        /// </summary>
+        private static string CastStateFor(int spell)
+        {
+            return MissileOfSpell(spell) is EObjectType.LightningBolt or EObjectType.MagicMissile ? "Cast2" : "Cast1";
+        }
+
+        /// <summary>
+        /// Every caster rolls its spell as the original does (Critter.ChooseCastSpell()) but two: mage 115,
+        /// whose Sheet Lightning and Flame Wind wait for those spells' damage to be the original's (fixes
+        /// 265 and 266, the user's choice of 30 November 2026), and Tyball, who keeps his own way of
+        /// fighting. Their clips choose, as before.
+        /// </summary>
+        protected override int ChooseCastSpell()
+        {
+            return type is EObjectType.MageF or EObjectType.Tyball ? -1 : base.ChooseCastSpell();
         }
 
         private void EffectsEvent(int active)
@@ -56,6 +80,13 @@ namespace Game.Scripts.CritterVariants
             }
 
             base.SetState(newState);
+
+            if (newState == EState.ProjectileAttack)
+            {
+                // the crackle of the sweeping clip in the colour of the spell it casts: Magic Arrow's
+                // violet, the lightning bolt's own blue (the user's choice of 30 November 2026)
+                TintCrackle(electricEffect, MissileOfSpell(castSpell) == EObjectType.MagicMissile ? MagicArrowColour : null);
+            }
         }
 
         protected override Vector3 GetProjectileLaunchPosition(bool estimate)
@@ -96,6 +127,13 @@ namespace Game.Scripts.CritterVariants
 
         protected override EObjectType GetProjectileType()
         {
+            // A cast throws the spell rolled for it, whatever the clip says: none for one that does
+            // nothing or for a summoning (Mage.LaunchProjectile()). The knife is the clip's.
+            if (state == EState.ProjectileAttack && castSpell >= 0)
+            {
+                return MissileOfSpell(castSpell);
+            }
+
             switch (projectileType)
             {
             case 1:
@@ -120,6 +158,9 @@ namespace Game.Scripts.CritterVariants
                 break;
             case EObjectType.LightningBolt:
                 spell = Magic.ESpell.Lightning;
+                break;
+            case EObjectType.MagicMissile:
+                spell = Magic.ESpell.MagicArrow;
                 break;
             }
 

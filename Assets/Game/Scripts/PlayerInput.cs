@@ -115,6 +115,12 @@ public static class PlayerInput
     public static bool ShieldSpellsSoak => PlayerPrefs.GetInt("Options_ShieldSpellsSoak", 1) == 1;
 
     /// <summary>
+    /// Whether a creature's defensive spell works as its makers meant (Critter.CastDefensiveSpell()). Off, the
+    /// original's: the creature casts it and nothing comes of it.
+    /// </summary>
+    public static bool CreatureDefensiveSpells => PlayerPrefs.GetInt("Options_CreatureDefensiveSpells", 0) == 1;
+
+    /// <summary>
     /// Whether Flameproof and Poison Resistance let a third of their damage through, and the
     /// poison hurts one point at a time over the minute. Off, the two stop their damage outright
     /// and the poison hurts once a minute, which is what the original does. On unless the player

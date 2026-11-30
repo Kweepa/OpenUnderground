@@ -16,14 +16,7 @@ public static class CheatsKit
         }
 
         Critter.EAttitude attitude = hostile ? Critter.EAttitude.Hostile : Critter.EAttitude.Mellow;
-        ObjectsData.CritterData stats = Critter.getStats(type);
-        byte[] critterData = new byte[19];
-        critterData[0] = (byte)Mathf.Clamp(stats.AvgHit, 1, 255);   // hit points
-        critterData[3] = (byte)Critter.EGoal.Wander2;
-        critterData[5] = 1;                                          // level
-        critterData[6] = (byte)((int)attitude << 6);
-        ushort[] objData = { (ushort)((int)type | (1 << 15)), 0, 40, 0 };
-        Critter critter = LevelLoader.sLevelLoader.CreateObjectOfType(objData, critterData) as Critter;
+        Critter critter = Critter.CreateFromStats(type, attitude);
         if (critter == null)
         {
             Debug.LogWarning($"[CHEAT] {type} could not be made");
