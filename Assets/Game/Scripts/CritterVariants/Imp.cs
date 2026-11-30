@@ -12,6 +12,17 @@ namespace Game.Scripts.CritterVariants
 
         private bool effectsActive;
 
+        /// <summary>
+        /// The crackle between the imp's hands was the lightning bolt's pale blue; its spell is Magic Arrow
+        /// (Critter.MissileOfSpell()), and the user's choice of 30 November 2026 keeps the crackle, in that
+        /// spell's colour.
+        /// </summary>
+        public override void PostLoadInitialize(bool restoredFromSave = false)
+        {
+            base.PostLoadInitialize(restoredFromSave);
+            TintCrackle(electricEffect, MagicArrowColour);
+        }
+
         private void EffectsEvent(int active)
         {
             if (electricEffect != null)

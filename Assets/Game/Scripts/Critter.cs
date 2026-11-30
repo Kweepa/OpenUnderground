@@ -43,6 +43,8 @@ public class CritterSaveData : UUObjectSaveData
     public int state;
     public float stateTime;
     public bool playerAlly;
+    /// <summary>The object index of the creature that summoned this one, 0 for none (Critter.summonerIndex).</summary>
+    public int summonerIndex;
     public List<Vector3> path;
 
     // The lists set_likes_dislikes gave this NPC in a conversation, as types and classes (1000 + type / 16): absent
@@ -589,6 +591,15 @@ public class Critter : UUObject
     public Critter attackTarget;
 
     public bool playerAlly;
+
+    /// <summary>
+    /// The object index of the creature that summoned this one, 0 for none. The original's summoning
+    /// mage has its own missiles strike what it summoned, which stands in its line of fire (UW.EXE
+    /// 0x351e5, creat_spell, SPELLS.C, puts it 1.5 tiles ahead; a missile has no side test, UW.EXE
+    /// 0x258cf, missile_thwack, COMBAT.C); here they pass through it (Projectile.SparedBy()), the user's
+    /// choice of 30 November 2026. Saved.
+    /// </summary>
+    public int summonerIndex;
 
     // Track whether alert sound has been played for current detection session
     private bool hasPlayedAlertForCurrentDetection;
@@ -2844,6 +2855,9 @@ public class Critter : UUObject
         case EState.ProjectileAttack:
             slot = crit.frameCount[5] > 0 ? 5 : 1;
             travelSinceShot = 0.0f;
+            // the spell first: a caster's clip follows it (Caster.ChangeAnimation())
+            castSpell = forcedCastSpell >= 0 ? forcedCastSpell : ChooseCastSpell();
+            forcedCastSpell = -1;
             ChangeAnimation("ProjectileAttack");
             stateTime = 1.0f; // when the projectile is generated
             Music.InCombat(this);
@@ -3152,29 +3166,402 @@ public class Critter : UUObject
 
     protected virtual EObjectType GetProjectileType()
     {
-        EObjectType projectileType = 0;
-
         switch (type)
         {
-        case EObjectType.AcidSlug:
-            projectileType = EObjectType.Acid;
-            break;
         case EObjectType.GoblinD:
         case EObjectType.GoblinE:
-            projectileType = EObjectType.SlingStone;
-            break;
+            return EObjectType.SlingStone;
+        case EObjectType.AcidSlug:
         case EObjectType.Imp:
-            projectileType = EObjectType.LightningBolt;
-            break;
         case EObjectType.Gazer:
-            projectileType = EObjectType.MagicMissile;
-            break;
         case EObjectType.FireElemental:
-            projectileType = EObjectType.Fireball;
-            break;
+            // Their missiles are spells, from the creature's own row of OBJECTS.DAT: the one rolled
+            // for the cast under way, or before a cast the first slot's, which the questions about a
+            // shot (HasShotLine(), CastsSpellMissile) ask after.
+            return MissileOfSpell(state == EState.ProjectileAttack && castSpell >= 0 ? castSpell : stats.Spells[0]);
         }
 
-        return projectileType;
+        return 0;
+    }
+
+    // ---- The spells a creature casts: its row of OBJECTS.DAT, as the original reads it
+
+    /// <summary>No spell in a slot of the creature's row, byte 0x2a, 0x2b or 0x2c.</summary>
+    protected const int NoSpell = 0xff;
+
+    /// <summary>The original's spells by number: the four missile spells and Summon Monster.</summary>
+    private const int SpellMagicArrow = 2;
+    private const int SpellElectricalBolt = 15;
+    private const int SpellFireball = 24;
+    protected const int SpellSummonMonster = 38;
+    private const int SpellAcid = 49;
+    private const int SpellLight = 0;
+    private const int SpellLesserHeal = 8;
+    private const int SpellThickSkin = 17;
+    private const int SpellHeal = 19;
+    private const int SpellTremor = 43;
+
+    /// <summary>
+    /// The spell of the cast under way, by the original's number, rolled as the cast starts
+    /// (ChooseCastSpell()); -1 when the creature does not choose, and its clip decides.
+    /// </summary>
+    protected int castSpell = -1;
+
+    /// <summary>The spell the next cast is to be, chosen before it starts (TryDefensiveCastInMelee()); -1 for none.</summary>
+    private int forcedCastSpell = -1;
+
+    /// <summary>A defensive cast rolled in the close fight, waiting for the stance after the swing.</summary>
+    private bool defensiveCastDue;
+
+    /// <summary>
+    /// The roll of TryDefensiveCastInMelee(), on every tick a creature fights in melee reach: swinging, in its
+    /// stance or turning to its target.
+    /// </summary>
+    private void RollDefensiveCastInMelee()
+    {
+        if (!perceptionTick || defensiveCastDue || !PlayerInput.CreatureDefensiveSpells
+            || state is not (EState.Attack or EState.CombatIdle or EState.CombatTurn)
+            || type == EObjectType.Tyball || stats.Spells[2] == NoSpell || SpellChance == 0
+            || GetDistanceToTarget() >= MeleeBand)
+        {
+            return;
+        }
+        defensiveCastDue = Random.Range(0, 256) < SpellChance;
+    }
+
+    /// <summary>
+    /// The missile a creature's spell throws, none for any other spell. The original's spell table
+    /// gives each spell its class, and the missile class's minor picks the missile (UW.EXE 0x343c7,
+    /// cast, and UW.EXE 0x3488e, release_missile, SPELLS.C): Magic Arrow 1, the magic missile;
+    /// Electrical Bolt 2, the lightning bolt; Fireball 3; the acid 4. Of the other spells in the
+    /// creatures' rows the heals have no target from a creature and the light and the class 11 spells
+    /// act for the player alone, so they do nothing (UW.EXE 0x34418, do_spell; UW.EXE 0x359e5,
+    /// xt_spells); Summon Monster is the summoning mage's (Mage.LaunchProjectile()).
+    /// </summary>
+    protected static EObjectType MissileOfSpell(int spell)
+    {
+        return spell switch
+        {
+            SpellMagicArrow => EObjectType.MagicMissile,
+            SpellElectricalBolt => EObjectType.LightningBolt,
+            SpellFireball => EObjectType.Fireball,
+            SpellAcid => EObjectType.Acid,
+            _ => 0,
+        };
+    }
+
+    /// <summary>The creature's chance of a spell, p in 128 a tick: bits 1-7 of byte 0x2d.</summary>
+    private int SpellChance => stats.unk2D >> 1;
+
+    /// <summary>
+    /// Whether the creature casts its first two spells in a fight. The original casts them only for a
+    /// creature with bit 0 of byte 0x2d (UW.EXE 0x19541, crit_offense, AI.C), and for one without it only
+    /// when cornered (UW.EXE 0x19f76, crit_defense); the sorceress, type 107, has no bit 0 and in the
+    /// original closes in to fight hand to hand: here she casts as the other mages do, the user's choice
+    /// of 30 November 2026.
+    /// </summary>
+    private bool CastsFirstSpells => stats.AnswersAtRange || type == EObjectType.Sorceress;
+
+    /// <summary>
+    /// The spell of a cast that starts, as the original picks it. On every tick beyond melee reach it
+    /// first rolls the third slot at p in 256 (UW.EXE 0x19ca2, maybe_cast_defensive_spell, AI.C), and
+    /// only then, with a clear line, the first two at p in 128, the first eleven times in sixteen (UW.EXE
+    /// 0x19d4f, crit_magik_attack). The remake casts at its own pace (fix 394), so the two rolls become
+    /// shares of the casts: the third slot takes 256 / (768 - 2p) of them, a third for every creature
+    /// that has one. -1 for a creature whose clip chooses (Caster).
+    /// </summary>
+    protected virtual int ChooseCastSpell()
+    {
+        int[] spells = stats.Spells;
+        int p = SpellChance;
+        bool third = spells[2] != NoSpell && p > 0;
+        if (third && (!CastsFirstSpells || Random.Range(0, 768 - 2 * p) < 256))
+        {
+            return spells[2];
+        }
+        return Random.Range(0, 16) < 11 ? spells[0] : spells[1];
+    }
+
+    /// <summary>
+    /// How long a creature stands for a cast that does nothing: the cast sequence's four frame ticks and
+    /// the fifth, a quarter of a second each (UW.EXE 0x1b138, critter_ai, AI.C).
+    /// </summary>
+    private const float BlankCastSeconds = 1.25f;
+
+    /// <summary>
+    /// A creature that casts nothing from afar but has a third spell rolls it on every tick it chases
+    /// beyond melee reach, at p in 256, and stands for the cast (UW.EXE 0x19ca2, from 0x19541): the
+    /// trolls' heals have no target and the wisp's spell is the player's alone, so nothing comes of it
+    /// but the pause. Not on a tile that forbids magic, which the roll asks first.
+    /// </summary>
+    private bool TryBlankCast()
+    {
+        if (!perceptionTick || CastsFromRange || HasProjectileWeapon || stats.Spells[2] == NoSpell || SpellChance == 0
+            || Random.Range(0, 256) >= SpellChance || IsOnNoMagicTile())
+        {
+            return false;
+        }
+        SetState(EState.CombatIdle);
+        stateTime = BlankCastSeconds;
+        CastDefensiveSpell(stats.Spells[2]);
+        return true;
+    }
+
+    /// <summary>
+    /// A new creature of a type, built from the type's own row of OBJECTS.DAT, so it needs no creature of
+    /// that type met before: what the Cheats panel spawns, and a mage's summoning (Mage). Not yet in the
+    /// world: the caller places it and adds it. Its hit points are the type's average unless given.
+    /// </summary>
+    public static Critter CreateFromStats(EObjectType type, EAttitude attitude, int hitPoints = -1)
+    {
+        ObjectsData.CritterData stats = getStats(type);
+        byte[] critterData = new byte[19];
+        critterData[0] = (byte)Mathf.Clamp(hitPoints >= 0 ? hitPoints : stats.AvgHit, 1, 255);
+        critterData[3] = (byte)EGoal.Wander2;
+        critterData[5] = 1;                                          // level
+        critterData[6] = (byte)((int)attitude << 6);
+        ushort[] objData = { (ushort)((int)type | (1 << 15)), 0, 40, 0 };
+        return LevelLoader.sLevelLoader.CreateObjectOfType(objData, critterData) as Critter;
+    }
+
+    // ---- The defensive spell of the third slot, as its makers meant it (an option)
+
+    /// <summary>
+    /// The third slot's spell, the defensive one (the sequel's name for the routine that rolls it,
+    /// maybe_cast_defensive_spell), cast when the creature's cast comes. In the original it does nothing:
+    /// the heals are cast with no target and heal only a target (UW.EXE 0x34418, do_spell, SPELLS.C, called
+    /// as cast(spell, creature, 0) by UW.EXE 0x1b138, critter_ai, AI.C), and Light, Tremor and Local
+    /// Teleport act for the player alone or not at all (UW.EXE 0x359e5, xt_spells). With the option
+    /// (PlayerInput.CreatureDefensiveSpells, the user's choice of 30 November 2026) they work: the heals
+    /// heal the caster and Tremor shakes the ground, as the sequel mended them (its do_spell heals the
+    /// caster, its xt_spells lets a creature's Tremor through); and the gazer's third slot, 0 where every
+    /// other empty slot is 0xFF, is taken for Thick Skin, of its Electrical Bolt's circle. Ours, all of it.
+    /// The wisp's Local Teleport, written in neither game, is left doing nothing: the remake's wisp is a
+    /// peaceful being fixed in place that never fights (Wisp), so its spell would never come.
+    /// </summary>
+    private void CastDefensiveSpell(int spell)
+    {
+        if (!PlayerInput.CreatureDefensiveSpells)
+        {
+            return;
+        }
+        if (type == EObjectType.Gazer && spell == SpellLight)
+        {
+            spell = SpellThickSkin;
+        }
+        switch (spell)
+        {
+        case SpellLesserHeal:
+            HealSelf(Utils.DiceRoll(8, 2), Magic.ESpell.LesserHeal);
+            break;
+        case SpellHeal:
+            HealSelf(Utils.DiceRoll(8, 4), Magic.ESpell.Heal);
+            break;
+        case SpellThickSkin:
+            thickSkinUntil = Time.time + ThickSkinSeconds;
+            PlaySpellSound(Magic.ESpell.ThickSkin);
+            ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, transform.position + Vector3.up);
+            break;
+        case SpellTremor:
+            Magic.sMagic.CastTremorByCreature(this);
+            break;
+        }
+    }
+
+    private void PlaySpellSound(Magic.ESpell spell)
+    {
+        if (Magic.sMagic.castSpellSound != null && (int)spell < Magic.sMagic.castSpellSound.Length)
+        {
+            Utils.PlayClipOccluded(Magic.sMagic.castSpellSound[(int)spell], transform.position);
+        }
+    }
+
+    /// <summary>
+    /// A heal on the caster: Lesser Heal 2d8, Heal 4d8 (the sequel's healing(), as the first game's,
+    /// SPELLS.C), up to the creature's average hit points as get_hp_back caps it, or the hit points it
+    /// was placed with if more, which it never loses by it.
+    /// </summary>
+    private void HealSelf(int amount, Magic.ESpell spell)
+    {
+        int most = Mathf.Max(stats.AvgHit, originalHp);
+        if (hp < most)
+        {
+            hp = Mathf.Min(hp + amount, most);
+        }
+        PlaySpellSound(spell);
+        ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, transform.position + Vector3.up);
+    }
+
+    /// <summary>
+    /// How long the gazer's Thick Skin lasts: about the time between two of its casts of it. The original
+    /// rolls the third slot at 8/256 a tick and the first two at 8/128, a cast every 4 s or so with the cast
+    /// itself, and one in three is the third slot: one every 12 s. The user's choice of 30 November 2026,
+    /// so that it is cast again about when it runs out.
+    /// </summary>
+    private const float ThickSkinSeconds = 12.0f;
+
+    /// <summary>What Thick Skin takes off every blow: the 2 points the remake's gives the player (Magic).</summary>
+    private const int ThickSkinPoints = 2;
+
+    private float thickSkinUntil;
+
+    private int ThickSkinSoak()
+    {
+        return Time.time < thickSkinUntil ? ThickSkinPoints : 0;
+    }
+
+    /// <summary>Whether the creature that summoned this one is dead or gone.</summary>
+    private bool SummonerGone()
+    {
+        Critter summoner = LevelLoader.GetObj(summonerIndex, levelIndex) as Critter;
+        return summoner == null || summoner.hp <= 0 || summoner.state is EState.Die or EState.Dead;
+    }
+
+    /// <summary>
+    /// A summoned creature goes when its summoner dies, in the flash it came in with, leaving nothing.
+    /// Ours, the user's choice of 30 November 2026: the original's stays, a creature like any other
+    /// (UW.EXE 0x351e5, creat_spell, SPELLS.C, ties it to no one).
+    /// </summary>
+    private void VanishWithSummoner()
+    {
+        ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, transform.position);
+        Utils.DestroyCritter(this);
+    }
+
+    // ---- The crackle between a caster's hands, in the colour of its spell
+
+    /// <summary>
+    /// The violet of Magic Arrow for the crackle. The magic missile's own light (0.86, 0.73, 1.0, in
+    /// 023MagicMissile.prefab) came out white there: the crackle's material is HDR, its colour at strength 2
+    /// and its emission in the thousands, so a channel that is not near zero saturates - its cyan has no red
+    /// at all. This one has almost no green (the user, 30 November 2026).
+    /// </summary>
+    protected static readonly Color MagicArrowColour = new(0.5f, 0.05f, 1.0f, 1.0f);
+
+    private static readonly int ShaderColour = Shader.PropertyToID("_Color");
+    private static readonly int ShaderEmission = Shader.PropertyToID("_EmissionColor");
+
+    /// <summary>One particle system of a crackle and its own colours, to give back.</summary>
+    private struct CrackleLook
+    {
+        public ParticleSystem particles;
+        public ParticleSystem.MinMaxGradient start;
+        public Material material;
+        public Color colour;
+        public Color emission;
+    }
+
+    private List<CrackleLook> crackleLooks;
+
+    /// <summary>
+    /// Tints the crackle between the hands, or gives it back its own colours when <paramref name="colour"/>
+    /// is null. Its material is as much its colour as the particles' start colour is - the imp's is an HDR
+    /// cyan they multiply, so a violet start colour alone came out cyan - so both change, the material on
+    /// the renderer's own copy of it, at the strength the material had.
+    /// </summary>
+    protected void TintCrackle(GameObject effect, Color? colour)
+    {
+        if (effect == null)
+        {
+            return;
+        }
+        if (crackleLooks == null)
+        {
+            crackleLooks = new List<CrackleLook>();
+            foreach (ParticleSystem particles in effect.GetComponentsInChildren<ParticleSystem>(true))
+            {
+                ParticleSystemRenderer renderer = particles.GetComponent<ParticleSystemRenderer>();
+                Material material = renderer != null ? renderer.material : null;
+                crackleLooks.Add(new CrackleLook
+                {
+                    particles = particles,
+                    start = particles.main.startColor,
+                    material = material,
+                    colour = material != null && material.HasProperty(ShaderColour) ? material.GetColor(ShaderColour) : Color.white,
+                    emission = material != null && material.HasProperty(ShaderEmission) ? material.GetColor(ShaderEmission) : Color.black,
+                });
+            }
+        }
+        foreach (CrackleLook look in crackleLooks)
+        {
+            if (look.particles == null)
+            {
+                continue;
+            }
+            ParticleSystem.MainModule main = look.particles.main;
+            main.startColor = colour.HasValue ? new ParticleSystem.MinMaxGradient(colour.Value) : look.start;
+            if (look.material == null)
+            {
+                continue;
+            }
+            if (look.material.HasProperty(ShaderColour))
+            {
+                look.material.SetColor(ShaderColour, colour.HasValue ? Recolour(look.colour, colour.Value) : look.colour);
+            }
+            if (look.material.HasProperty(ShaderEmission))
+            {
+                look.material.SetColor(ShaderEmission, colour.HasValue ? Recolour(look.emission, colour.Value) : look.emission);
+            }
+        }
+    }
+
+    /// <summary>A hue at the strength of the colour it replaces: an HDR colour carries its intensity above 1.</summary>
+    private static Color Recolour(Color own, Color hue)
+    {
+        float strength = Mathf.Max(own.r, Mathf.Max(own.g, own.b));
+        return new Color(hue.r * strength, hue.g * strength, hue.b * strength, own.a);
+    }
+
+    /// <summary>
+    /// With the option on (PlayerInput.CreatureDefensiveSpells), the defensive spell is rolled in melee reach
+    /// too, at the same p in 256 a tick: the original rolls it only beyond melee reach (UW.EXE 0x19541,
+    /// crit_offense, AI.C), so a creature the player fights hand to hand would almost never cast it. Ours,
+    /// the user's rule of 30 November 2026. The roll is made on every tick of the close fight, swings
+    /// included (RollDefensiveCastInMelee()), and the cast waits for the stance after the swing: rolled only
+    /// in that stance, under a second between swings, a troll cast it once in some twenty blows. A creature
+    /// with a cast of its own casts it so - the summoning mage summons, its creature placed beside it when
+    /// the spot ahead is taken (Mage.SummonMonster()); one without stands for it as beyond reach. Not
+    /// Tyball, who keeps his own way of fighting.
+    /// </summary>
+    private bool TryDefensiveCastInMelee()
+    {
+        if (!defensiveCastDue)
+        {
+            return false;
+        }
+        defensiveCastDue = false;
+        if (GetDistanceToTarget() >= MeleeBand || IsOnNoMagicTile())
+        {
+            return false;
+        }
+        if (CastsFromRange || HasProjectileWeapon)
+        {
+            forcedCastSpell = stats.Spells[2];
+            SetState(EState.ProjectileAttack);
+            return true;
+        }
+        SetState(EState.CombatIdle);
+        stateTime = BlankCastSeconds;
+        CastDefensiveSpell(stats.Spells[2]);
+        return true;
+    }
+
+    /// <summary>The creatures this one summoned that still live on the level.</summary>
+    protected List<Critter> LivingSummons()
+    {
+        List<Critter> summons = new();
+        if (objectIndex <= 0)
+        {
+            return summons;
+        }
+        foreach (LevelObject obj in LevelLoader.worldObj)
+        {
+            if (obj is Critter c && c != this && c.summonerIndex == objectIndex && c.hp > 0)
+            {
+                summons.Add(c);
+            }
+        }
+        return summons;
     }
 
     // ---- How the creature perceives the player, as the original does (UW.EXE 0x1a99b and its callers)
@@ -4182,6 +4569,11 @@ public class Critter : UUObject
         }
 
         base.Update();
+        if (summonerIndex != 0 && hp > 0 && state is not (EState.Die or EState.Dead) && SummonerGone())
+        {
+            VanishWithSummoner();
+            return;
+        }
         CountTravelSinceShot();
         ForgetIfPlayerLongGone();
         if (awareOfPlayer)
@@ -4361,6 +4753,7 @@ public class Critter : UUObject
             }
 
             AdvancePerceptionClock();
+            RollDefensiveCastInMelee();
             HearPackAlarm();
 
             // A creature milling about after a failed search tries again one tick in eight, whatever
@@ -4777,6 +5170,10 @@ public class Critter : UUObject
                 {
                     SetState(EState.ProjectileIdle);
                 }
+                else if (!crossingLava && TryBlankCast())
+                {
+                    break;
+                }
                 else if (!crossingLava)
                 {
                     TryShotWhileAdvancing();
@@ -4791,7 +5188,7 @@ public class Critter : UUObject
                 }
                 TryCloseDoorIfTrapped();
                 UpdateFlyerCombatHeight();
-                if (TryTakeUpMissile())
+                if (TryTakeUpMissile() || TryDefensiveCastInMelee())
                 {
                     break;
                 }
@@ -5342,6 +5739,13 @@ public class Critter : UUObject
         // can make the creature flinch again (TryDamage()).
         flinchSpent = false;
 
+        // A cast of a spell that is no missile: the defensive one of the third slot.
+        if (state == EState.ProjectileAttack && castSpell >= 0 && castSpell != SpellSummonMonster && MissileOfSpell(castSpell) == 0)
+        {
+            CastDefensiveSpell(castSpell);
+            return;
+        }
+
         EObjectType projectileType = GetProjectileType();
         if (projectileType != 0 && !HasRoomToLaunch(projectileType))
         {
@@ -5397,6 +5801,17 @@ public class Critter : UUObject
             if (missileCollider != null && cachedCharacterController != null)
             {
                 Physics.IgnoreCollision(missileCollider, cachedCharacterController);
+            }
+            // nor does it meet what this creature summoned, standing in its line of fire (summonerIndex)
+            if (missileCollider != null)
+            {
+                foreach (Critter summon in LivingSummons())
+                {
+                    if (summon.cachedCharacterController != null)
+                    {
+                        Physics.IgnoreCollision(missileCollider, summon.cachedCharacterController);
+                    }
+                }
             }
 
             Projectile projectile = proj as Projectile;
@@ -7426,7 +7841,7 @@ public class Critter : UUObject
         int[] armour = stats.Armour;
         if (armour == null)
         {
-            return 0;
+            return ThickSkinSoak();
         }
 
         int protection = armour[(int)part];
@@ -7440,7 +7855,7 @@ public class Critter : UUObject
             protection = protection * 5 / 3;
         }
 
-        return protection;
+        return protection + ThickSkinSoak();
     }
 
     /// <summary>
@@ -7523,6 +7938,37 @@ public class Critter : UUObject
             ? PlayerObject.Player.PickBodyPart(swingMiddle, ReachesHeadOfTarget())
             : attackTarget.PickBodyPart(swingMiddle, ReachesHeadOfTarget());
 
+        ResolveBlow(bodyPart, attackTarget);
+    }
+
+    /// <summary>
+    /// The knife a staffless mage throws in the melee band has struck: it carries the mage's blow, the
+    /// one the original's mage strikes there (UW.EXE 0x19541, crit_offense, to 0x197af, crit_attack,
+    /// AI.C), with its roll to hit and its damage (ResolveBlow()), on the part of the body the knife met.
+    /// The user's choice of 30 November 2026, fix 608: the remake's hand-written 3-5 made a mage harmless
+    /// at close range to a player in armour.
+    /// </summary>
+    public void KnifeBlowLands(Transform struck, float height)
+    {
+        PlayerObject player = struck.GetComponent<PlayerObject>();
+        if (player != null)
+        {
+            ResolveBlow(player.PickBodyPart(height), null);
+            return;
+        }
+        Critter victim = struck.GetComponent<Critter>();
+        if (victim != null && victim.IsDamageable())
+        {
+            ResolveBlow(victim.PickBodyPart(height), victim);
+        }
+    }
+
+    /// <summary>
+    /// A blow that has reached its target, the player when <paramref name="victim"/> is null: the roll to
+    /// hit, then the damage (UW.EXE 0x259ee, critter_attack, then 0x251ac, do_attack, COMBAT.C).
+    /// </summary>
+    private void ResolveBlow(EBodyPart bodyPart, Critter victim)
+    {
         // The attack score matches the original: the chosen attack's chance-to-hit byte plus half
         // the equipment-damage byte plus a roll. The original's roll is rand() % 6 + 7, which
         // reaches 12; Random.Range stops one short of its bound.
@@ -7539,9 +7985,9 @@ public class Critter : UUObject
             damageBonus = Random.Range(4, 16);
         }
 
-        int defenceScore = attackTarget == null ? PlayerObject.Player.GetDefence() : attackTarget.GetDefence();
+        int defenceScore = victim == null ? PlayerObject.Player.GetDefence() : victim.GetDefence();
 
-        if (attackTarget == null)
+        if (victim == null)
         {
             // A "of Protection" piece defends by making the blow miss, not by soaking it: the
             // original subtracts the protection covering the part being struck from the attacker's
@@ -7580,17 +8026,17 @@ public class Critter : UUObject
         {
         case Skills.ESkillTestResult.CriticalFailure:
         case Skills.ESkillTestResult.Failure:
-            if (attackTarget == null)
+            if (victim == null)
             {
                 PlayBlowSoundOnPlayer(EBlowEnd.Evaded, bodyPart, 0);
             }
             else
             {
-                attackTarget.PlayBlowSound(EBlowEnd.Evaded, 0);
+                victim.PlayBlowSound(EBlowEnd.Evaded, 0);
             }
             break;
         default:
-            if (attackTarget == null)
+            if (victim == null)
             {
                 // A venomous blow that lands poisons the player, with no roll, up to the
                 // creature's venom - the higher of the two, never added - unless the player
@@ -7614,9 +8060,9 @@ public class Critter : UUObject
             else
             {
                 int beforeArmour = damage;
-                damage = attackTarget.AbsorbWithArmour(damage, bodyPart);
-                attackTarget.PlayBlowSound(BlowEnd(beforeArmour, damage), damage);
-                attackTarget.TryDamage(damage, result, Resistance.Blow);
+                damage = victim.AbsorbWithArmour(damage, bodyPart);
+                victim.PlayBlowSound(BlowEnd(beforeArmour, damage), damage);
+                victim.TryDamage(damage, result, Resistance.Blow);
             }
             break;
         }
@@ -8438,6 +8884,7 @@ public class Critter : UUObject
             critterData.state = (int)state;
             critterData.stateTime = stateTime;
             critterData.playerAlly = playerAlly;
+            critterData.summonerIndex = summonerIndex;
             critterData.barterLikes = likes.ConvertAll(e => (int)e);
             critterData.barterDislikes = dislikes.ConvertAll(e => (int)e);
             critterData.path = path != null ? new List<Vector3>(path) : null;
@@ -8545,6 +8992,7 @@ public class Critter : UUObject
             stateStartTime = Time.time;
             stateTime = critterData.stateTime;
             playerAlly = critterData.playerAlly;
+            summonerIndex = critterData.summonerIndex;
             if (critterData.barterLikes != null)
             {
                 likes = critterData.barterLikes.ConvertAll(e => (EObjectType)e);

@@ -321,7 +321,7 @@ public class Projectile : UUObject
             }
 
             Critter critter = body.transform.root.GetComponent<Critter>();
-            if (critter != null && critter.IsDamageable())
+            if (critter != null && critter.IsDamageable() && !SparedBy(critter.transform))
             {
                 critter.TryDamage(damage, Skills.ESkillTestResult.Success, mask);
                 if (playersMissile)
@@ -404,7 +404,7 @@ public class Projectile : UUObject
         }
 
         Transform root = collision.collider.transform.root;
-        if (root.gameObject != projectileOwner
+        if (root.gameObject != projectileOwner && !SparedBy(root)
             && (root.GetComponent<PlayerObject>() != null || root.GetComponent<Critter>() != null))
         {
             HitSomething(root);
@@ -456,7 +456,8 @@ public class Projectile : UUObject
                 {
                     // CharacterController components ARE returned by OverlapCapsuleNonAlloc!
                     CharacterController cc = col as CharacterController;
-                    if (cc != null && cc.enabled && cc.gameObject != projectileOwner && cc.gameObject.activeSelf)
+                    if (cc != null && cc.enabled && cc.gameObject != projectileOwner && cc.gameObject.activeSelf
+                        && !SparedBy(cc.transform))
                     {
                         HitSomething(cc.transform);
                         oldPos = transform.position;
@@ -505,8 +506,31 @@ public class Projectile : UUObject
         Debug.DrawLine(pos - Vector3.back, pos + Vector3.back, col, time);
     }
 
+    /// <summary>
+    /// Whether the missile passes by a creature: one its launcher summoned (Critter.summonerIndex), so
+    /// that a summoning mage's missiles do not strike what stands in its line of fire. Ours, the user's
+    /// choice of 30 November 2026: the original's do (fix 662).
+    /// </summary>
+    private bool SparedBy(Transform body)
+    {
+        Critter critter = body.root.GetComponent<Critter>();
+        return critter != null && critter.summonerIndex != 0 && projectileOwner != null
+            && projectileOwner.TryGetComponent(out Critter launcher) && launcher.objectIndex == critter.summonerIndex;
+    }
+
     private void HitSomething(Transform root)
     {
+        if (doDamage && type == EObjectType.Knife && root.gameObject != projectileOwner
+            && projectileOwner != null && projectileOwner.TryGetComponent(out Critter thrower))
+        {
+            // A mage's knife carries the mage's blow, its roll to hit and its damage (fix 608).
+            thrower.KnifeBlowLands(root, transform.position.y);
+            thrower.MissileHit(root);
+            doDamage = false;
+            HitSomething();
+            return;
+        }
+
         if (doDamage)
         {
             if (root.gameObject != projectileOwner)
@@ -675,7 +699,8 @@ public class Projectile : UUObject
         if (type == EObjectType.Knife)
         {
             // A mage weapon this project added rather than the original: type 27 lands among the
-            // launchers, which have no damage of their own, so it keeps its hand-written roll.
+            // launchers, which have no damage of their own. A mage's knife carries its blow instead
+            // (Critter.KnifeBlowLands()); this roll is left to a knife whose thrower is gone.
             damage = Random.Range(3, 6);
         }
         else

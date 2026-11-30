@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Creatures cast the spells they cast in the original: the imp throws a magic missile and the gazer a lightning bolt, the reverse of before, each kind of mage has its own, and the gazer, the trolls and most mages sometimes cast a spell that does nothing, as there. The summoning mages now summon on every level they live on, a creature that fits the depth, their missiles no longer strike what they summoned, which vanishes when its mage dies, and a mage's knife at close range hits as hard as its blow. A new option, Creature defensive spells, lets the spell a creature stops to cast work as it was meant to: trolls and mages heal themselves and the gazer toughens its skin, in close combat too, where the summoning mages also summon.
+
 - Goldthirst keeps only gold: the coins he carries are gold as well as his piles, the six at his feet hold 21 to 23 coins each, a full heap, and a game saved before this gets them too.
 
 - Piles of coins show how many coins they hold, on the floor and in the pack: one, two or three coins, then a small heap, a larger one and the full heap from 21. A single silver coin showed two coins, and a gold pile of a hundred showed three.
