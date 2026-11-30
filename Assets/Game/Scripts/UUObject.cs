@@ -41,6 +41,8 @@ public class UUObjectSaveData : LevelObjectSaveData
     public Vector3 velocity;
     public Vector3 angularVelocity;
     public bool useGravity;
+    // An item put down upright keeps its rotation frozen (ObjectPlacement.Settle()); false in older saves.
+    public bool rotationFrozen;
 }
 
 public enum EAction
@@ -1941,6 +1943,7 @@ public class UUObject : LevelObject
             foreach (Rigidbody rig in item.GetComponentsInChildren<Rigidbody>())
             {
                 rig.isKinematic = false;
+                ObjectPlacement.Release(rig);
                 rig.WakeUp();
             }
         }
@@ -2163,6 +2166,7 @@ public class UUObject : LevelObject
                 uuData.velocity = rb.linearVelocity;
                 uuData.angularVelocity = rb.angularVelocity;
                 uuData.useGravity = rb.useGravity;
+                uuData.rotationFrozen = rb.constraints == RigidbodyConstraints.FreezeRotation;
             }
         }
     }
@@ -2223,6 +2227,10 @@ public class UUObject : LevelObject
                     rb.linearVelocity = uuData.velocity;
                     rb.angularVelocity = uuData.angularVelocity;
                     rb.useGravity = uuData.useGravity;
+                    if (uuData.rotationFrozen)
+                    {
+                        rb.constraints = RigidbodyConstraints.FreezeRotation;
+                    }
                 }
             }
         }

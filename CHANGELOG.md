@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A quick click or tap with an item in hand now puts it down upright where you point instead of tossing it: on the floor, or within two metres on a bench, a chair, a barrel, a chest or a shelf, where a book stands with its spine out. Hold the button a little longer to throw as before.
+
 - Creatures cast the spells they cast in the original: the imp throws a magic missile and the gazer a lightning bolt, the reverse of before, each kind of mage has its own, and the gazer, the trolls and most mages sometimes cast a spell that does nothing, as there. The summoning mages now summon on every level they live on, a creature that fits the depth, their missiles no longer strike what they summoned, which vanishes when its mage dies, and a mage's knife at close range hits as hard as its blow. A new option, Creature defensive spells, lets the spell a creature stops to cast work as it was meant to: trolls and mages heal themselves and the gazer toughens its skin, in close combat too, where the summoning mages also summon.
 
 - Goldthirst keeps only gold: the coins he carries are gold as well as his piles, the six at his feet hold 21 to 23 coins each, a full heap, and a game saved before this gets them too.

@@ -5006,6 +5006,34 @@ public class Inventory : MonoBehaviour
                 return true;
             }
 
+            // Ours: a throw of less than 15% of the full charge puts the item down upright where the pointer is,
+            // on furniture or the floor (ObjectPlacement); only when there is no room for it is it thrown softly.
+            if (throwForce < ObjectPlacement.PutDownBelowThrowForce)
+            {
+                Ray aim = new Ray(PlayerObject.Player.mainCamera.transform.position, throwDir);
+                if (ObjectPlacement.TryFindPlacement(itemToThrow, aim, out Vector3 placePos, out Quaternion placeRot))
+                {
+                    itemToThrow = TakeOutForWorld(itemToThrow);
+
+                    // a part of a stack is a new object, and a pile of coins changes its model with the count
+                    if (ObjectPlacement.TryFindPlacement(itemToThrow, aim, out Vector3 partPos, out Quaternion partRot))
+                    {
+                        placePos = partPos;
+                        placeRot = partRot;
+                    }
+
+                    itemToThrow.transform.SetPositionAndRotation(placePos, placeRot);
+                    LevelLoader.AddToWorld(itemToThrow);
+                    ObjectPlacement.Settle(itemToThrow);
+
+                    ClearHeldAfterThrow(itemToThrow);
+                    if (closeInventoryOnSuccess)
+                        HidePanel();
+
+                    return true;
+                }
+            }
+
             {
                 // try to find a spot to start the throw
                 Vector3 center = PlayerObject.Player.mainCamera.transform.position;
@@ -5031,30 +5059,7 @@ public class Inventory : MonoBehaviour
 
                 if (found)
                 {
-                    int howMany = HowMany.sHowMany.howMany;
-                    if (itemToThrow.stackable && howMany < itemToThrow.quantity)
-                    {
-                        // split
-                        UUObject newItem = LevelLoader.CreateObjectOfType(itemToThrow.type);
-                        newItem.quantity = howMany;
-                        CopyPeeledStackProperties(itemToThrow, newItem);
-                        // Initialize name properties so item has proper name
-                        newItem.PostLoadInitialize();
-                        itemToThrow.quantity -= howMany;
-                        itemToThrow = newItem;
-                    }
-                    else
-                    {
-                        List<UUObject> container = FindObjectInInventoryRecursive(inventory, itemToThrow);
-                        if (container != null)
-                        {
-                            container.Remove(itemToThrow);
-                            if (container == GetCurrentListInternal())
-                            {
-                                index = Mathf.Clamp(index, 0, container.Count - 1);
-                            }
-                        }
-                    }
+                    itemToThrow = TakeOutForWorld(itemToThrow);
 
                     itemToThrow.transform.position = pos;
 
@@ -5069,6 +5074,7 @@ public class Inventory : MonoBehaviour
                     foreach (Rigidbody rig in itemToThrow.GetComponentsInChildren<Rigidbody>())
                     {
                         rig.isKinematic = false;
+                        ObjectPlacement.Release(rig);
                         rig.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                         // Throw doesn't need to depend on stats.
                         // Really shouldn't because emerald puzzle relies on a good throw.
@@ -5092,6 +5098,38 @@ public class Inventory : MonoBehaviour
         {
             pendingMouseScreenRayWorldQuery = null;
         }
+    }
+
+    /// <summary>
+    /// Takes the item leaving the hand out of the pack: the number chosen in How many? when it is part of a
+    /// stack, which is then a new object, or the item itself out of whatever list holds it.
+    /// </summary>
+    private UUObject TakeOutForWorld(UUObject item)
+    {
+        int howMany = HowMany.sHowMany.howMany;
+        if (item.stackable && howMany < item.quantity)
+        {
+            // split
+            UUObject newItem = LevelLoader.CreateObjectOfType(item.type);
+            newItem.quantity = howMany;
+            CopyPeeledStackProperties(item, newItem);
+            // Initialize name properties so item has proper name
+            newItem.PostLoadInitialize();
+            item.quantity -= howMany;
+            return newItem;
+        }
+
+        List<UUObject> container = FindObjectInInventoryRecursive(inventory, item);
+        if (container != null)
+        {
+            container.Remove(item);
+            if (container == GetCurrentListInternal())
+            {
+                index = Mathf.Clamp(index, 0, container.Count - 1);
+            }
+        }
+
+        return item;
     }
 
     /// <summary>Clears pending close-after-throw (e.g. How many? cancelled).</summary>
