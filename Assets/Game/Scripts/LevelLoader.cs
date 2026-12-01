@@ -247,6 +247,12 @@ public class LevelLoader : MonoBehaviour
                             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                         }
                     }
+
+                    obj.fixWhenAtRest = UUObject.IsFixedOnceAtRest(type);
+                    if (UUObject.NeedsBumper(type))
+                    {
+                        AddBumper(oo);
+                    }
                 }
             }
         }
@@ -279,6 +285,10 @@ public class LevelLoader : MonoBehaviour
         obj.name = DataLoader.GetCleanedObjectName(type);
         obj.Initialize(objData, critterData);
         obj.originalLevel = 0; // Runtime-created objects have no original level
+        if (!obj.isCritter)
+        {
+            obj.RefreshBodyMass();
+        }
         
         // Initialize cachedRenderer for instantiated objects
         if (obj.cachedRenderer == null)
@@ -301,6 +311,58 @@ public class LevelLoader : MonoBehaviour
 #endif
 
         return obj;
+    }
+
+    /// <summary>
+    /// Gives an object on the layer Objects a copy of each of its colliders on the layer Default, which the
+    /// player and the creatures meet (their controllers pass through Objects): they bump into it and push it
+    /// (UUObject.PushOnContact()). The copies have the object's own shapes and are part of its body, so a
+    /// ray or a body that meets one meets the object there as before.
+    /// </summary>
+    private static void AddBumper(GameObject root)
+    {
+        int layer = LayerMask.NameToLayer("Default");
+        foreach (Collider source in root.GetComponentsInChildren<Collider>())
+        {
+            if (source.isTrigger || !source.enabled)
+            {
+                continue;
+            }
+
+            GameObject bumper = new GameObject("PlayerCollision");
+            bumper.layer = layer;
+            bumper.transform.SetParent(source.transform, false);
+
+            switch (source)
+            {
+            case BoxCollider box:
+                BoxCollider b = bumper.AddComponent<BoxCollider>();
+                b.center = box.center;
+                b.size = box.size;
+                break;
+            case SphereCollider sphere:
+                SphereCollider sp = bumper.AddComponent<SphereCollider>();
+                sp.center = sphere.center;
+                sp.radius = sphere.radius;
+                break;
+            case CapsuleCollider capsule:
+                CapsuleCollider c = bumper.AddComponent<CapsuleCollider>();
+                c.center = capsule.center;
+                c.radius = capsule.radius;
+                c.height = capsule.height;
+                c.direction = capsule.direction;
+                break;
+            case MeshCollider mesh:
+                MeshCollider m = bumper.AddComponent<MeshCollider>();
+                m.convex = true;
+                m.cookingOptions = mesh.cookingOptions;
+                m.sharedMesh = mesh.sharedMesh;
+                break;
+            default:
+                UnityEngine.Object.Destroy(bumper);
+                break;
+            }
+        }
     }
 
     private ushort[] ReadObjectData(int o)

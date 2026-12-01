@@ -145,7 +145,8 @@ public class Trap : UUObject
                                     projectile.projectileOwner = gameObject;
                                     force = 30.0f;
                                 }
-                                rb.AddForce(force * off, ForceMode.Impulse);
+                                // times the mass, which comes from the data: the same speed as ever
+                                rb.AddForce(force * rb.mass * off, ForceMode.Impulse);
                             }
                         }
                     }

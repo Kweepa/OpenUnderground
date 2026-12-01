@@ -1053,6 +1053,7 @@ public class Critter : UUObject
             // Apply overlap avoidance to prevent moving into other critters
             move = ApplyOverlapAvoidance(move, updateWallRubTime: false);
 
+            RememberPushSpeed(move);
             cachedCharacterController.Move(move);
         }
     }
@@ -1431,7 +1432,22 @@ public class Critter : UUObject
             motion -= 3.0f * Time.deltaTime * Vector3.up;
         }
         motion = ApplyOverlapAvoidance(motion, updateWallRubTime: false);
+        RememberPushSpeed(motion);
         cachedCharacterController.Move(motion);
+    }
+
+    /// <summary>The horizontal speed of the creature's last move: nothing it pushes goes faster.</summary>
+    private float pushSpeed;
+
+    private void RememberPushSpeed(Vector3 motion)
+    {
+        pushSpeed = new Vector3(motion.x, 0.0f, motion.z).magnitude / Mathf.Max(Time.deltaTime, 0.0001f);
+    }
+
+    /// <summary>A creature walking into a chair, an orb, a boulder or a nightstand pushes it, as the player does.</summary>
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        PushOnContact(hit, pushSpeed, this);
     }
 
     private float walkBackwardTime;
@@ -1758,6 +1774,7 @@ public class Critter : UUObject
             else
             {
                 Vector3 oldPos = transform.position;
+                RememberPushSpeed(motion);
                 cachedCharacterController.Move(motion);
                 Vector3 actualMovement = transform.position - oldPos;
                 actualMovement.y = 0.0f;

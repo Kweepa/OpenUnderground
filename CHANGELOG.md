@@ -2,6 +2,12 @@
 
 ## Next release
 
+- The rock hammer breaks the boulder in the middle of the view with a right click on it in the pack, and boulders break as in the original: a large one into two to four smaller boulders, a small one half the time into a pile of three to eight sling stones.
+
+- Things weigh what the game's data says, at 2 kg a stone, and a throw carries less the heavier the item: a full throw of a gem goes about 3 m further than before, and 2 m less for every 5 kg, so a long sword (5 kg) lands about 11 m away and a boulder (26 kg) about 3 m. The boulder also stands taller.
+
+- Walking into a chair, an orb or a boulder pushes it, as in the original, and a nightstand too, slowly when it is heavy; creatures push them as well. The anvil and the large boulders no longer move even when something is thrown at them, and a large boulder from a Tremor falls, then stays where it lands. Some piles of debris can be picked up again, as in the original.
+
 - A quick click or tap with an item in hand now puts it down upright where you point instead of tossing it: on the floor, or within two metres on a bench, a chair, a barrel, a chest or a shelf, where a book stands with its spine out. Hold the button a little longer to throw as before.
 
 - Creatures cast the spells they cast in the original: the imp throws a magic missile and the gazer a lightning bolt, the reverse of before, each kind of mage has its own, and the gazer, the trolls and most mages sometimes cast a spell that does nothing, as there. The summoning mages now summon on every level they live on, a creature that fits the depth, their missiles no longer strike what they summoned, which vanishes when its mage dies, and a mage's knife at close range hits as hard as its blow. A new option, Creature defensive spells, lets the spell a creature stops to cast work as it was meant to: trolls and mages heal themselves and the gazer toughens its skin, in close combat too, where the summoning mages also summon.
