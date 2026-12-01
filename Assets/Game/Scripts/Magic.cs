@@ -275,8 +275,8 @@ public class Magic : MonoBehaviour
     /// <summary>Ignore the LMB press that primed the spell (and IMGUI/Input System frame skew) until release.</summary>
     private bool suppressMousePrimedAimUntilPrimaryReleased;
 
-    /// <summary>Ignore the RMB release that primed a wand spell until the next secondary click.</summary>
-    private bool suppressMousePrimedCancelUntilSecondaryReleased;
+    /// <summary>The frame a spell was readied with the mouse: the right click that readied it from a wand does not put it away.</summary>
+    private int mousePrimedFrame = -1;
 
     /// <summary>After a primed cast LMB, block <see cref="Interaction"/> press/release look for the full click.</summary>
     private bool suppressWorldMousePrimaryUntilReleased;
@@ -1734,7 +1734,6 @@ public class Magic : MonoBehaviour
         mousePrimedWand = null;
         primedOnPad = false;
         suppressMousePrimedAimUntilPrimaryReleased = false;
-        suppressMousePrimedCancelUntilSecondaryReleased = false;
         suppressWorldMousePrimaryUntilReleased = false;
         suppressWorldMousePrimaryClearAfterReleaseFrame = false;
         SoftwareCursorOverlay.DefaultTextureOverride = null;
@@ -1987,10 +1986,7 @@ public class Magic : MonoBehaviour
         mousePrimedWand = wandOrNull;
         primedOnPad = GameInput.LastActiveDevice == GameInputDevice.Gamepad;
         suppressMousePrimedAimUntilPrimaryReleased = true;
-        if (wandOrNull != null)
-        {
-            suppressMousePrimedCancelUntilSecondaryReleased = true;
-        }
+        mousePrimedFrame = Time.frameCount;
         ApplyPrimedSpellCursorTexture();
         Utils.PlayClip2d(primeSpellSound);
     }
@@ -2328,18 +2324,12 @@ public class Magic : MonoBehaviour
 
     private bool TryCancelMousePrimedSpellOnSecondaryClick(Mouse mouse)
     {
-        if (!mouse.rightButton.wasReleasedThisFrame)
+        // On the press, as the pack's right click acts: the press that readied the spell, a right
+        // click on a wand in the pack (Inventory.Update, earlier in the frame), is not the one that
+        // puts it away. The weapon and the panels have already let this press go by, seeing the
+        // spell still waiting (WeaponBase.Update, PlayerPanelInput.Update).
+        if (!mouse.rightButton.wasPressedThisFrame || mousePrimedFrame == Time.frameCount)
         {
-            return false;
-        }
-
-        if (suppressMousePrimedCancelUntilSecondaryReleased)
-        {
-            if (!mouse.rightButton.isPressed)
-            {
-                suppressMousePrimedCancelUntilSecondaryReleased = false;
-            }
-
             return false;
         }
 
