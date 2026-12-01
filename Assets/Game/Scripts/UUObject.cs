@@ -95,6 +95,16 @@ public class UUObject : LevelObject
     public bool isStatic;
     public bool alignToFloor;
 
+    /// <summary>
+    /// Set at creation for a type that never moves once it lies still (<see cref="IsFixedOnceAtRest"/>): the
+    /// body goes as soon as it settles, so nothing knocks it about. Made again at every load.
+    /// </summary>
+    [System.NonSerialized] public bool fixWhenAtRest;
+    private float stillSeconds;
+    private int lastPushFrame = -1;
+    private int lastPusherId;
+    private float stopAfterPushAt;
+
     public Skills.ESkillTestResult loreResult; // success = magical?, critical success = identified
     public int loreResultLoreLevel = -1; // the lore skill level at which you obtained the loreResult
     // The number a conversation knows this object by, the original's object index (Conversation.ObjectHandle()): 0 until
@@ -585,6 +595,16 @@ public class UUObject : LevelObject
 
     public virtual void Update()
     {
+        if (fixWhenAtRest)
+        {
+            FixOnceAtRest();
+        }
+
+        if (stopAfterPushAt > 0.0f && Time.time >= stopAfterPushAt)
+        {
+            StopAfterPush();
+        }
+
         if (transform.position.y < -1.0f)
         {
             Rigidbody rb = GetComponent<Rigidbody>();
@@ -1490,6 +1510,187 @@ public class UUObject : LevelObject
 
         component = hit.collider.transform.root.GetComponent<T>();
         return component != null;
+    }
+
+    /// <summary>
+    /// The anvil and the large boulder (type 340, MediumBoulder here; 339 is static already) never move in the
+    /// original: a mover meets only a static object with a height, which the anvil has not (UW.EXE 0x29086
+    /// (ObjectCheck, COLLIDE.C)), and pushes only one with a mass, which the boulder has not (UW.EXE 0x2b213
+    /// (bounce_obj, OBJPHYS.C)). One a Tremor or a trap makes falls first, and once it lands lies as still as
+    /// the others, as in the original.
+    /// </summary>
+    public static bool IsFixedOnceAtRest(EObjectType type)
+    {
+        return type is EObjectType.Anvil or EObjectType.MediumBoulder;
+    }
+
+    /// <summary>
+    /// The kilograms in a stone, for the bodies' masses only: COMOBJ.DAT weighs every type in tenths of one.
+    /// Not the imperial 6.35 kg, which made a dagger weigh 5 kg; the user's scale of 1 December 2026.
+    /// </summary>
+    public const float KgPerStone = 2.0f;
+
+    /// <summary>What the object weighs with everything in it, in tenths of a stone, as the pack counts it.</summary>
+    public int weightWithContents
+    {
+        get
+        {
+            int w = totalWeight;
+            if (contents != null)
+            {
+                foreach (UUObject inside in contents)
+                {
+                    if (inside != null)
+                    {
+                        w += inside.weightWithContents;
+                    }
+                }
+            }
+
+            return w;
+        }
+    }
+
+    /// <summary>
+    /// The mass of the object's body in kilograms: its weight in COMOBJ.DAT with what it holds, a stone being
+    /// 2 kg, so a dagger is 1.6 kg, a chair 16 and a boulder 25.6; a type the data gives no weight is 1 kg. The
+    /// exceptions: the nightstand, which has no weight there; the orb, whose 0.4 stones rolled away at a touch
+    /// (5 kg, the user's choice); the anvil and the large boulder, whose 0.4 and 0 stones are no weight at all
+    /// for things nothing moves (<see cref="IsFixedOnceAtRest"/>).
+    /// </summary>
+    public float BodyMass()
+    {
+        switch (type)
+        {
+        case EObjectType.Nightstand:
+            return 24.0f;
+        case EObjectType.Orb:
+            return 5.0f;
+        case EObjectType.Anvil:
+        case EObjectType.MediumBoulder:
+            return 200.0f;
+        }
+
+        int w = weightWithContents;
+        return w > 0 ? w * (KgPerStone / 10.0f) : 1.0f;
+    }
+
+    /// <summary>Gives the object's bodies its mass now: at its creation, and before a throw, when a pile or a bag may have changed.</summary>
+    public void RefreshBodyMass()
+    {
+        float mass = BodyMass();
+        foreach (Rigidbody rb in GetComponentsInChildren<Rigidbody>(true))
+        {
+            rb.mass = mass;
+        }
+    }
+
+    /// <summary>
+    /// What a walker pushes: the static objects the original's mover pushes - the orb, the chair and the
+    /// boulder (type 341), which have a height and a mass (UW.EXE 0x2b213 (bounce_obj, OBJPHYS.C)) - and the
+    /// nightstand, ours. Everything else lying on the floor has no height there, and every mover passes it.
+    /// </summary>
+    public static bool IsPushable(EObjectType type)
+    {
+        return type is EObjectType.Orb or EObjectType.Chair or EObjectType.Boulder or EObjectType.Nightstand;
+    }
+
+    /// <summary>
+    /// The pushable types on the layer Objects, which the player and the creatures walk through: each gets a
+    /// copy of its colliders on the layer Default, which both meet, as the barrel's PlayerCollision does.
+    /// </summary>
+    public static bool NeedsBumper(EObjectType type)
+    {
+        return type is EObjectType.Orb or EObjectType.Chair;
+    }
+
+    /// <summary>
+    /// The push of a walk, in newtons. The floor's friction takes 0.6 g of it, so it moves a body of up to
+    /// 68 kg: the orb (5 kg) at 74 m/s2, a chair (16 kg) at 19, the nightstand (24) at 11, a boulder (25.6) at 10.
+    /// </summary>
+    private const float PushForce = 400.0f;
+
+    /// <summary>A pushed body is stopped this long after the last push, so that it does not rock for good.</summary>
+    private const float StopAfterPushSeconds = 2.0f;
+
+    /// <summary>
+    /// A walker's controller meets something: the player's or a creature's. A pushable body is pushed, as the
+    /// original's mover pushes what it walks into, whoever it is (UW.EXE 0x2b383 (do_objhit, OBJPHYS.C) hands
+    /// it to 0x2b213 (bounce_obj)): along the walk, at the height of the body's centre, so it slides and turns
+    /// but does not tip. Its mass and the floor's friction decide how soon it gets going, and it never goes
+    /// faster than <paramref name="speed"/>, the walk that pushes it. Once a frame for each walker.
+    /// </summary>
+    public static void PushOnContact(ControllerColliderHit hit, float speed, Component pusher)
+    {
+        // A side the walk meets, not a top it stands on: the move's own direction leans down by the few m/s
+        // that keep a walker on the ground.
+        Rigidbody body = hit.rigidbody;
+        if (body == null || body.isKinematic || hit.normal.y > 0.7f)
+        {
+            return;
+        }
+
+        UUObject pushed = body.GetComponent<UUObject>();
+        Vector3 along = new Vector3(hit.moveDirection.x, 0.0f, hit.moveDirection.z);
+        if (pushed == null || !IsPushable(pushed.type) || along.sqrMagnitude < 0.0001f)
+        {
+            return;
+        }
+
+        int pusherId = pusher.GetInstanceID();
+        if (pushed.lastPushFrame == Time.frameCount && pushed.lastPusherId == pusherId)
+        {
+            return;
+        }
+
+        pushed.lastPushFrame = Time.frameCount;
+        pushed.lastPusherId = pusherId;
+        pushed.stopAfterPushAt = Time.time + StopAfterPushSeconds;
+        along.Normalize();
+        float gain = Mathf.Min(PushForce * Time.deltaTime / body.mass, speed - Vector3.Dot(body.linearVelocity, along));
+        if (gain > 0.0f)
+        {
+            Vector3 at = new Vector3(hit.point.x, body.worldCenterOfMass.y, hit.point.z);
+            body.AddForceAtPosition(body.mass * gain * along, at, ForceMode.Impulse);
+        }
+    }
+
+    /// <summary>
+    /// Two seconds after the last push the body is stopped and put to sleep: a nightstand pushed on an uneven
+    /// floor rocked for good. One falling is left to fall.
+    /// </summary>
+    private void StopAfterPush()
+    {
+        stopAfterPushAt = 0.0f;
+        Rigidbody rb = GetComponent<Rigidbody>();
+        if (rb == null || rb.isKinematic || rb.linearVelocity.y < -1.0f)
+        {
+            return;
+        }
+
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        rb.Sleep();
+    }
+
+    /// <summary>Takes the body away once it has been still for half a second: from then on nothing moves it.</summary>
+    private void FixOnceAtRest()
+    {
+        Rigidbody rb = GetComponent<Rigidbody>();
+        if (rb == null)
+        {
+            fixWhenAtRest = false;
+            return;
+        }
+
+        bool still = rb.IsSleeping()
+            || (rb.linearVelocity.sqrMagnitude < 0.0025f && rb.angularVelocity.sqrMagnitude < 0.01f);
+        stillSeconds = still ? stillSeconds + Time.deltaTime : 0.0f;
+        if (rb.IsSleeping() || stillSeconds >= 0.5f)
+        {
+            Destroy(rb);
+            fixWhenAtRest = false;
+        }
     }
 
     public static Anvil FindAnvil()

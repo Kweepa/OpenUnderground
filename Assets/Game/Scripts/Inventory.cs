@@ -1678,6 +1678,7 @@ public class Inventory : MonoBehaviour
         { EObjectType.SkullA, 3 }, { EObjectType.SkullB, 3 }, { EObjectType.GlowingRock, 3 }, { EObjectType.Urn, 3 },
         { EObjectType.Quiver, 3 }, { EObjectType.Bowl, 3 }, { EObjectType.BoneA, 3 }, { EObjectType.BoneB, 3 },
         { EObjectType.PileOfBonesA, 3 },
+        { EObjectType.PileOfDebrisD, 3 }, { EObjectType.PileOfDebrisE, 3 },
 
         // === LARGE (SIZE 4) ===
         // --- Bulky Armor & Shields ---
@@ -4870,6 +4871,25 @@ public class Inventory : MonoBehaviour
         return found;
     }
 
+    /// <summary>The full throw's speed before weights counted, in m/s: 10.2 m away on the flat at the best angle.</summary>
+    private const float FormerFullThrowSpeed = 10.0f;
+
+    /// <summary>The nearest a full throw lands, in metres, however heavy the item.</summary>
+    private const float ShortestThrowReach = 1.0f;
+
+    /// <summary>
+    /// The speed of a full throw for an item of this mass. Its reach is the former full throw's plus 3 m, less
+    /// 2 m for every 5 kg (the user's rule of 1 December 2026), down to <see cref="ShortestThrowReach"/>; a
+    /// throw's reach on the flat is the square of its speed over g. So a gem lands about 13 m away, a dagger
+    /// (1.6 kg) 12.6, a long sword (4.8 kg) 11.3, a battle axe (8 kg) 10, and a boulder (25.6 kg) 3.
+    /// </summary>
+    private static float FullThrowSpeed(float kg)
+    {
+        float g = Mathf.Abs(Physics.gravity.y);
+        float reach = FormerFullThrowSpeed * FormerFullThrowSpeed / g + 3.0f - 0.4f * kg;
+        return Mathf.Sqrt(Mathf.Max(ShortestThrowReach, reach) * g);
+    }
+
     private int GetInventoryWeightRecursive(List<UUObject> contents, int weight)
     {
         int newWeight = weight;
@@ -5071,6 +5091,8 @@ public class Inventory : MonoBehaviour
                         itemToThrow.gameObject.AddComponent<Rigidbody>();
                     }
 
+                    itemToThrow.RefreshBodyMass();
+                    float speed = throwForce * FullThrowSpeed(itemToThrow.BodyMass());
                     foreach (Rigidbody rig in itemToThrow.GetComponentsInChildren<Rigidbody>())
                     {
                         rig.isKinematic = false;
@@ -5078,7 +5100,8 @@ public class Inventory : MonoBehaviour
                         rig.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
                         // Throw doesn't need to depend on stats.
                         // Really shouldn't because emerald puzzle relies on a good throw.
-                        Vector3 force = 10.0f * throwForce * throwDir;
+                        // Times the mass, so that the item leaves the hand at the speed FullThrowSpeed() gives it.
+                        Vector3 force = speed * rig.mass * throwDir;
                         rig.AddForceAtPosition(force, rig.transform.position, ForceMode.Impulse);
                     }
 

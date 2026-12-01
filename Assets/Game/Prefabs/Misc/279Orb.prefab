@@ -180,7 +180,7 @@ MonoBehaviour:
   cachedRenderer: {fileID: 0}
   contents: []
   used: 0
-  isStatic: 1
+  isStatic: 0
   alignToFloor: 0
   loreResult: 0
   loreResultLoreLevel: -1

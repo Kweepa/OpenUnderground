@@ -36,30 +36,17 @@ public class ComObjProps
       }
       System.IO.File.WriteAllText("comobjflags.txt", s);
 #endif
-      
-      // fix some things that shouldn't be pickable uppable
-      EObjectType[] unpickupables =
-      {
-          EObjectType.Campfire,
-          EObjectType.Cauldron,
-          EObjectType.PileOfDebrisA,
-          EObjectType.PileOfDebrisB,
-          EObjectType.PileOfDebrisC,
-          EObjectType.PileOfDebrisD,
-          EObjectType.PileOfDebrisE,
-      };
-      foreach (var unpickupable in unpickupables)
-      {
-          byte mask = 1 << 5;
-          props[(int)unpickupable].flags &= (byte) ~mask;
-      }
+
+      // The urn is not takeable in the original, but players have long used it as a container: kept.
+      props[(int)EObjectType.Urn].keptTakeable = true;
 
       return props;
    }
 
    public readonly byte height;
    public readonly ushort massStuff;
-   private byte flags;
+   private readonly byte flags;
+   private bool keptTakeable;
    public readonly byte monetaryValue;
    public readonly byte qualityClass;
    private readonly byte otherFlags;
@@ -71,7 +58,14 @@ public class ComObjProps
    private readonly byte unknown;
    public readonly byte qualityType;
 
-   public bool isPortable => (flags & (1 << 5)) != 0;
+   /// <summary>
+   /// Whether the player can take the object from the world: bit 5 of byte 7, the bit the original's
+   /// pick-up reads (UW.EXE 0x269ba (pick_3d, INTERACT.C)). Bit 5 of byte 3 only says whether the item
+   /// fits an inventory slot (ItemFitsSlot, INVPANEL.C); the two differ on the urn, the orb, the
+   /// campfire, the fountain and the cauldron, which the original never lets the player take. The urn
+   /// stays takeable: players have long carried it as a container.
+   /// </summary>
+   public bool isPortable => (otherFlags & (1 << 5)) != 0 || keptTakeable;
    public bool canBeOwned => (otherFlags & (1 << 7)) != 0;
    public bool stackable => (flags & (1 << 6)) == 0;
    public bool floats => (unknown >> 2) == 15;

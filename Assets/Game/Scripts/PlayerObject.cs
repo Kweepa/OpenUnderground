@@ -1235,6 +1235,7 @@ public class PlayerObject : MonoBehaviour
         float stepOffset = cachedCharacterController.stepOffset;
         Vector3 walk = KeepOutOfCreatures(cachedMoveDirection * (moveSpeed * Time.deltaTime), out float stepLimit);
         cachedCharacterController.stepOffset = Mathf.Min(stepOffset, stepLimit);
+        walkSpeedForPush = new Vector3(walk.x, 0.0f, walk.z).magnitude / Mathf.Max(Time.deltaTime, 0.0001f);
         cachedCharacterController.Move(walk + (Time.deltaTime * yVelocity) * Vector3.up);
         cachedCharacterController.stepOffset = stepOffset;
 
@@ -1568,6 +1569,7 @@ public class PlayerObject : MonoBehaviour
         flightBobTime += flightBobSpeed * Time.deltaTime;
         flightVelocity += flightBobScale * Mathf.Sign(Mathf.Sin(flightBobTime)) * Vector3.up;
 
+        walkSpeedForPush = new Vector3(flightVelocity.x, 0.0f, flightVelocity.z).magnitude * groundSpeed;
         cachedCharacterController.Move(flightVelocity * (groundSpeed * Time.deltaTime));
 
         cachedMoveDirection = flightVelocity;
@@ -2768,7 +2770,11 @@ public class PlayerObject : MonoBehaviour
     private void OnControllerColliderHit(ControllerColliderHit hit)
     {
         hasGoodContact |= hit.normal.y > 0.8f;
+        UUObject.PushOnContact(hit, walkSpeedForPush, this);
     }
+
+    /// <summary>The horizontal speed the player's last move asked for: nothing he pushes goes faster.</summary>
+    private float walkSpeedForPush;
 
     // watching some YouTube videos, it seems this is how it works
     // Not in the data: the thresholds are code in UW.EXE, absent from every UW1 and UW2 data file.
