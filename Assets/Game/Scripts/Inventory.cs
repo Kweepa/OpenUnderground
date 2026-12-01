@@ -1364,26 +1364,6 @@ public class Inventory : MonoBehaviour
         suppressPaperdollMousePrimaryOnNextLeftRelease = true;
     }
 
-    /// <summary>
-    /// After cursor charge-throw, <see cref="Interaction"/> LateUpdate must not treat the same LMB release as a short-click look
-    /// (portable is cleared in Update before Interaction runs, often centering the thrown object).
-    /// </summary>
-    public void SuppressMouseLookOnNextLeftRelease()
-    {
-        suppressMouseLookOnNextLeftRelease = true;
-    }
-
-    public bool ConsumeSuppressMouseLookOnNextLeftRelease()
-    {
-        if (!suppressMouseLookOnNextLeftRelease)
-        {
-            return false;
-        }
-
-        suppressMouseLookOnNextLeftRelease = false;
-        return true;
-    }
-
     private bool IsGuiMouseOverInventoryPanel(Vector2 guiMouse, float invPosition)
     {
         Rect r = GetInventoryPanelScreenRect(invPosition);
@@ -4076,7 +4056,7 @@ public class Inventory : MonoBehaviour
             }
 
             Vector2 guiMouseCarried = UiScale.ToRef(GuiInput.ScreenToGuiMouse(mouse.position.ReadValue()));
-            if (mouse.rightButton.wasReleasedThisFrame
+            if (mouse.rightButton.wasPressedThisFrame
                 && !TryMouseStoreCarriedPortableOutOfOpenContainer(guiMouseCarried, invPosition))
                 TryMouseStoreCarriedPortableInContainer(guiMouseCarried, invPosition);
 
@@ -4140,7 +4120,9 @@ public class Inventory : MonoBehaviour
             mouseStuffDragThresholdCrossed = false;
         }
 
-        if (mouse.rightButton.wasReleasedThisFrame)
+        // The right click acts on the press, here, on the trade trays and with an item on the cursor:
+        // it has no drag or hold to wait for, as the left click has.
+        if (mouse.rightButton.wasPressedThisFrame)
             TryInventorySecondaryUseAtMouse(guiMouse, invPosition);
     }
 
@@ -4324,7 +4306,7 @@ public class Inventory : MonoBehaviour
 
         // A right click on one of the player's offered items puts it back in the pack, as a right
         // click on an item in the pack offers it.
-        if (mouse.rightButton.wasReleasedThisFrame
+        if (mouse.rightButton.wasPressedThisFrame
             && TryGetTradeSlotUnderMouse(guiMouse, out int takeSlot)
             && IsPlayerTradeSlotIndex(takeSlot)
             && tradeSlots[takeSlot] != null)
@@ -4635,7 +4617,6 @@ public class Inventory : MonoBehaviour
                 PrepareThrowImpulseFromMouseCursor();
                 closeInventoryAfterSuccessfulThrow = exploringInventory;
                 TryThrow(mouseOutsideThrowItem);
-                SuppressMouseLookOnNextLeftRelease();
 
                 mouseOutsideThrowItem = null;
                 mouseOutsideThrowChargeTime = 0f;
@@ -4752,9 +4733,6 @@ public class Inventory : MonoBehaviour
 
     /// <summary>Same pattern as <see cref="suppressStuffMousePrimaryOnNextLeftRelease"/> for paperdoll LMB short-release inspect.</summary>
     private bool suppressPaperdollMousePrimaryOnNextLeftRelease;
-
-    /// <summary>Suppresses world short-click look on the LMB up that completes a cursor charge-throw.</summary>
-    private bool suppressMouseLookOnNextLeftRelease;
 
     /// <summary>IMGUI MouseDown can place before Input System sees <c>wasPressedThisFrame</c>; swallow the next primary press so we do not arm stuff/paperdoll pending clicks on the drop target (would open sacks / use items on mouse up).</summary>
     private bool suppressInventoryMouseArmAfterFloatingPlace;

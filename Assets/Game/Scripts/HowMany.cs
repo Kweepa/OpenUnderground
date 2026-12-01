@@ -437,7 +437,9 @@ public class HowMany : MonoBehaviour
                     if (keepInventory)
                         Inventory.ShowPanel();
                 }
-                else if (GameInput.CurrentMouse?.rightButton.wasPressedThisFrame ?? false)
+                // the right click that opened the box (a stack in the pack offered to trade, which acts on the
+                // press) is not one for the box
+                else if (Time.frameCount > openedFrame && (GameInput.CurrentMouse?.rightButton.wasPressedThisFrame ?? false))
                     SubmitHowMany(true);
                 // a key of the frame that opened the box (the F of a pick-up) is not one for the box
                 else if (Time.frameCount > openedFrame)

@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A click in the view describes what you point at as soon as the button goes down, as in the original, instead of when it is let go. A bottle on the floor within reach, a door, a chest, a barrel or a lever is the exception: dragging or holding moves, opens or works it without a description, and a quick click describes it when let go. A right click in the pack, on the trade trays or to put away a spell waiting for its target also acts on the press.
+
 ## Release UUBuild3Dec2026.zip
 
 - Swimming in the pool by the sluice of level 3 no longer sinks the view under the level, where the water looked like a deep pit, and you can climb out of that pool onto a bank one step up, as from any other water.

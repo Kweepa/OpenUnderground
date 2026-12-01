@@ -14,9 +14,15 @@ public class Interaction : MonoBehaviour
 
     /// <summary>
     /// Whether the world saw the left button go down. A press taken by a menu - Load acts on the press and closes -
-    /// must not come back as a look when the button is let go, or as a use if it is held.
+    /// must not come back as a use if the button is held.
     /// </summary>
     private bool leftPressOwnedByWorld;
+
+    /// <summary>
+    /// The left press landed on something it may yet use - a portable object in reach, which a drag picks up, or a
+    /// door, chest, barrel or lever in reach, which a hold uses - so its look waits for a quick release instead of the press.
+    /// </summary>
+    private bool lookWaitsForRelease;
 
     /// <summary>Left mouse went down on a portable object in range (world pickup drag-to-inventory intent).</summary>
     private bool leftMouseDownOnPortableNear;
@@ -300,7 +306,6 @@ public class Interaction : MonoBehaviour
             && GameInput.LastActiveDevice == GameInputDevice.MouseKeyboard)
             return;
 
-        bool mouseLookFromLeftRelease = false;
         Mouse mouse = GameInput.CurrentMouse;
         if (mouse != null)
         {
@@ -322,6 +327,30 @@ public class Interaction : MonoBehaviour
                 }
                 leftMouseDownScreenPos = mouse.position.ReadValue();
                 leftDragDetectedForPickup = false;
+
+                // The look goes off on the press, as the original's does: UW.EXE 0x26e10
+                // (player_3dlook, INTERACT.C) prints it and only then waits to see whether the
+                // button is dragged, to pick the thing up. Ours waits instead where the press may
+                // turn into a use - a drag picks up a portable object in reach, a hold opens a
+                // door, chest or barrel or works a lever in reach - so moving or working a thing
+                // prints no look (the user's choice, 2 December 2026); a quick click there looks
+                // on the release.
+                // A look that opens a screen - a trap found asks a question - ends the press
+                // there, so a hold cannot use the thing before the answer.
+                lookWaitsForRelease = HasSomethingToInteractWith()
+                    && (centeredObject.isPortable || centeredObject is Lockable
+                        || centeredObject is SwitchBase || centeredObject is RotaryLever);
+                if (!lookWaitsForRelease)
+                {
+                    EControlMask controlsBeforeLook = PlayerObject.Player.controlsDisabled;
+                    DoLook(hasMaterialHit, objectHit);
+                    if (PlayerObject.Player.controlsDisabled != controlsBeforeLook)
+                    {
+                        mouseLeftUseFired = true;
+                        leftMouseDownOnPortableNear = false;
+                        worldPickupSnapshot = null;
+                    }
+                }
             }
             if (mouse.leftButton.isPressed && leftPressOwnedByWorld)
             {
@@ -346,11 +375,12 @@ public class Interaction : MonoBehaviour
             }
             if (mouse.leftButton.wasReleasedThisFrame)
             {
-                if (leftPressOwnedByWorld && !mouseLeftUseFired && mouseLeftHoldTime < 0.3f
-                    && (Inventory.sInv == null || !Inventory.sInv.ConsumeSuppressMouseLookOnNextLeftRelease()))
+                // a quick click on a thing that could have been moved or worked, neither dragged nor held
+                if (leftPressOwnedByWorld && lookWaitsForRelease && !mouseLeftUseFired && mouseLeftHoldTime < 0.3f)
                 {
-                    mouseLookFromLeftRelease = true;
+                    DoLook(hasMaterialHit, objectHit);
                 }
+                lookWaitsForRelease = false;
                 leftPressOwnedByWorld = false;
                 mouseLeftHoldTime = 0f;
                 mouseLeftUseFired = false;
@@ -367,11 +397,6 @@ public class Interaction : MonoBehaviour
                     worldPickupSnapshot = null;
                 }
             }
-        }
-
-        if (mouseLookFromLeftRelease)
-        {
-            DoLook(hasMaterialHit, objectHit);
         }
     }
 
