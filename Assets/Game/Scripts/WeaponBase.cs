@@ -794,10 +794,9 @@ public class WeaponBase : UUObject
             maxDamage = weaponDamage + PlayerData.sData.strength / 9;
         }
 
-        if (isEnchanted && !string.IsNullOrEmpty(enchantmentName) && enchantmentIndex >= 8 // damage enchantment
-            && !(asKnown && loreResult != Skills.ESkillTestResult.CriticalSuccess))
+        if (!(asKnown && loreResult != Skills.ESkillTestResult.CriticalSuccess))
         {
-            maxDamage += 1 + enchantmentIndex - 8;
+            maxDamage += GetDamageEnchantment();
         }
 
         bool cursed = asKnown
@@ -841,14 +840,30 @@ public class WeaponBase : UUObject
         {
             hitChance += 7;
         }
-        if (isEnchanted && !string.IsNullOrEmpty(enchantmentName) && enchantmentIndex < 8 // an accuracy enchantment
-            && !(asKnown && loreResult != Skills.ESkillTestResult.CriticalSuccess))
+        if (!(asKnown && loreResult != Skills.ESkillTestResult.CriticalSuccess))
         {
-            hitChance += 1 + enchantmentIndex;
+            hitChance += GetAccuracyEnchantment();
         }
 
         return hitChance;
     }
+
+    /// <summary>
+    /// What an Accuracy enchantment adds to the attack score, 1 to 8, or 0: specials 704-711. The player's swing
+    /// and a creature carrying the weapon (Critter.GetWornGear()) both read it here.
+    /// </summary>
+    public int GetAccuracyEnchantment()
+    {
+        return HasBonusEnchantment && enchantmentIndex < 8 ? 1 + enchantmentIndex : 0;
+    }
+
+    /// <summary>What a Damage enchantment adds to the damage, 1 to 8, or 0: specials 712-719.</summary>
+    public int GetDamageEnchantment()
+    {
+        return HasBonusEnchantment && enchantmentIndex >= 8 ? 1 + enchantmentIndex - 8 : 0;
+    }
+
+    private bool HasBonusEnchantment => isEnchanted && !string.IsNullOrEmpty(enchantmentName);
 
     public override int GetDurability()
     {
@@ -908,6 +923,12 @@ public class WeaponBase : UUObject
             // lands on whatever was struck.
             int flankingBonus = Utils.CalcFlankingBonus(PlayerObject.Player.transform, obj.transform);
             int rollBonus = obj is Critter ? flankingBonus : 0;
+            // A creature wearing a "of Protection" piece on the part aimed at takes it off the score, as the
+            // player's takes it off a creature's (Critter.GetWornGear(), ours, under an option).
+            if (obj is Critter wearer)
+            {
+                rollBonus -= wearer.GetWornGear().protection[(int)aimedPart];
+            }
             Skills.ESkillTestResult res = Skills.GetResult(GetAttackScore() + rollBonus, obj.GetDefence());
 
             // Anything but a creature is always hit, with no roll and so no critical either: a blow on a

@@ -121,6 +121,17 @@ public static class PlayerInput
     public static bool CreatureDefensiveSpells => PlayerPrefs.GetInt("Options_CreatureDefensiveSpells", 0) == 1;
 
     /// <summary>
+    /// Whether the armour and the enchanted weapon, armour or ring a creature carries work for it (Critter.GetWornGear()):
+    /// plain armour where it beats the creature's own, Accuracy and Damage, Protection and Toughness, the three shield
+    /// spells, the five resistances, and no other effect. Off, the original's: a creature gets nothing from what it carries.
+    /// Off unless the player turns it on (the user's choice of 3 December 2026: it makes Rodrick, already a hard enemy,
+    /// harder still).
+    /// </summary>
+    public static bool CreatureEquipment => PlayerPrefs.GetInt(CreatureEquipmentKey, 0) == 1;
+
+    public const string CreatureEquipmentKey = "Options_CreatureEquipment";
+
+    /// <summary>
     /// Whether Flameproof and Poison Resistance let a third of their damage through, and the
     /// poison hurts one point at a time over the minute. Off, the two stop their damage outright
     /// and the poison hurts once a minute, which is what the original does. On unless the player

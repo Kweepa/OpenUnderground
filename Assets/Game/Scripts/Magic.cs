@@ -1033,6 +1033,41 @@ public class Magic : MonoBehaviour
         return resistances;
     }
 
+    /// <summary>
+    /// What an item's enchantment soaks on every body part when it is one of the shield spells, Resist Blows,
+    /// Thick Skin and Iron Flesh: 1, 2 or 3, as for the player (<see cref="GetSpellArmourValue"/>); 0 for any
+    /// other, and 0 with the option turned off, as for the player (<see cref="PlayerInput.ShieldSpellsSoak"/>). For
+    /// a creature's worn gear (Critter.GetWornGear()), which takes no other worn effect.
+    /// </summary>
+    public static int GetWornSoakValue(int enchantmentNumber)
+    {
+        if (!PlayerInput.ShieldSpellsSoak)
+        {
+            return 0;
+        }
+
+        ESpell spell = ResolveWornEffect(enchantmentNumber);
+        return spell is ESpell.ResistBlows or ESpell.ThickSkin or ESpell.IronFlesh ? GetSpellArmourValue((int)spell) : 0;
+    }
+
+    /// <summary>
+    /// The resistance bit an item's enchantment gives when it is one of the five resistances (<see cref="Resistance"/>):
+    /// Missile Protection, Flameproof, Poison Resistance, Magic Protection and Greater Magic Protection; 0 for any
+    /// other. For a creature's worn gear (Critter.GetWornGear()).
+    /// </summary>
+    public static int GetWornResistance(int enchantmentNumber)
+    {
+        return ResolveWornEffect(enchantmentNumber) switch
+        {
+            ESpell.MissileProtection => Resistance.Missile,
+            ESpell.Flameproof => Resistance.Fire,
+            ESpell.PoisonResistance => Resistance.Poison,
+            ESpell.MagicProtection => Resistance.MagicLesser,
+            ESpell.GreaterMagicProtection => Resistance.MagicGreater,
+            _ => 0
+        };
+    }
+
     public void EquipEnchantedItem(UUObject obj)
     {
         ESpell resolved = ResolveWornEffect(obj.enchantmentNumber);
