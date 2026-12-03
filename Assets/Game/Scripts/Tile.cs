@@ -115,6 +115,18 @@ public class Tile
        return new Vector3((x + 0.50f) * xzScale, floorHeight * yScale, (y + 0.50f) * xzScale);
    }
 
+   /// <summary>
+   /// The floor one stands on here now: on a tile a trap can raise or lower, the top of its MovingPlatform, which is flat;
+   /// elsewhere GetFloorY(). Such a tile has floorHeight 0, its floor at the bottom of the level in the level's geometry
+   /// (LevelLoader.FindMovableTiles()), so GetFloorY() reads that bottom there. GetFloorY() itself is left so: the loader
+   /// places objects with it (UUObject.WorldInitialize()), and a secret door, a lever or a trigger on a closed-off tile
+   /// would rise to the platform's top.
+   /// </summary>
+   public float GetStandingFloorY(float px, float pz)
+   {
+       return movingPlatform != null ? movingPlatform.transform.position.y : GetFloorY(px, pz);
+   }
+
    public float GetFloorY(float px, float pz)
    {
        switch (type)
