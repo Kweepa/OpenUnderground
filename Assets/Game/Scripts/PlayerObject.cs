@@ -2159,15 +2159,16 @@ public class PlayerObject : MonoBehaviour
 
         // The bank's height where it is met, not its tile's: a slope is as high as its edge on the water's side.
         // The original reads the floor's height at each corner of the footprint (UW.EXE 0x28494, GetHgt, COLLIDE.C).
+        // On a tile a trap can move, the floor is its platform's top (Tile.GetStandingFloorY()).
         Vector3 edge = p + heading * along;
-        if (bank.GetFloorY(edge.x, edge.z) - water.GetFloorY(p.x, p.z) > Tile.yScale + 0.01f)
+        if (bank.GetStandingFloorY(edge.x, edge.z) - water.GetStandingFloorY(p.x, p.z) > Tile.yScale + 0.01f)
         {
             return;
         }
 
         CharacterController c = cachedCharacterController;
         float feet = p.y + c.center.y - 0.5f * c.height;
-        float rise = bank.GetFloorY(edge.x, edge.z) - feet + c.skinWidth + 0.02f;
+        float rise = bank.GetStandingFloorY(edge.x, edge.z) - feet + c.skinWidth + 0.02f;
         if (rise > 0.0f)
         {
             c.Move(rise * Vector3.up);
@@ -2181,13 +2182,14 @@ public class PlayerObject : MonoBehaviour
     /// The eye's height in water, plus <paramref name="bob"/>. Going in, it is the original's first dip, 96 of an eye height
     /// of 164 (parse_effect, PLAYMOVE.C, UW.EXE 0x314fd), above the water's surface; then it goes down with the counter.
     /// Ours: the original lowers it by the counter itself, to 13 of 164 at the deepest; here it reaches 8 cm above the
-    /// water at the counter's cap, 140, and stays there.
+    /// water at the counter's cap, 140, and stays there. The surface is the floor one stands on, so on a water tile a trap
+    /// can move it is the platform's top, not the bottom of the level under it (Tile.GetStandingFloorY()).
     /// </summary>
     private float SwimEyeY(float bob)
     {
         Tile t = LevelLoader.GetTile(transform.position);
         float surface = t != null
-            ? t.GetFloorY(transform.position.x, transform.position.z)
+            ? t.GetStandingFloorY(transform.position.x, transform.position.z)
             : transform.position.y + cachedCharacterController.center.y - 0.5f * cachedCharacterController.height;
         float first = EyeAboveFeet() * (OriginalEyeHeight - SwimCountEntry) / OriginalEyeHeight;
         float above = Mathf.Lerp(first, LowestEyeAboveWater, Mathf.InverseLerp(SwimCountEntry, SwimCountCap, swimCount));

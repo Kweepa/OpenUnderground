@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Swimming in the pool by the sluice of level 3 no longer sinks the view under the level, where the water looked like a deep pit, and you can climb out of that pool onto a bank one step up, as from any other water.
+
 - The warning music that a creature starts when it notices you now needs that creature to see you: one behind a wall or a door, or one that has only heard you and turns to look, no longer starts it, so a noisy run through a level is no longer one warning after another.
 
 - The rock hammer breaks the boulder in the middle of the view with a right click on it in the pack, and boulders break as in the original: a large one into two to four smaller boulders, a small one half the time into a pile of three to eight sling stones.
