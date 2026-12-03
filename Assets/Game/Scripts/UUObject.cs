@@ -1430,8 +1430,24 @@ public class UUObject : LevelObject
     /// </summary>
     public void TryDamage(int damage, Skills.ESkillTestResult result, int mask)
     {
-        TryDamage(Resistance.Filter(damage, mask, resistances), result);
+        TryDamage(CutByWornResistance(Resistance.Filter(damage, mask, DamageResistances), mask), result);
     }
+
+    /// <summary>
+    /// What reaches the object of a damage the filter let through. All of it, but on a creature wearing a resistance
+    /// that cuts rather than stops (Critter.CutByWornResistance()).
+    /// </summary>
+    protected virtual int CutByWornResistance(int amount, int mask)
+    {
+        return amount;
+    }
+
+    /// <summary>
+    /// The resistances a damage meets: the type's own, and on a creature those of what it wears
+    /// (Critter.GetWornGear()). <see cref="resistances"/> stays the type's, for what depends on the
+    /// creature's nature rather than on what it carries, such as walking into lava.
+    /// </summary>
+    public virtual int DamageResistances => resistances;
 
     public virtual void GetLightProps(ref float lightRange, ref float lightIntensity, ref float lightFlicker)
     {

@@ -7854,13 +7854,21 @@ public class Critter : UUObject
     /// would be untouchable by anything that struck them elsewhere.
     /// The marked creatures wear theirs at 5/3, and only they: the original skips that step when
     /// the target is the player (0x24deb, 0x24e03).
+    /// What the creature wears counts with the option on (<see cref="GetWornGear"/>): the plain armour of the
+    /// pieces covering the part stands in for the record's when it is larger, never added to it, the mark's bonus
+    /// staying the record's, so that a better
+    /// piece helps and nothing doubles; the enchantments add on top, Toughness on the part the piece covers and the
+    /// shield spells on every part, where only the strongest of a worn one and Thick Skin cast counts, as the family
+    /// never adds up for the player either.
     /// </summary>
     public int GetArmourByBodyPart(EBodyPart part)
     {
+        WornGear gear = GetWornGear();
+        int soak = gear.toughness[(int)part] + Mathf.Max(ThickSkinSoak(), gear.shield);
         int[] armour = stats.Armour;
         if (armour == null)
         {
-            return ThickSkinSoak();
+            return gear.armour[(int)part] + soak;
         }
 
         int protection = armour[(int)part];
@@ -7869,12 +7877,222 @@ public class Critter : UUObject
             protection = armour[(int)EBodyPart.Torso];
         }
 
-        if (elite)
+        // A marked creature's bonus is the record's 2/3, kept whole on top of the larger of the record and the
+        // pieces: so a better piece helps it as it helps any other, and the mark adds what it always did. The
+        // user's choice of 3 December 2026, against multiplying the pieces too, which swelled heavy armour.
+        int markBonus = elite ? protection * 5 / 3 - protection : 0;
+        return Mathf.Max(protection, gear.armour[(int)part]) + markBonus + soak;
+    }
+
+    /// <summary>
+    /// What the armour and the enchanted things a creature carries give it, read as they would work worn by the player.
+    /// </summary>
+    /// <remarks>
+    /// Ours, under an option (<see cref="PlayerInput.CreatureEquipment"/>), by the user's decisions on fix
+    /// 617, 20 November and 3 December 2026. In the original a creature's inventory gives it nothing: frp_check
+    /// and do_damage (UW.EXE 0x24e4a, COMBAT.C), damage_item and damage_critter never read it, and the worn
+    /// enchantments are summed only over the player's own slots (FixPlayerEquips, UW.EXE 0x7e444, PLAYDATA.C).
+    /// So the bandit of level 3 wore his ring of Resist Blows for nothing.
+    /// Only a known list of effects counts, the same for what the level placed on a creature and for what the
+    /// player gives it in a trade, which lands in the same inventory (ConversationReceive()): Accuracy and Damage
+    /// on a weapon, Protection and Toughness on the part the piece covers, Resist Blows, Thick Skin and Iron Flesh
+    /// on every part, and the five resistances (Missile Protection, Flameproof, Poison Resistance, the two Magic
+    /// Protections), which stop their damage outright, as a creature's own resistances do (<see cref="DamageResistances"/>),
+    /// but with Partial resistances on Flameproof and Poison Resistance let a third through (<see cref="CutByWornResistance"/>).
+    /// Every enchanted item a creature carries in the level data is one of these (the survey of 3 December 2026,
+    /// tools/creaturegear.py); its potions and scrolls are used, not worn, and give nothing. Any other worn effect -
+    /// a light, Leap, Fly, Levitate, a stealth, a curse, a regeneration - is left out: a ring of Fly sold to a
+    /// trader must not carry him off. Plain armour counts as the player's does, summed over the pieces covering a
+    /// part (leggings and boots both on the legs, a shield on torso and arms), against the record's value of that
+    /// part, the larger of the two kept (GetArmourByBodyPart()). A plain weapon adds nothing, since a creature's
+    /// blow is its record's. What the creature's own loot holds counts too, from its first run (SpawnLoot()): in the
+    /// level data that changes only the mountainmen, whose chain cowl may beat the head's 3 (tools/plainarmour.py).
+    /// The creature wears one piece a place, as the player does: the strongest helmet or crown, body armour,
+    /// gloves, leggings, boots and shield, two rings; and wields one weapon, the strongest.
+    /// </remarks>
+    public WornGear GetWornGear()
+    {
+        if (!PlayerInput.CreatureEquipment || loot == null || loot.Count == 0)
         {
-            protection = protection * 5 / 3;
+            return WornGear.None;
         }
 
-        return protection + ThickSkinSoak();
+        WornGear gear = new WornGear();
+        Armour[] best = new Armour[(int)EWornPlace.Count];
+        Armour secondRing = null;
+        WeaponBase weapon = null;
+        foreach (UUObject obj in loot)
+        {
+            if (obj is WeaponBase w && w.type < EObjectType.Fist)
+            {
+                if (WeaponWorth(w) > 0 && (weapon == null || WeaponWorth(w) > WeaponWorth(weapon)))
+                {
+                    weapon = w;
+                }
+                continue;
+            }
+
+            if (obj is not Armour piece)
+            {
+                continue;
+            }
+
+            EWornPlace place = WornPlaceOf(piece.type);
+            if (place == EWornPlace.Count || PieceWorth(piece, place) == 0)
+            {
+                continue;
+            }
+
+            Armour held = best[(int)place];
+            if (held == null || PieceWorth(piece, place) > PieceWorth(held, place))
+            {
+                if (place == EWornPlace.Ring)
+                {
+                    secondRing = held;
+                }
+                best[(int)place] = piece;
+            }
+            else if (place == EWornPlace.Ring && (secondRing == null || PieceWorth(piece, place) > PieceWorth(secondRing, place)))
+            {
+                secondRing = piece;
+            }
+        }
+
+        for (int i = 0; i < best.Length; ++i)
+        {
+            Wear(gear, best[i], (EWornPlace)i);
+        }
+        Wear(gear, secondRing, EWornPlace.Ring);
+
+        // Ours, as for the player (Magic.GetResistances()): Greater Magic Protection worn with Magic Protection
+        // is the greater alone, not the two bits that would stop every magic hit.
+        if ((gear.resistances & Resistance.MagicGreater) != 0)
+        {
+            gear.resistances &= ~Resistance.MagicLesser;
+        }
+
+        if (weapon != null)
+        {
+            gear.accuracy = weapon.GetAccuracyEnchantment();
+            gear.damage = weapon.GetDamageEnchantment();
+        }
+
+        return gear;
+
+        static int WeaponWorth(WeaponBase w) => w.GetAccuracyEnchantment() + w.GetDamageEnchantment();
+    }
+
+    /// <summary>Where a creature wears a piece of armour, or Count for none.</summary>
+    private enum EWornPlace
+    {
+        Head,
+        Torso,
+        Hands,
+        Legs,
+        Feet,
+        Shield,
+        Ring,
+        Count
+    }
+
+    private static EWornPlace WornPlaceOf(EObjectType type)
+    {
+        return type switch
+        {
+            >= EObjectType.LeatherVest and <= EObjectType.Breastplate => EWornPlace.Torso,
+            >= EObjectType.LeatherLeggings and <= EObjectType.PlateLeggings => EWornPlace.Legs,
+            >= EObjectType.LeatherGloves and <= EObjectType.PlateGauntlets => EWornPlace.Hands,
+            >= EObjectType.LeatherBoots and <= EObjectType.PlateBoots or EObjectType.DragonskinBoots => EWornPlace.Feet,
+            >= EObjectType.LeatherCap and <= EObjectType.Helmet or >= EObjectType.CrownA and <= EObjectType.CrownC => EWornPlace.Head,
+            EObjectType.IronRing or >= EObjectType.GoldRing and <= EObjectType.RedRing => EWornPlace.Ring,
+            EObjectType.ShinyShield or >= EObjectType.TowerShield and <= EObjectType.JeweledShield => EWornPlace.Shield,
+            _ => EWornPlace.Count
+        };
+    }
+
+    /// <summary>What a piece is worth to a creature, to choose among two for one place: its plain armour and its enchantment.</summary>
+    private static int PieceWorth(Armour piece, EWornPlace place)
+    {
+        return PlainArmourOf(piece, place) + piece.GetMagicProtection() + piece.GetToughness() + Magic.GetWornSoakValue(piece.enchantmentNumber)
+               + (Magic.GetWornResistance(piece.enchantmentNumber) != 0 ? 1 : 0);
+    }
+
+    /// <summary>
+    /// The plain armour of a piece: its own (Armour.GetDefence()), but none for a ring, which the player's armour leaves
+    /// out too (Inventory.GetArmourByBodyPart() counts the five armour places and the shield).
+    /// </summary>
+    private static int PlainArmourOf(Armour piece, EWornPlace place)
+    {
+        return place == EWornPlace.Ring ? 0 : piece.GetDefence();
+    }
+
+    /// <summary>
+    /// A piece's armour and enchantment on the parts it covers, as on the player (Inventory.GetArmourByBodyPart(),
+    /// GetMagicProtectionByBodyPart(), GetToughnessByBodyPart()): the helmet the head, the body armour the torso, the gloves the arms, leggings and
+    /// boots the legs, a shield and a ring torso and arms. The shield spells cover every part and never add up.
+    /// </summary>
+    private static void Wear(WornGear gear, Armour piece, EWornPlace place)
+    {
+        if (piece == null)
+        {
+            return;
+        }
+
+        foreach (EBodyPart part in PartsCovered(place))
+        {
+            gear.armour[(int)part] += PlainArmourOf(piece, place);
+            gear.protection[(int)part] += piece.GetMagicProtection();
+            gear.toughness[(int)part] += piece.GetToughness();
+        }
+
+        gear.shield = Mathf.Max(gear.shield, Magic.GetWornSoakValue(piece.enchantmentNumber));
+        gear.resistances |= Magic.GetWornResistance(piece.enchantmentNumber);
+    }
+
+    private static readonly EBodyPart[] headOnly = { EBodyPart.Head };
+    private static readonly EBodyPart[] torsoOnly = { EBodyPart.Torso };
+    private static readonly EBodyPart[] armsOnly = { EBodyPart.Arms };
+    private static readonly EBodyPart[] legsOnly = { EBodyPart.Legs };
+    private static readonly EBodyPart[] torsoAndArms = { EBodyPart.Torso, EBodyPart.Arms };
+
+    private static EBodyPart[] PartsCovered(EWornPlace place)
+    {
+        return place switch
+        {
+            EWornPlace.Head => headOnly,
+            EWornPlace.Torso => torsoOnly,
+            EWornPlace.Hands => armsOnly,
+            EWornPlace.Legs or EWornPlace.Feet => legsOnly,
+            _ => torsoAndArms
+        };
+    }
+
+    /// <summary>What a creature's gear gives it (<see cref="GetWornGear"/>).</summary>
+    public sealed class WornGear
+    {
+        /// <summary>Nothing: the option is off, or the creature carries nothing that counts.</summary>
+        public static readonly WornGear None = new WornGear();
+
+        /// <summary>Per body part, the plain armour of the pieces covering it, standing in for the record's when larger.</summary>
+        public readonly int[] armour = new int[4];
+
+        /// <summary>Per body part, off the attack score of a blow aimed there: Protection.</summary>
+        public readonly int[] protection = new int[4];
+
+        /// <summary>Per body part, off the damage of a blow that lands there: Toughness.</summary>
+        public readonly int[] toughness = new int[4];
+
+        /// <summary>Off the damage on every part: the strongest of Resist Blows, Thick Skin, Iron Flesh worn.</summary>
+        public int shield;
+
+        /// <summary>The bits of <see cref="Resistance"/> the worn resistances give.</summary>
+        public int resistances;
+
+        /// <summary>On the creature's attack score: Accuracy.</summary>
+        public int accuracy;
+
+        /// <summary>On the creature's damage, before the roll: Damage.</summary>
+        public int damage;
     }
 
     /// <summary>
@@ -8004,6 +8222,10 @@ public class Critter : UUObject
             damageBonus = Random.Range(4, 16);
         }
 
+        // What the creature carries: an Accuracy weapon on the score, a Damage one on the damage (GetWornGear()).
+        WornGear gear = GetWornGear();
+        attackScore += gear.accuracy;
+
         int defenceScore = victim == null ? PlayerObject.Player.GetDefence() : victim.GetDefence();
 
         if (victim == null)
@@ -8014,6 +8236,11 @@ public class Critter : UUObject
             // those are (UW.EXE 0x24b7f checks the target is object 1 before 0x24b8f subtracts).
             attackScore -= Inventory.sInv.GetMagicProtectionByBodyPart()[(int)bodyPart];
         }
+        else
+        {
+            // the same for a creature struck that wears a "of Protection" piece, ours (GetWornGear())
+            attackScore -= victim.GetWornGear().protection[(int)bodyPart];
+        }
 
         Skills.ESkillTestResult result = Skills.GetResult(attackScore, defenceScore);
         if (type == EObjectType.SlasherOfVeils && result != Skills.ESkillTestResult.CriticalSuccess)
@@ -8021,7 +8248,7 @@ public class Critter : UUObject
             result = Skills.ESkillTestResult.Success;
         }
 
-        int damage = Mathf.Max(2, attackDamage + strength / 5 + damageBonus);
+        int damage = Mathf.Max(2, attackDamage + strength / 5 + damageBonus + gear.damage);
         if (result == Skills.ESkillTestResult.CriticalSuccess)
         {
             damage = Utils.GetCriticalDamage(damage);
@@ -8698,7 +8925,38 @@ public class Critter : UUObject
     /// </summary>
     public bool SavesAgainstMagic()
     {
-        return Resistance.Filter(1, Resistance.Magic, resistances) == 0;
+        return Resistance.Filter(1, Resistance.Magic, DamageResistances) == 0;
+    }
+
+    /// <summary>
+    /// The type's resistances, and those of what the creature wears (<see cref="GetWornGear"/>), ours: a damage
+    /// and the save against magic meet both. Not how it walks: a creature wearing Flameproof still keeps out of
+    /// lava (<see cref="AvoidsLava"/>), so that a trader given the ring does not wander into it.
+    /// </summary>
+    public override int DamageResistances => resistances | StoppingWornResistances(GetWornGear().resistances);
+
+    // The worn resistances that stop their damage outright: all five, but Flameproof and Poison Resistance with
+    // Partial resistances on, which cut it to a third instead (CutByWornResistance()).
+    private static int StoppingWornResistances(int worn)
+    {
+        return PlayerInput.PartialResistances ? worn & ~(Resistance.Fire | Resistance.Poison) : worn;
+    }
+
+    /// <summary>
+    /// A worn Flameproof or Poison Resistance lets a third of its damage through with Partial resistances on, as the
+    /// player's does with fire (Resistance.CutForPlayer()), the user's choice of 3 December 2026. With no poisoning
+    /// clock on a creature, the poison cut is on the damage itself: the Poison spell, acid. A creature that resists
+    /// fire or poison by its own nature still stops it, in the filter before this.
+    /// </summary>
+    protected override int CutByWornResistance(int amount, int mask)
+    {
+        if (amount <= 0 || !PlayerInput.PartialResistances)
+        {
+            return amount;
+        }
+
+        int cutting = GetWornGear().resistances & mask & (Resistance.Fire | Resistance.Poison);
+        return cutting != 0 ? Resistance.Third(amount, Random.Range(0, 3)) : amount;
     }
 
     public void TryParalyze()
