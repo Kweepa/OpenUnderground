@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The warning music that a creature starts when it notices you now needs that creature to see you: one behind a wall or a door, or one that has only heard you and turns to look, no longer starts it, so a noisy run through a level is no longer one warning after another.
+
 - The rock hammer breaks the boulder in the middle of the view with a right click on it in the pack, and boulders break as in the original: a large one into two to four smaller boulders, a small one half the time into a pile of three to eight sling stones.
 
 - Things weigh what the game's data says, at 2 kg a stone, and a throw carries less the heavier the item: a full throw of a gem goes about 3 m further than before, and 2 m less for every 5 kg, so a long sword (5 kg) lands about 11 m away and a boulder (26 kg) about 3 m. The boulder also stands taller.
