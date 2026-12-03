@@ -227,8 +227,11 @@ public class Critter : UUObject
     /// <remarks>
     /// Six tiles, the user's choice of 10 October 2026: creatures notice the player from up to ten
     /// tiles (Perception.MaxTiles), and at three the warning lasted less than a second before the
-    /// fight took over. Once started, it lasts while any creature that knows of him is coming, at any
-    /// distance.
+    /// fight took over. And only for a creature that can see him (SeesPlayerFromEyes()), the user's
+    /// choice of 3 December 2026: hearing goes through walls, and a noisy player heard the warning from
+    /// creatures he never saw. Once started, it lasts while any creature that knows of him is coming,
+    /// at any distance. The original has no such warning: its track plays only while the weapon is
+    /// drawn (UW.EXE 0x2058d (change_music_maybe, SOUND.C)).
     /// </remarks>
     private const float alertRange = 6.0f * Tile.xzScale;
 
@@ -3655,7 +3658,7 @@ public class Critter : UUObject
     // Whether a creature waiting to talk has noticed the player close enough to face him.
     private bool facingTalker;
 
-    // Walking to the player's tile after hearing him near (WalkToPlayersTile()): holds the warning music.
+    // Walking to the player's tile after hearing him near (WalkToPlayersTile()).
     private bool investigatingPlayer;
 
     // Running home after a chase ended at the edge of the creature's reach (RunHome()): it takes no
@@ -4007,13 +4010,9 @@ public class Critter : UUObject
         }
 
         awareOfPlayer = false;
-        // Lost: the next notice is a new one, with its growl and its warning; one still walking to
-        // where it heard him keeps the warning it started.
+        // Lost: the next notice is a new one, with its growl and its warning.
         hasPlayedAlertForCurrentDetection = false;
-        if (!investigatingPlayer)
-        {
-            hasStartedAlertMusicForCurrentDetection = false;
-        }
+        hasStartedAlertMusicForCurrentDetection = false;
         return Perception.EResult.Lost;
     }
 
@@ -4227,8 +4226,11 @@ public class Critter : UUObject
         case Perception.EResult.Near:
             if (Random.Range(0, 2) == 0)
             {
+                // It still hears him, but no longer knows where he is: seeing him again starts the
+                // warning music anew, since the one it started may have ended meanwhile.
                 awareOfPlayer = false;
                 alertedByPlayer = true;
+                hasStartedAlertMusicForCurrentDetection = false;
                 SetState(EState.Idle);
                 return true;
             }
@@ -4643,6 +4645,11 @@ public class Critter : UUObject
 
         StepWithoutFootstepEvents();
 
+        if (investigatingPlayer && state is not (EState.TurnToWander or EState.Wander))
+        {
+            investigatingPlayer = false;
+        }
+
         // Still on its way: keep the warning music alive. These four
         // states are a creature that has the player and is closing on him without having swung
         // yet, which is exactly what that music is for; the moment it swings, InCombat takes
@@ -4650,25 +4657,19 @@ public class Critter : UUObject
         // the last one gives up or is outrun, instead of running on a timer of its own.
         // Below the sqrt on purpose: above it the distance is still squared, and the same
         // threshold written twice in two units is a bug waiting for someone in a hurry.
-        if (investigatingPlayer && state is not (EState.TurnToWander or EState.Wander))
-        {
-            investigatingPlayer = false;
-        }
-
-        // A creature that heard the player near and turns or walks to see counts too, the user's
-        // choice of 10 October 2026: it has not noticed him, but it is coming.
+        // Only a creature that knows he is there: one that just heard him near and turns or walks
+        // to look has not noticed him yet (the user's choice of 3 December 2026).
         if (attitude == EAttitude.Hostile
             && attackTarget == null
-            && ((awareOfPlayer
-                 && state is EState.TurnToApproach or EState.Approach
-                     or EState.CombatIdle or EState.ProjectileIdle)
-                || (!awareOfPlayer && (alertedByPlayer || investigatingPlayer))))
+            && awareOfPlayer
+            && state is EState.TurnToApproach or EState.Approach
+                or EState.CombatIdle or EState.ProjectileIdle)
         {
             // Creatures notice the player from farther than alertRange, by ear or by eye, so one that
-            // noticed him out there starts the warning when it comes within it, once; and any that
-            // knows of him and is coming keeps it going wherever it is, and brings it back when a
-            // fight ends (Music.LeaveFight()).
-            if (!hasStartedAlertMusicForCurrentDetection && distanceToPlayer <= alertRange)
+            // noticed him out there, or behind a wall, starts the warning when it comes within it and
+            // can see him, once; and any that knows of him and is coming keeps it going wherever it
+            // is, and brings it back when a fight ends (Music.LeaveFight()).
+            if (!hasStartedAlertMusicForCurrentDetection && distanceToPlayer <= alertRange && SeesPlayerFromEyes())
             {
                 Music.Alert();
                 hasStartedAlertMusicForCurrentDetection = true;
@@ -4934,13 +4935,13 @@ public class Critter : UUObject
                         PlayNoticeSound();
 
                         // And the warning music with it, if the thing that noticed is close
-                        // enough to be a threat. Noticing the player is not the same as
-                        // attacking him - the creature may be behind a wall or a door, and the
-                        // hearing that picked him up goes through both - so this is the track
-                        // that says something is coming, not the one for when it has arrived.
-                        // Hearing carries a long way, though, and a warning for something that
-                        // heard the player from across the level is one that never stops.
-                        if (distanceToPlayer <= alertRange)
+                        // enough to be a threat and can see him. Noticing the player is not the
+                        // same as attacking him, so this is the track that says something is
+                        // coming, not the one for when it has arrived. Hearing carries a long way
+                        // and through walls and doors, though, and a warning for something the
+                        // player cannot see, or that heard him from across the level, is one
+                        // that never stops (alertRange).
+                        if (distanceToPlayer <= alertRange && SeesPlayerFromEyes())
                         {
                             Music.Alert();
                             hasStartedAlertMusicForCurrentDetection = true;
@@ -7550,6 +7551,7 @@ public class Critter : UUObject
         awareOfPlayer = false;
         alertedByPlayer = false;
         hasPlayedAlertForCurrentDetection = false;
+        hasStartedAlertMusicForCurrentDetection = false;
         Tile home = LevelLoader.GetTile(xhome, yhome);
         if (goal != EGoal.Wander2 && home != null && TileOf(transform.position) != new Vector2Int(xhome, yhome))
         {
