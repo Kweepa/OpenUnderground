@@ -574,8 +574,9 @@ public class Projectile : UUObject
                         if (projectileOwner == PlayerObject.Player.gameObject)
                         {
                             critter.StruckByPlayer();
+                            // the creature his allies go for is one he struck, not one a creature's missile hit
+                            PlayerObject.Player.SetLastEngagedInCombat(critter);
                         }
-                        PlayerObject.Player.SetLastEngagedInCombat(critter);
                     }
                     else if (projectileOwner == PlayerObject.Player.gameObject)
                     {

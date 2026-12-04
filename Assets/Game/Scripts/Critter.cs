@@ -3632,6 +3632,8 @@ public class Critter : UUObject
     // last of it (UW.EXE 0x1c2d2, byte@0x11): StruckByPlayer() answers only a blow that landed.
     private int pendingDamage;
     private int lastDamageFrame = -1;
+    // What that last blow took, for OffendedByPlayer() when the blow turns out to be the player's.
+    private int lastDamageTaken;
 
     // A fleeing creature that has lost the player, and where it was then (UpdateFlight()).
     private bool fleeLostPlayer;
@@ -6972,6 +6974,7 @@ public class Critter : UUObject
         // A blow that landed is answered: a miss or a taunt took nothing this frame.
         if (lastDamageFrame == Time.frameCount)
         {
+            OffendedByPlayer();
             lastBlowByPlayer = true;
             Retaliate();
         }
@@ -7105,28 +7108,17 @@ public class Critter : UUObject
         // whoever struck it; the player's blows say so afterwards, in StruckByPlayer()
         lastBlowByPlayer = false;
 
-        CritterHealthDisplay.CritterDamaged(hp / (float)originalHp);
-
         EParticleType particleType = nextBlowSplat ?? Utils.MapRemainsToParticleType(stats.Remains, blood);
         Utils.CreateSplats(this, particleType, damage, nextBlowPart, nextBlowPoint, nextBlowTint);
         nextBlowPart = null;
         nextBlowSplat = null;
         nextBlowTint = null;
 
-        TakeOffence(damage);
-
         // What the blow took counts toward the answer to the next of the player's (Retaliate()),
         // whatever did the harm, as in the original (UW.EXE 0x1c2d2 adds to byte@0x11).
         pendingDamage += damage;
         lastDamageFrame = Time.frameCount;
-
-        // A blow tells where the player is (the seen bit, UW.EXE 0x1bc38). On its way home after a
-        // chase at the edge of its reach it does not turn (RunHome()).
-        if (!returningHome)
-        {
-            awareOfPlayer = true;
-            chaseBlocked = false;
-        }
+        lastDamageTaken = damage;
 
         // A critical blow makes the creature flinch and lose the swing it was making. Ours: the
         // original has no flinch, and a creature hit mid-swing still strikes (UW.EXE 0x1c2d2 writes
@@ -7156,6 +7148,44 @@ public class Critter : UUObject
             SetState(EState.Idle);
         }
 
+        if (eyeGlowRenderer != null)
+        {
+            float fractionalHealthRemaining = (float)hp / originalHp;
+            int index = Math.Clamp((int)(3.0f * (1.0f - fractionalHealthRemaining)), 0, 2);
+            Color color = eyeColors[index];
+            // set the eye emission color
+            foreach (Material m in eyeGlowRenderer.materials)
+            {
+                m.SetColor(emissionColorPropertyId, color);
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a blow, missile or spell of the player's that landed does besides the damage, called by
+    /// StruckByPlayer() right after TryDamage(): the creature takes offence (TakeOffence()), knows where he
+    /// is, starts the fight's music, ends a pacifist game, and its health shows in the eyes on the HUD.
+    /// Harm from anything else - a creature's blow, missile or spell, the Rune of Warding - does none of
+    /// it: in the original only the player's blows turn a creature on him (UW.EXE 0x1b8fa (critter_mv,
+    /// AI.C), whose answer to a blow is taken when its last attacker is the player, or when either side
+    /// is a player's ally), and the health is shown only for his (UW.EXE 0x24e4a (do_damage, COMBAT.C)).
+    /// Public for the orb's blow on Tyball, the player's doing with no blow to answer.
+    /// </summary>
+    public void OffendedByPlayer()
+    {
+        int damage = lastDamageTaken;
+        CritterHealthDisplay.CritterDamaged(hp / (float)originalHp);
+
+        TakeOffence(damage);
+
+        // A blow tells where the player is (the seen bit, UW.EXE 0x1bc38). On its way home after a
+        // chase at the edge of its reach it does not turn (RunHome()).
+        if (!returningHome)
+        {
+            awareOfPlayer = true;
+            chaseBlocked = false;
+        }
+
         if (attitude == EAttitude.Hostile || goal == EGoal.AttackTarget5)
         {
             // Not for a body, and not for the blow that kills: the death that follows is the
@@ -7171,26 +7201,16 @@ public class Critter : UUObject
             PlayerData.sData.pacifistStopped = true;
         }
 
-        if (eyeGlowRenderer != null)
-        {
-            float fractionalHealthRemaining = (float)hp / originalHp;
-            int index = Math.Clamp((int)(3.0f * (1.0f - fractionalHealthRemaining)), 0, 2);
-            Color color = eyeColors[index];
-            // set the eye emission color
-            foreach (Material m in eyeGlowRenderer.materials)
-            {
-                m.SetColor(emissionColorPropertyId, color);
-            }
-        }
-
-        damagedTimer += 5.0f;
+        // Five seconds of knowing where the player is from the last blow, not five more for each one:
+        // added up, a long exchange left a fleeing creature unable to lose him for half a minute.
+        damagedTimer = Mathf.Max(damagedTimer, 5.0f);
     }
 
     /// <summary>
     /// A swing at the creature that did it no harm, a miss or a blow its armour took whole. Facing the
     /// player, it notices; and when the swing gives offence it is taken as a scratch (TakeOffence())
     /// and sounds the pack alarm at the attitude it leaves. WeaponBase.Attack() decides which misses
-    /// give offence; a harmless blow has given its own in TryDamage().
+    /// give offence; a harmless blow has given its own in OffendedByPlayer().
     /// </summary>
     public void ReactToMissedAttack(bool offends)
     {
@@ -7210,7 +7230,7 @@ public class Critter : UUObject
                 }
                 StruckByPlayer();
             }
-            damagedTimer += 2.0f; // Shorter than actual damage
+            damagedTimer = Mathf.Max(damagedTimer, 2.0f); // Shorter than actual damage, and not added up
         }
     }
 
@@ -7220,14 +7240,23 @@ public class Critter : UUObject
     private const float tauntHalfAngle = 45.0f;
     private static readonly Collider[] tauntOverlapCache = new Collider[16];
 
+    // No taunt while a hostile creature that knows of the player is this near him, in tiles.
+    private const float tauntFightTiles = 3.0f;
+
     /// <summary>
     /// A charged swing at nothing, the cursor at least red, taunts every creature in front of the
     /// player within two tiles that he can see and that faces him (Taunted()). Ours, the user's rule of
-    /// 12 October 2026: the original has no such thing.
+    /// 12 October 2026: the original has no such thing. Not in a fight (InFightNearPlayer()): there a
+    /// swing finds nothing when its enemy steps back, and a friendly creature standing by was taunted.
     /// </summary>
     public static void TauntInFront()
     {
         PlayerObject player = PlayerObject.Player;
+        if (InFightNearPlayer(player))
+        {
+            return;
+        }
+
         Vector3 eye = player.mainCamera!.transform.position;
         Vector3 look = player.mainCamera.transform.forward;
         look.y = 0.0f;
@@ -7272,6 +7301,39 @@ public class Critter : UUObject
 
             critter.Taunted();
         }
+    }
+
+    /// <summary>
+    /// A hostile creature alive that knows of the player is within three tiles of him, across the floor:
+    /// he is in a fight, and a swing at nothing is a swing at it, not a taunt. The user's rule of 13 October 2026.
+    /// </summary>
+    private static bool InFightNearPlayer(PlayerObject player)
+    {
+        float reach = tauntFightTiles * Tile.xzScale;
+        int count = Physics.OverlapSphereNonAlloc(player.transform.position, reach, tauntOverlapCache,
+            1 << LayerMask.NameToLayer("Characters"));
+        for (int i = 0; i < count; i++)
+        {
+            if (tauntOverlapCache[i] is not CharacterController cc)
+            {
+                continue;
+            }
+
+            Critter critter = cc.transform.root.GetComponent<Critter>();
+            if (critter == null || critter.hp <= 0 || critter.attitude != EAttitude.Hostile || !critter.awareOfPlayer)
+            {
+                continue;
+            }
+
+            Vector3 apart = critter.transform.position - player.transform.position;
+            apart.y = 0.0f;
+            if (apart.magnitude <= reach)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
