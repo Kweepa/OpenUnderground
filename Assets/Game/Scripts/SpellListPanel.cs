@@ -126,6 +126,22 @@ public class SpellListPanel
     private GUIStyle headingStyle;
     private GUIStyle runeStyle;
 
+    // Where each known spell was written at the last draw, its name and runes, in reference pixels: for the pointer
+    // and the pad's cursor, which pick a spell to tell of on the help scroll (mod 1940).
+    private readonly List<DrawnEntry> drawnEntries = new();
+
+    private readonly struct DrawnEntry
+    {
+        public readonly int spell;
+        public readonly Rect rect;
+
+        public DrawnEntry(int spell, Rect rect)
+        {
+            this.spell = spell;
+            this.rect = rect;
+        }
+    }
+
     /// <summary>The first four circles go in the left column, the others in the right.</summary>
     private const int LastCircleOnTheLeft = 4;
 
@@ -201,6 +217,7 @@ public class SpellListPanel
 
         float runeDrop = Mathf.Round(TextMiddle(FontSize) - (RuneAscent - RuneGlyphMiddle) * runeStyle.fontSize);
 
+        drawnEntries.Clear();
         int circle = 0;
         int row = 0;
         for (int i = 0; i < entries.Count; ++i)
@@ -231,8 +248,98 @@ public class SpellListPanel
             runeStyle.normal.textColor = new Color(RuneInk.r, RuneInk.g, RuneInk.b, alpha);
             GUI.Label(UiScale.R(nameX, y + TextDrop(nameSizes[i]), namesWidth, lineStep), entry.name, UiScale.Style(nameStyle));
             GUI.Label(UiScale.R(nameX + namesWidth + RuneGap, y + runeDrop, RunesWidth, lineStep), entry.runes, UiScale.Style(runeStyle));
+            drawnEntries.Add(new DrawnEntry(entry.spell, new Rect(nameX, y, namesWidth + RuneGap + RunesWidth, lineStep)));
             ++row;
         }
+    }
+
+    /// <summary>The known spell written under a point, in reference pixels, as Magic's spells index; -1 for none.</summary>
+    public int SpellAt(Vector2 point)
+    {
+        foreach (DrawnEntry entry in drawnEntries)
+        {
+            if (entry.rect.Contains(point))
+            {
+                return entry.spell;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// The pad's cursor on the list: the spell a d-pad step leads to from <paramref name="spell"/>, up and down in its
+    /// column, left and right to the nearest row of the other column; -1 when there is none that way (a step left from
+    /// the left column goes back to the runes). From no spell, the top of the left column, or of the right one if the
+    /// left is empty.
+    /// </summary>
+    public int Step(int spell, int dColumn, int dRow)
+    {
+        int from = drawnEntries.FindIndex(e => e.spell == spell);
+        if (from < 0)
+        {
+            int first = -1;
+            for (int k = 0; k < drawnEntries.Count; ++k)
+            {
+                if (first < 0 || Before(drawnEntries[k].rect, drawnEntries[first].rect))
+                {
+                    first = k;
+                }
+            }
+
+            return first < 0 ? -1 : drawnEntries[first].spell;
+        }
+
+        Rect here = drawnEntries[from].rect;
+        int best = -1;
+        float bestDistance = float.MaxValue;
+        for (int k = 0; k < drawnEntries.Count; ++k)
+        {
+            Rect there = drawnEntries[k].rect;
+            float dx = there.x - here.x;
+            float dy = there.y - here.y;
+            bool fits = dColumn != 0
+                ? Mathf.Sign(dx) == dColumn && Mathf.Abs(dx) > 1
+                : Mathf.Abs(dx) <= 1 && Mathf.Sign(dy) == dRow && Mathf.Abs(dy) > 1;
+            float distance = Mathf.Abs(dy);
+            if (fits && distance < bestDistance)
+            {
+                best = k;
+                bestDistance = distance;
+            }
+        }
+
+        return best < 0 ? -1 : drawnEntries[best].spell;
+    }
+
+    /// <summary>Whether a row comes before another: the left column first, then from the top.</summary>
+    private static bool Before(Rect a, Rect b) => Mathf.Abs(a.x - b.x) > 1 ? a.x < b.x : a.y < b.y;
+
+    // A soft light behind the spell the scroll tells of, as on the stats panel, so the pad's cursor shows.
+    private static Texture2D highlightTexture;
+    private static readonly Color Highlight = new(1.0f, 0.86f, 0.55f, 0.11f);
+
+    /// <summary>Lights the row of a spell written at the last draw; nothing for -1 or a spell not on the list.</summary>
+    public void DrawHighlight(int spell)
+    {
+        int k = spell < 0 ? -1 : drawnEntries.FindIndex(e => e.spell == spell);
+        if (k < 0)
+        {
+            return;
+        }
+
+        if (highlightTexture == null)
+        {
+            highlightTexture = new Texture2D(1, 1);
+            highlightTexture.SetPixel(0, 0, Color.white);
+            highlightTexture.Apply();
+        }
+
+        Rect r = drawnEntries[k].rect;
+        Color old = GUI.color;
+        GUI.color = Highlight;
+        GUI.DrawTexture(UiScale.R(r.x - 4, r.y - 1, r.width + 8, r.height + 2), highlightTexture);
+        GUI.color = old;
     }
 
     /// <summary>
@@ -246,7 +353,7 @@ public class SpellListPanel
     }
 
     /// <summary>"First Circle" and so on; the ordinal is the strings file's, block 1 from 411.</summary>
-    private static string CircleHeading(int circle)
+    internal static string CircleHeading(int circle)
     {
         string ordinal = StringLoader.GetString(1, 410 + circle);
         if (ordinal.Length > 0)

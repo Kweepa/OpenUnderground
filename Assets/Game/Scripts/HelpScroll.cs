@@ -44,10 +44,11 @@ public class HelpScroll
     private const float ShadowInset = 40;
 
     // The sizes: the heading, the tag under it, and the text, which is the size of the stats panel's own lines of
-    // the player's condition.
+    // the player's condition. The tag, in italics, is as large as the text (the user, 4 December 2026), and may run
+    // to several lines: a spell's circle, Mana and kind each have one (mod 1940).
     private const int HeadingSize = 24;
-    private const int TagSize = 17;
     private const int TextSize = 20;
+    private const int TagSize = TextSize;
 
     // How long the scroll stays once the pointer has left the entries, so that crossing a gap between two does not
     // roll it up; how long it takes to unroll to a new length, and to fade in; rolling up and fading out take half

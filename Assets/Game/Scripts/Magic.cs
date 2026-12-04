@@ -143,6 +143,23 @@ public class Magic : MonoBehaviour
     /// runes. D-pad down from the bottom row of runes reaches the active spells.</summary>
     private int activeSpellCursor = -1;
 
+    /// <summary>
+    /// On the gamepad, the spell of the spell list the cursor is on, as an index of the spells, or -1 when it is on
+    /// the runes: d-pad right from the runes' right column reaches the list, and left from its left column comes back
+    /// (mod 1940).
+    /// </summary>
+    private int listCursor = -1;
+
+    // The cursor shows a rune's scroll only once the d-pad has moved it, not as the panel opens to cast.
+    private bool padMovedThisOpening;
+
+    // The scrolls that tell what a spell of the list and a rune of the panel mean (mod 1940): the spell's to the left
+    // of the list, the rune's to the right of the panel, both toward the middle of the screen.
+    private readonly HelpScroll spellHelp = new();
+    private readonly HelpScroll runeHelp = new();
+    // the known spell under the pointer on the list, at the last repaint; -1 for none
+    private int hoveredListSpell = -1;
+
     private float bubbleTime;
     private float bubbleDelay;
 
@@ -795,6 +812,172 @@ public class Magic : MonoBehaviour
         spellListAnnouncements.Clear();
     }
 
+    /// <summary>
+    /// Follows what the help scrolls are asked for, once a frame (mod 1940): the pad's cursor on the pad, the pointer
+    /// on the mouse. One scroll at a time: the one asked for makes the other roll up.
+    /// </summary>
+    private void UpdateHelpScrolls(bool closing)
+    {
+        if (lerpIn < 0.001f)
+        {
+            // off the screen: nothing of the scrolls is left to finish when the panel comes back
+            spellHelp.Reset();
+            runeHelp.Reset();
+            hoveredListSpell = -1;
+            return;
+        }
+
+        int spell = -1;
+        int rune = -1;
+        if (!MapScreen.IsMapScreenVisible())
+        {
+            if (GameInput.LastActiveDevice == GameInputDevice.Gamepad)
+            {
+                if (listCursor >= 0)
+                {
+                    spell = listCursor;
+                }
+                else if (padMovedThisOpening && activeSpellCursor < 0 && hasRunestone[index])
+                {
+                    rune = index;
+                }
+            }
+            else
+            {
+                spell = hoveredListSpell;
+                rune = magicGridHoverRuneIndex >= 0 && hasRunestone[magicGridHoverRuneIndex] ? magicGridHoverRuneIndex : -1;
+            }
+        }
+
+        spellHelp.Update(spell, closing || rune >= 0);
+        runeHelp.Update(rune, closing || spell >= 0);
+    }
+
+    /// <summary>
+    /// The pointer's spell on the list, the light behind the spell told of, and the two scrolls: the spell's left of
+    /// the list, the rune's right of the panel, both level with their tops.
+    /// </summary>
+    private void DrawHelpScrolls(float invPosition)
+    {
+        if (Event.current.type == EventType.Repaint)
+        {
+            hoveredListSpell = GameInput.LastActiveDevice != GameInputDevice.Gamepad && !MapScreen.IsMapScreenVisible()
+                ? spellListPanel.SpellAt(UiScale.ToRef(GuiInput.MousePositionGuiSpace))
+                : -1;
+        }
+
+        int shownSpell = spellHelp.Shown;
+        int current = GameInput.LastActiveDevice == GameInputDevice.Gamepad ? listCursor : hoveredListSpell;
+        spellListPanel.DrawHighlight(shownSpell >= 0 && shownSpell == current ? shownSpell : -1);
+        if (shownSpell >= 0 && shownSpell < spells.Count)
+        {
+            SSpell spell = spells[shownSpell];
+            bool cast = castSpells[shownSpell];
+            spellHelp.Draw(SpellListPanel.GetRect(lerpIn), rightOfAnchor: false, font, spell.name,
+                SpellHelp.Tag(spell.stringIndex, SpellListPanel.CircleHeading(SpellListCircle(shownSpell)), spell.cost, spell.duration, cast),
+                SpellHelp.Text(spell.stringIndex, cast, WhyCannotCast(shownSpell)));
+        }
+
+        // on the pad, under the rune panel and under the list: the d-pad brings the scrolls, as on the stats panel
+        if (GameInput.LastActiveDevice == GameInputDevice.Gamepad && lerpIn > 0.95f)
+        {
+            Texture2D dPad = StatsPanel.sStatsPanel != null ? StatsPanel.sStatsPanel.dPadIcon : null;
+            Texture2D runePanel = DataLoader.sDataLoader.panelsTex[1];
+            StatsPanel.DrawShowDetailsHint(invPosition, 3 * runePanel.width, PanelTop + RunePanelHintTop, font, dPad);
+            Rect list = SpellListPanel.GetRect(lerpIn);
+            StatsPanel.DrawShowDetailsHint(list.x, list.width, list.yMax + 6, font, dPad);
+        }
+
+        int shownRune = runeHelp.Shown;
+        if (shownRune >= 0 && shownRune < runeShortNames.Length)
+        {
+            Texture2D panel = DataLoader.sDataLoader.panelsTex[1];
+            runeHelp.Draw(new Rect(invPosition, PanelTop, 3 * panel.width, 3.6f * panel.height), rightOfAnchor: true, font,
+                runeShortNames[shownRune], SpellHelp.RuneMeaning(shownRune), RuneHelpText(shownRune));
+        }
+    }
+
+    // The rune panel's "Show details" hint, below the pad's Select and Cast hints (at PanelTop + 484, 24 tall), inside
+    // the panel's area for an outside click (GetPanelGuiRectForOutsideClick(), down to 484 + 70).
+    private const float RunePanelHintTop = 484 + 34;
+
+    /// <summary>The rune's letter in a spell's runes: An is A, and Ylem, the last, is Y.</summary>
+    private static char RuneLetter(int rune) => (char)('A' + rune + (rune == 23 ? 1 : 0));
+
+    private static int RuneFromLetter(char letter) => letter == 'Y' ? 23 : letter - 'A';
+
+    /// <summary>A spell's runes as words, "An Nox".</summary>
+    private static string RuneWords(string runes)
+    {
+        var words = new List<string>();
+        foreach (char c in runes)
+        {
+            int rune = RuneFromLetter(c);
+            words.Add(rune >= 0 && rune < runeShortNames.Length ? runeShortNames[rune] : c.ToString());
+        }
+
+        return string.Join(" ", words);
+    }
+
+    /// <summary>
+    /// Why a known spell cannot be cast now, as the list fades it (<see cref="MarkWhatCanBeCast"/>): the runes missing
+    /// from the bag, the level its circle needs; null when it can.
+    /// </summary>
+    private string WhyCannotCast(int i)
+    {
+        var missing = new List<string>();
+        foreach (char c in spells[i].runes)
+        {
+            if (!HasRuneLetter(c))
+            {
+                int rune = RuneFromLetter(c);
+                string name = rune >= 0 && rune < runeShortNames.Length ? runeShortNames[rune] : c.ToString();
+                if (!missing.Contains(name))
+                {
+                    missing.Add(name);
+                }
+            }
+        }
+
+        string why = null;
+        if (missing.Count == 1)
+        {
+            why = $"You lack the rune {missing[0]}.";
+        }
+        else if (missing.Count > 1)
+        {
+            why = $"You lack the runes {string.Join(", ", missing.GetRange(0, missing.Count - 1))} and {missing[missing.Count - 1]}.";
+        }
+
+        bool levelLifted = Cheats.sCheats != null && Cheats.sCheats.castWithoutMana;
+        int maxCircle = PlayerData.sData != null ? (PlayerData.sData.charLevel + 1) / 2 : 0;
+        if (!levelLifted && spells[i].circle > maxCircle)
+        {
+            string level = $"It needs level {2 * spells[i].circle - 1}.";
+            why = why != null ? why + "\n" + level : level;
+        }
+
+        return why;
+    }
+
+    /// <summary>The known spells that use a rune, each with its runes, in the list's order.</summary>
+    private string RuneHelpText(int rune)
+    {
+        char letter = RuneLetter(rune);
+        var lines = new List<string>();
+        foreach (SpellListPanel.Entry entry in GetSpellListEntries())
+        {
+            if (entry.known && entry.runes.IndexOf(letter) >= 0)
+            {
+                lines.Add($"<b>{spells[entry.spell].name}</b>: {RuneWords(entry.runes)}");
+            }
+        }
+
+        return lines.Count == 0
+            ? "None of the spells you know uses it yet."
+            : "Used in spells:\n" + string.Join("\n", lines);
+    }
+
     /// <summary>Whether a point is on the spell list, which belongs to the magic panel for an outside click.</summary>
     public bool SpellListContains(Vector2 guiPoint)
     {
@@ -1438,6 +1621,11 @@ public class Magic : MonoBehaviour
         if (!exploring || GameInput.LastActiveDevice != GameInputDevice.Gamepad)
         {
             activeSpellCursor = -1;
+            listCursor = -1;
+        }
+        if (!exploring)
+        {
+            padMovedThisOpening = false;
         }
         activeSpellCursor = Mathf.Min(activeSpellCursor, activeSpells.Count - 1);
 
@@ -1527,9 +1715,34 @@ public class Magic : MonoBehaviour
             bool padRight = GameActions.PadMagic.Right.WasPressedThisFrame();
             bool padUp = GameActions.PadMagic.Up.WasPressedThisFrame();
             bool padDown = GameActions.PadMagic.Down.WasPressedThisFrame();
+            if ((padLeft || padRight || padUp || padDown) && GameInput.LastActiveDevice == GameInputDevice.Gamepad)
+            {
+                padMovedThisOpening = true;
+            }
+
+            // On the spell list the d-pad goes from spell to spell; left from its left column comes back to the runes.
+            if (listCursor >= 0)
+            {
+                int dColumn = (padRight ? 1 : 0) - (padLeft ? 1 : 0);
+                int dRow = (padDown ? 1 : 0) - (padUp ? 1 : 0);
+                if (dColumn != 0 || dRow != 0)
+                {
+                    int next = spellListPanel != null ? spellListPanel.Step(listCursor, dColumn, dRow) : -1;
+                    if (next >= 0)
+                    {
+                        listCursor = next;
+                        PlayMoveSound();
+                    }
+                    else if (dColumn < 0)
+                    {
+                        listCursor = -1;
+                        PlayMoveSound();
+                    }
+                }
+            }
             // The active spells are stacked upwards below the panel, the last one on top, so the
             // cursor steps down onto the top one and back up onto the runes.
-            if (activeSpellCursor >= 0)
+            else if (activeSpellCursor >= 0)
             {
                 if (padDown && activeSpellCursor > 0)
                 {
@@ -1558,6 +1771,16 @@ public class Magic : MonoBehaviour
                 ++index;
                 PlayMoveSound();
             }
+            else if (padRight && GameInput.LastActiveDevice == GameInputDevice.Gamepad && spellListPanel != null)
+            {
+                // from the runes' right column onto the spell list, at the top of its first column
+                int first = spellListPanel.Step(-1, 0, 0);
+                if (first >= 0)
+                {
+                    listCursor = first;
+                    PlayMoveSound();
+                }
+            }
             else if (padUp && index > 3)
             {
                 index -= 4;
@@ -1578,7 +1801,7 @@ public class Magic : MonoBehaviour
                         DispelSpell(activeSpellCursor);
                         activeSpellCursor = Mathf.Min(activeSpellCursor, activeSpells.Count - 1);
                     }
-                    else if (hasRunestone[index])
+                    else if (listCursor < 0 && hasRunestone[index])
                     {
                         LayOnShelf(index);
                     }
@@ -1653,6 +1876,7 @@ public class Magic : MonoBehaviour
         float lerpTarget = holdTime > 0.0f ? 1.0f : 0.0f;
         Inventory.SoundPanelSlide(ref slideTarget, lerpTarget);
         lerpIn = Utils.DampedApproachUnscaledTime(lerpIn, lerpTarget, 0.2f);
+        UpdateHelpScrolls(closing: lerpTarget == 0.0f);
 
         for (int i = activeSpells.Count - 1; i >= 0; --i)
         {
@@ -5018,8 +5242,8 @@ public class Magic : MonoBehaviour
 
             if (GameInput.LastActiveDevice == GameInputDevice.Gamepad)
             {
-                // draw cursor, unless it is down on the active spells
-                if (activeSpellCursor < 0)
+                // draw cursor, unless it is down on the active spells or on the spell list
+                if (activeSpellCursor < 0 && listCursor < 0)
                 {
                     DrawTex(invPosition + 54 * (index % 4) + 21 - 3, PanelTop + 18 + 53 * (index / 4) - 2, 3 * cursor.width, 3.6f * cursor.height, cursor);
 
@@ -5051,7 +5275,7 @@ public class Magic : MonoBehaviour
                 style.fontSize = 16;
                 int sz = 24;
 
-                if (activeSpellCursor >= 0 || hasRunestone[index])
+                if (activeSpellCursor >= 0 || (listCursor < 0 && hasRunestone[index]))
                 {
                     PadGlyphs.DrawBound(UiScale.R(invPosition + 60, PanelTop + 484, sz, sz), GameActions.PadMagic.Select);
                     GUI.Label(UiScale.R(invPosition + 90, PanelTop + 484, 100, 60),
@@ -5084,6 +5308,7 @@ public class Magic : MonoBehaviour
 
             spellListPanel ??= new SpellListPanel();
             spellListPanel.Draw(lerpIn, GetSpellListEntries(), font, runeFont);
+            DrawHelpScrolls(invPosition);
         }
 
         // for now draw health flask here
