@@ -188,10 +188,10 @@ public class Magic : MonoBehaviour
     private const float RuneShelfWidth
         = 2 * RuneShelfEdgeX + MaxRunesOnShelf * RuneOnShelfWidth + (MaxRunesOnShelf - 1) * RuneShelfGapPixels;
 
-    // The row at the bottom left: the mana flask, the rune shelf beside it, then the worn spells
-    // and the stamina gauge under them; the timed spells stack above the shelf. The row is 16
-    // pixels of the shelf at 3.6, rounded, and stands as far from the bottom edge as the panels from
-    // the top.
+    // The row at the bottom left: the mana flask, the rune shelf beside it, then the worn spells as
+    // tall as the shelf, shorter over the stamina gauge; the timed spells stack above the shelf.
+    // The row is 16 pixels of the shelf at 3.6, rounded, and stands as far from the bottom edge as
+    // the panels from the top.
     private const float FlaskWidth = 3 * 24;
     private const float HudRowX = PlayerPanelState.PanelMargin + FlaskWidth + 10;
     private const int HudRowHeight = 58;
@@ -205,13 +205,21 @@ public class Magic : MonoBehaviour
     private const float SpellGaugeWidth = 150;
     private static readonly Color GaugeTrackColor = new(0.25f, 0.25f, 0.25f, 0.8f);
 
-    // The stamina gauge runs under the worn spells, standing on the bottom of the row. The white is
-    // as long as the seconds of sprint left, the track as the seconds of a full bar, and at Acrobat
-    // 30 a full bar is three times a timed spell's at full time. The worn spells shrink to keep four
-    // pixels above it, their top still the shelf's.
-    private const int StaminaGaugeGap = 4;
+    // The stamina gauge is centred at the bottom of the screen, standing on the bottom of the row.
+    // The white is as long as the seconds of sprint left, the track as the seconds of a full bar,
+    // and at Acrobat 30 a full bar is three times a timed spell's at full time. The white shrinks
+    // towards the centre, so the bar empties from both ends. It shows only once a sprint has spent
+    // some stamina, stays while the bar fills back up, and once full it fades out after a second.
+    // A worn spell that would reach down onto it is drawn shorter, its top still the shelf's, to
+    // keep four pixels above it: at 1366 wide and Acrobat 30 the gauge reaches under the fourth.
     private const float StaminaGaugeFullWidth = 3 * SpellGaugeWidth;
-    private const int WornIconHeight = HudRowHeight - StaminaGaugeGap - GaugeHeight - GaugeShadow;
+    private const int StaminaGaugeGap = 4;
+    private const int WornIconShortHeight = HudRowHeight - StaminaGaugeGap - GaugeHeight - GaugeShadow;
+    private const float StaminaGaugeHoldSeconds = 1.0f;
+    private const float StaminaGaugeFadeSeconds = 0.5f;
+
+    /// <summary>Time.time of the last frame the stamina bar was not full; the gauge fades out from it.</summary>
+    private float staminaLastNotFullTime = float.NegativeInfinity;
 
     /// <summary>Top of the bottom row in reference pixels (UiScale), for whatever has to keep clear of it: the messages.</summary>
     public static float HudRowTop => UiScale.Height - HudRowFromBottom;
@@ -5094,13 +5102,57 @@ public class Magic : MonoBehaviour
         }
     }
 
-    /// <summary>The stamina gauge, from x and standing on bottom. See StaminaGaugeFullWidth.</summary>
-    private void DrawStaminaGauge(float x, float bottom)
+    /// <summary>Where the stamina gauge's track runs, centred on the screen: from x, full long.</summary>
+    private static void StaminaGaugeSpan(out float x, out float full)
     {
         float pixelsPerSecond = StaminaGaugeFullWidth / PlayerObject.MaxSprintSeconds;
-        float full = Mathf.Round(pixelsPerSecond * Mathf.Min(PlayerObject.Player.SprintSecondsFull, PlayerObject.MaxSprintSeconds));
-        float left = Mathf.Round(pixelsPerSecond * PlayerObject.Player.SprintSecondsLeft);
-        DrawGauge(x, bottom - GaugeShadow - GaugeHeight, full, left);
+        full = Mathf.Round(pixelsPerSecond * Mathf.Min(PlayerObject.Player.SprintSecondsFull, PlayerObject.MaxSprintSeconds));
+        x = Mathf.Round((UiScale.Width - full) / 2);
+    }
+
+    /// <summary>
+    /// The stamina gauge, centred on the screen and standing on bottom, as long as DrawGauge()'s but
+    /// with the white in the middle and the track on both sides of it. Drawn only while the bar is
+    /// not full, and for StaminaGaugeHoldSeconds after it fills, then faded out over
+    /// StaminaGaugeFadeSeconds. See StaminaGaugeFullWidth.
+    /// </summary>
+    private void DrawStaminaGauge(float bottom)
+    {
+        PlayerObject player = PlayerObject.Player;
+        if (player.stamina < 1f)
+        {
+            staminaLastNotFullTime = Time.time;
+        }
+        float sinceFull = Time.time - staminaLastNotFullTime;
+        float alpha = 1f - Mathf.Clamp01((sinceFull - StaminaGaugeHoldSeconds) / StaminaGaugeFadeSeconds);
+        if (alpha <= 0f)
+        {
+            return;
+        }
+
+        StaminaGaugeSpan(out float x, out float full);
+        float pixelsPerSecond = StaminaGaugeFullWidth / PlayerObject.MaxSprintSeconds;
+        float left = Mathf.Min(Mathf.Round(pixelsPerSecond * player.SprintSecondsLeft), full);
+        // the track on each side whole pixels, and the same on both
+        float side = Mathf.Ceil((full - left) / 2);
+        left = full - 2 * side;
+        float y = bottom - GaugeShadow - GaugeHeight;
+
+        Color previousGuiColor = GUI.color;
+        GUI.color = new Color(0, 0, 0, alpha);
+        DrawTex(x, y + GaugeHeight, full, GaugeShadow, Texture2D.whiteTexture);
+        if (side > 0)
+        {
+            GUI.color = new Color(GaugeTrackColor.r, GaugeTrackColor.g, GaugeTrackColor.b, GaugeTrackColor.a * alpha);
+            DrawTex(x, y, side, GaugeHeight, Texture2D.whiteTexture);
+            DrawTex(x + full - side, y, side, GaugeHeight, Texture2D.whiteTexture);
+        }
+        if (left > 0)
+        {
+            GUI.color = new Color(previousGuiColor.r, previousGuiColor.g, previousGuiColor.b, previousGuiColor.a * alpha);
+            DrawTex(x + side, y, left, GaugeHeight, Texture2D.whiteTexture);
+        }
+        GUI.color = previousGuiColor;
     }
 
     public void OnGUI()
@@ -5161,17 +5213,27 @@ public class Magic : MonoBehaviour
         {
             // The worn icons sat 64 apart, which left 21 pixels between two 48 tall icons once they
             // were drawn their own width; half of that gap is enough, and it stays as they grow.
-            const float wornIconWidth = WornIconHeight * 16f / 18;
             const float wornIconGap = (64 - 48f * 16 / 18) / 2;
-            const float wornIconStep = wornIconWidth + wornIconGap;
             // after the rune shelf, with the gap there is between two icons
             float wornLeft = HudRowX + RuneShelfWidth + wornIconGap;
-            float psx = wornLeft - (WornIconHeight - wornIconWidth) / 2;
+            float wornTop = UiScale.Height - HudRowFromBottom;
 
-            // no sprint, no gauge
+            // An icon that would reach over the stamina gauge's track is drawn short, whether the
+            // gauge shows or not, so its size goes with the screen's width and Acrobat and does
+            // not jump when a sprint starts. See WornIconShortHeight.
+            float gaugeX = float.PositiveInfinity, gaugeFull = 0;
             if (PlayerInput.Sprint)
             {
-                DrawStaminaGauge(Mathf.Round(wornLeft), UiScale.Height - PlayerPanelState.PanelMargin);
+                StaminaGaugeSpan(out gaugeX, out gaugeFull);
+            }
+            void DrawWornIcon(Texture2D tex)
+            {
+                const float tallWidth = HudRowHeight * 16f / 18;
+                bool overGauge = wornLeft + tallWidth > gaugeX && wornLeft < gaugeX + gaugeFull;
+                float height = overGauge ? WornIconShortHeight : HudRowHeight;
+                float width = height * 16f / 18;
+                DrawIcon(wornLeft - (height - width) / 2, wornTop, height, tex);
+                wornLeft += width + wornIconGap;
             }
 
             // Only the stronger of the two protections counts (GetResistances()), so only it is shown.
@@ -5184,8 +5246,7 @@ public class Magic : MonoBehaviour
                     int icon = spells[(int)spell.spell].icon;
                     if (icon >= 0)
                     {
-                        DrawIcon(psx, UiScale.Height - HudRowFromBottom, WornIconHeight, SpellIcons.Get(icon));
-                        psx += wornIconStep;
+                        DrawWornIcon(SpellIcons.Get(icon));
                     }
                 }
             }
@@ -5194,8 +5255,14 @@ public class Magic : MonoBehaviour
             // the lava, so they are not among the permanent spells. Nothing to identify on them.
             if (Inventory.sInv != null && Inventory.sInv.Wearing(EObjectType.DragonskinBoots))
             {
-                DrawIcon(psx, UiScale.Height - HudRowFromBottom, WornIconHeight, SpellIcons.Get(SpellIcons.LavaResistance));
+                DrawWornIcon(SpellIcons.Get(SpellIcons.LavaResistance));
             }
+        }
+
+        // no sprint, no gauge
+        if (PlayerInput.Sprint)
+        {
+            DrawStaminaGauge(UiScale.Height - PlayerPanelState.PanelMargin);
         }
 
         if (lerpIn > 0.01f)

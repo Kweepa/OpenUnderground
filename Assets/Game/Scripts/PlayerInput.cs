@@ -161,7 +161,7 @@ public static class PlayerInput
     public static bool AutomaticSearch => PlayerPrefs.GetInt("Options_AutomaticSearch", 1) == 1;
 
     /// <summary>
-    /// Whether the player can sprint, with the stamina gauge under the worn spells. On unless the
+    /// Whether the player can sprint, with the stamina gauge at the bottom centre. On unless the
     /// player turns it off. Off, there is no sprint and no gauge, as in the original.
     /// </summary>
     public static bool Sprint => PlayerPrefs.GetInt("Options_Sprint", 1) == 1;
