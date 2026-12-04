@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A friendly creature no longer turns on you for harm you did not do: a fire elemental's fireball that hits it instead of you leaves it as it was, as in the original. And swinging at an enemy that has just stepped back no longer taunts a friendly creature standing by.
+
 - With an item held on the mouse pointer, clicking another item in the pack now swaps the two, as in the original: the one clicked comes onto the pointer. Before, the click was refused unless the two items combine or stack.
 
 - The icons of worn and timed spells are now the same size, with every pixel of them as big as the next and a softened edge that blends into the view, and stand level and centred in their row: the shield of Resist Blows and the leaper of Leap no longer sit low. Over the stamina gauge a worn spell is drawn at two thirds of that size.

@@ -51,6 +51,8 @@ public class OrbRock : UUObject
                             int damage = (critter.originalHp + 1) / 2;
                             // force a flinch
                             critter.TryDamage(damage, Skills.ESkillTestResult.CriticalSuccess);
+                            // the player's doing, though no blow of his: offended as by one, with no answer to it
+                            critter.OffendedByPlayer();
                             // also reduce damage and defence for 24 hours
                             critter.TryCurse(24 * 60 * 60);
                         }
