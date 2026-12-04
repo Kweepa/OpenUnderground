@@ -167,6 +167,8 @@ public class CreateCharacter : MonoBehaviour
         PlayerData.sData.playerClass = EPlayerClass.Fighter;
         PlayerData.sData.strength = 0;
         PlayerData.sData.dexterity = 0;
+        PlayerData.sData.knownMantras = new bool[20];
+        StatsHelp.ForgetAnnouncements();
         PlayerData.sData.intellect = 0;
         PlayerData.sData.vitality = 0;
         PlayerData.sData.hp = 0;

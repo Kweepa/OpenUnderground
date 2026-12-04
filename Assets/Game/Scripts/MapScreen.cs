@@ -106,6 +106,13 @@ public class MapPage
         bg = GraphicsLoader.ReadBYT("../Data/blnkmap.byt", palIndex: 1);
 
         col = bg.GetPixels();
+        // the parchment's tone, lighter than the original's (mod 1930)
+        for (int i = 0; i < col.Length; ++i)
+        {
+            col[i] = Parchment.Shift(col[i]);
+        }
+
+        tintVersion = Parchment.Version;
         
         int[] coords = { 253, 183, 30, 8 };
     
@@ -143,6 +150,28 @@ public class MapPage
     /// pixels and darkens what is there, so a tile cannot be drawn again on its own without leaving
     /// or erasing someone else's line: when a hidden tile comes out, the whole page is drawn again.
     /// </summary>
+    /// <summary>
+    /// Makes the page again in the parchment's tone in force, its mapped tiles drawn again, or left to be drawn when
+    /// its level is next played.
+    /// </summary>
+    public void Retint(int levelIndex)
+    {
+        Init();
+        if (levelIndex <= 0 || levelIndex >= LevelLoader.sLevelLoader.levels.Length)
+        {
+            return;
+        }
+
+        if (LevelLoader.sLevelLoader.levels[levelIndex] != null)
+        {
+            Redraw(levelIndex);
+        }
+        else
+        {
+            Clear();
+        }
+    }
+
     public void Redraw(int levelIndex)
     {
         Level level = LevelLoader.sLevelLoader.levels[levelIndex];
@@ -485,6 +514,8 @@ public class MapPage
     public Texture2D bg;
     internal Color[] col; // Internal: accessible within assembly but not exposed to Unity Inspector
     private Color[] blank; // the parchment as Init() leaves it, for Redraw()
+    // the parchment's tone the page was made in (Parchment.Version)
+    public int tintVersion;
     private bool needsRedraw; // wiped by Clear(), to be drawn from its mapped tiles
     
     public bool[] mapped = new bool[64 * 64];
@@ -1317,6 +1348,11 @@ public class MapScreen : MonoBehaviour
         {
             Rect mapRect = PlayerObject.Player.mainCamera.pixelRect;
             GuiInput.RegisterBlockingRect(mapRect);
+            if (mapPage.tintVersion != Parchment.Version)
+            {
+                mapPage.Retint(selectedPage);
+            }
+
             GUI.DrawTexture(mapRect, mapPage.bg);
 
             float xScale = Screen.width / 320.0f;

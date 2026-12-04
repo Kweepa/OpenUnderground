@@ -132,6 +132,8 @@ public class Shrine : UUObject
             {
                 if (mantraText == skillMantras[i])
                 {
+                    // chanted, so known, ready to advance or not (mod 1930)
+                    StatsHelp.LearnMantra((ESkill)i);
                     firstSkill = secondSkill = (ESkill)i;
                     foundMantra = true;
                     break;

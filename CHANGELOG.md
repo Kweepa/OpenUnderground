@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Resting the pointer on an entry of the stats panel, or moving the pad's d-pad over them, unrolls a scroll beside the panel that says what it means, in the printed manual's own words: what a skill does, which attribute governs it, how sleep, mana and the shrines work. Each skill also names its group's mantra and its own, once a scroll, a book, a writing or someone in the dungeon has told it. The parchment of the map and of the spell list is a little lighter too, so its writing reads better.
+
 - A new option in Gameplay, Creature equipment, off by default, lets a creature get the good of what it carries, as you would wearing it: a piece of armour better than its own hide protects it there, the bandit with a ring of Resist Blows takes a point less from every blow, a fighter with a sword of Additional Damage hits harder, and a mail shirt of Missile Protection would stop your arrows. Only those effects count, so a ring of Fly given to a trader has no effect.
 
 - A click in the view describes what you point at as soon as the button goes down, as in the original, instead of when it is let go. A bottle on the floor within reach, a door, a chest, a barrel or a lever is the exception: dragging or holding moves, opens or works it without a description, and a quick click describes it when let go. A right click in the pack, on the trade trays or to put away a spell waiting for its target also acts on the press.

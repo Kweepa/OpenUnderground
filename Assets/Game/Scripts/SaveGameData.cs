@@ -188,6 +188,8 @@ public class PlayerSaveData
     public bool[] openedChest;
     public int numFishCaught;
     public int booksRead;
+    // Absent from a save made before mod 1930: then none is known.
+    public bool[] knownMantras;
     public int lastConversationHandle;
     public int mapTilesRevealed;
     public float gateTravelDistance;

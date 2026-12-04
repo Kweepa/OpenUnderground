@@ -27,6 +27,8 @@ public static class GameActions
     public static readonly KeysWorldActions KeysWorld = new KeysWorldActions(Asset.AddActionMap("Keys.World"));
     public static readonly PadInventoryActions PadInventory = new PadInventoryActions(Asset.AddActionMap("Pad.Inventory"));
     public static readonly PadMagicActions PadMagic = new PadMagicActions(Asset.AddActionMap("Pad.Magic"));
+    /// <summary>The cursor over the stats panel's entries, which brings in the scroll that tells what each means.</summary>
+    public static readonly CursorActions PadStats = new CursorActions(Asset.AddActionMap("Pad.Stats"));
     public static readonly PadMapActions PadMap = new PadMapActions(Asset.AddActionMap("Pad.Map"));
     public static readonly KeysMapActions KeysMap = new KeysMapActions(Asset.AddActionMap("Keys.Map"));
 
