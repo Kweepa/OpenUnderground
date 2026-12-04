@@ -188,10 +188,10 @@ public class Magic : MonoBehaviour
     private const float RuneShelfWidth
         = 2 * RuneShelfEdgeX + MaxRunesOnShelf * RuneOnShelfWidth + (MaxRunesOnShelf - 1) * RuneShelfGapPixels;
 
-    // The row at the bottom left: the mana flask, the rune shelf beside it, then the worn spells as
-    // tall as the shelf, shorter over the stamina gauge; the timed spells stack above the shelf.
-    // The row is 16 pixels of the shelf at 3.6, rounded, and stands as far from the bottom edge as
-    // the panels from the top.
+    // The row at the bottom left: the mana flask, the rune shelf beside it, then the worn spells,
+    // smaller over the stamina gauge; the timed spells stack above the shelf. The row is 16 pixels
+    // of the shelf at 3.6, rounded, and stands as far from the bottom edge as the panels from the
+    // top.
     private const float FlaskWidth = 3 * 24;
     private const float HudRowX = PlayerPanelState.PanelMargin + FlaskWidth + 10;
     private const int HudRowHeight = 58;
@@ -210,11 +210,23 @@ public class Magic : MonoBehaviour
     // and at Acrobat 30 a full bar is three times a timed spell's at full time. The white shrinks
     // towards the centre, so the bar empties from both ends. It shows only once a sprint has spent
     // some stamina, stays while the bar fills back up, and once full it fades out after a second.
-    // A worn spell that would reach down onto it is drawn shorter, its top still the shelf's, to
-    // keep four pixels above it: at 1366 wide and Acrobat 30 the gauge reaches under the fourth.
+    // A worn spell that would reach down onto it is drawn at WornIconSmallScale, centred in the
+    // part of the row above it, which ends four pixels over it: at 1366 wide and Acrobat 30 the
+    // gauge reaches under the fourth.
     private const float StaminaGaugeFullWidth = 3 * SpellGaugeWidth;
     private const int StaminaGaugeGap = 4;
-    private const int WornIconShortHeight = HudRowHeight - StaminaGaugeGap - GaugeHeight - GaugeShadow;
+    private const int RowAboveGaugeHeight = HudRowHeight - StaminaGaugeGap - GaugeHeight - GaugeShadow;
+
+    // The spell icons are drawn at whole scales of the 16 x 18 cells of SPELLS.GR, so every pixel of
+    // an icon is as big as the next: three times for the worn and the timed spells, a 48 x 54 box
+    // centred where the row's 58 and the timed spell's 64 were; twice, 32 x 36, for a worn spell over
+    // the stamina gauge. SpellIcons trims each icon to what it draws; it is centred in its box at the
+    // same scale, not enlarged, so a small one stays small.
+    private const int IconCellWidth = 16;
+    private const int IconCellHeight = 18;
+    private const int SpellIconScale = 3;
+    private const int WornIconSmallScale = 2;
+    private const int TimedIconSlot = 64;
     private const float StaminaGaugeHoldSeconds = 1.0f;
     private const float StaminaGaugeFadeSeconds = 0.5f;
 
@@ -5068,19 +5080,30 @@ public class Magic : MonoBehaviour
     }
 
     /// <summary>
-    /// Draws an icon at the given height, with square pixels, centred in a square slot as wide as that.
-    /// The icons are 16 x 18 and drawn for square pixels - Flameproof's sphere is round only so - and
-    /// a square slot stretched them an eighth wider.
+    /// Draws an icon at a whole scale, centred in the box of a 16 x 18 cell at that scale whose top
+    /// left is at x, y; its corner is rounded to a whole pixel, so at a scale of the interface of 1
+    /// every pixel of the icon is scale screen pixels wide. Its edge is softened, so it blends into
+    /// the view (SpellIcons.Soft()). See SpellIconScale.
     /// </summary>
-    private void DrawIcon(float slotX, float y, float height, Texture2D tex)
+    private void DrawIcon(float x, float y, int scale, Texture2D tex)
     {
         if (tex == null)
         {
             return;
         }
 
-        float width = height * tex.width / tex.height;
-        DrawTex(slotX + (height - width) / 2, y, width, height, tex);
+        float width = scale * tex.width, height = scale * tex.height;
+        float left = Mathf.Round(x + (scale * IconCellWidth - width) / 2);
+        float top = Mathf.Round(y + (scale * IconCellHeight - height) / 2);
+        Texture2D soft = SpellIcons.Soft(tex, scale);
+        if (soft != null)
+        {
+            DrawTex(left - SpellIcons.SoftEdge, top - SpellIcons.SoftEdge, soft.width, soft.height, soft);
+        }
+        else
+        {
+            DrawTex(left, top, width, height, tex);
+        }
     }
 
     /// <summary>
@@ -5180,7 +5203,10 @@ public class Magic : MonoBehaviour
             SSpell spell = spells[activeSpells[i].spell];
             Texture2D tex = GetSpellIcon(activeSpells[i].spell);
             float y = UiScale.Height - HudRowFromBottom - 4 - 64 * (i + 1);
-            DrawIcon(HudRowX, y, 64, tex);
+            // the box centred where the 64 x 64 slot was
+            float boxX = HudRowX + (TimedIconSlot - SpellIconScale * IconCellWidth) / 2;
+            float boxY = y + (TimedIconSlot - SpellIconScale * IconCellHeight) / 2;
+            DrawIcon(boxX, boxY, SpellIconScale, tex);
             GUI.Label(UiScale.R(HudRowX + 68, y + 20, 100, 20), spell.name, UiScale.Style(style));
             float fullTime = activeSpells[i].fullTime > 0 ? activeSpells[i].fullTime : spell.duration;
             DrawGauge(HudRowX + 68, y + 50, SpellGaugeWidth,
@@ -5188,10 +5214,9 @@ public class Magic : MonoBehaviour
 
             if (i == activeSpellCursor && tex != null)
             {
-                // the panel's rune cursor, scaled from the rune it frames to the icon
-                float iconWidth = 64f * tex.width / tex.height;
-                float sx = iconWidth / 48, sy = 64 / 57.6f;
-                DrawTex(HudRowX + (64 - iconWidth) / 2 - 3 * sx, y - 2 * sy,
+                // the panel's rune cursor, scaled from the rune it frames, 48 x 57.6, to the icon's box
+                float sx = SpellIconScale * IconCellWidth / 48f, sy = SpellIconScale * IconCellHeight / 57.6f;
+                DrawTex(boxX - 3 * sx, boxY - 2 * sy,
                     3 * cursor.width * sx, 3.6f * cursor.height * sy, cursor);
             }
 
@@ -5212,15 +5237,16 @@ public class Magic : MonoBehaviour
 
         {
             // The worn icons sat 64 apart, which left 21 pixels between two 48 tall icons once they
-            // were drawn their own width; half of that gap is enough, and it stays as they grow.
-            const float wornIconGap = (64 - 48f * 16 / 18) / 2;
+            // were drawn their own width; about half of that is enough, and whole, so every box
+            // starts on a whole pixel.
+            const float wornIconGap = 11;
             // after the rune shelf, with the gap there is between two icons
             float wornLeft = HudRowX + RuneShelfWidth + wornIconGap;
             float wornTop = UiScale.Height - HudRowFromBottom;
 
-            // An icon that would reach over the stamina gauge's track is drawn short, whether the
+            // An icon that would reach over the stamina gauge's track is drawn small, whether the
             // gauge shows or not, so its size goes with the screen's width and Acrobat and does
-            // not jump when a sprint starts. See WornIconShortHeight.
+            // not jump when a sprint starts. See WornIconSmallScale.
             float gaugeX = float.PositiveInfinity, gaugeFull = 0;
             if (PlayerInput.Sprint)
             {
@@ -5228,12 +5254,12 @@ public class Magic : MonoBehaviour
             }
             void DrawWornIcon(Texture2D tex)
             {
-                const float tallWidth = HudRowHeight * 16f / 18;
-                bool overGauge = wornLeft + tallWidth > gaugeX && wornLeft < gaugeX + gaugeFull;
-                float height = overGauge ? WornIconShortHeight : HudRowHeight;
-                float width = height * 16f / 18;
-                DrawIcon(wornLeft - (height - width) / 2, wornTop, height, tex);
-                wornLeft += width + wornIconGap;
+                bool overGauge = wornLeft + SpellIconScale * IconCellWidth > gaugeX && wornLeft < gaugeX + gaugeFull;
+                int scale = overGauge ? WornIconSmallScale : SpellIconScale;
+                // centred in the row, or in the part of it above the gauge
+                float space = overGauge ? RowAboveGaugeHeight : HudRowHeight;
+                DrawIcon(wornLeft, wornTop + (space - scale * IconCellHeight) / 2, scale, tex);
+                wornLeft += scale * IconCellWidth + wornIconGap;
             }
 
             // Only the stronger of the two protections counts (GetResistances()), so only it is shown.

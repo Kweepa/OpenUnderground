@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The icons of worn and timed spells are now the same size, with every pixel of them as big as the next and a softened edge that blends into the view, and stand level and centred in their row: the shield of Resist Blows and the leaper of Leap no longer sit low. Over the stamina gauge a worn spell is drawn at two thirds of that size.
+
 - The stamina gauge now sits in the middle of the bottom of the screen and shows only once you sprint: it shrinks from both ends towards the centre, stays while your wind comes back and fades away a second after it is full. The worn spell icons are as tall as the rune shelf again, but for any that would sit over the gauge.
 
 - The same scroll now tells the spells: resting the pointer on a spell of the spell list says what it does, as the printed manual describes it or as it really works where the two differ, with its circle, its Mana, roughly how long it lasts and why it cannot be cast just now; on a rune of the rune panel, it gives the rune's meaning and the spells you know that use it. The eight spells the manual never mentions keep their secret until you have cast them. On the pad, the d-pad steps from the runes onto the list.
