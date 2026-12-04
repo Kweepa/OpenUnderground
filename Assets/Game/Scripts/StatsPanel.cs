@@ -5,6 +5,8 @@ public class StatsPanel : MonoBehaviour
 {
     public Font font;
     public Texture2D background;
+    // the d-pad's picture of the hints (Assets/Game/UI/dPadUpDown.png, set in StatsPanel.prefab), for the hint under the panel
+    public Texture2D dPadIcon;
     private float lerpIn;
     private float slideTarget;
     private float holdTime;
@@ -12,6 +14,56 @@ public class StatsPanel : MonoBehaviour
     private bool onLeft;
 
     public static StatsPanel sStatsPanel;
+
+    // The scroll that tells what an entry means (mod 1930), and the entry it is asked for: the one under the pointer,
+    // found while drawing, or the one the pad's cursor is on.
+    private readonly HelpScroll help = new HelpScroll();
+    private StatsHelp.EEntry hoveredEntry = StatsHelp.EEntry.None;
+    private int padRow = -1;
+    private int padColumn;
+
+    /// <summary>
+    /// The entries in the pad cursor's rows: the class and the level, the measures by their two columns, the condition
+    /// lines, the skills by their two columns, the skill points.
+    /// </summary>
+    private static readonly StatsHelp.EEntry[][] padRows = BuildPadRows();
+
+    private static StatsHelp.EEntry[][] BuildPadRows()
+    {
+        var rows = new System.Collections.Generic.List<StatsHelp.EEntry[]>
+        {
+            new[] { StatsHelp.EEntry.Class, StatsHelp.EEntry.Level },
+            new[] { StatsHelp.EEntry.Strength, StatsHelp.EEntry.Vitality },
+            new[] { StatsHelp.EEntry.Dexterity, StatsHelp.EEntry.Mana },
+            new[] { StatsHelp.EEntry.Intellect, StatsHelp.EEntry.Experience },
+            new[] { StatsHelp.EEntry.Condition }
+        };
+        for (int i = 0; i < 10; ++i)
+        {
+            rows.Add(new[] { StatsHelp.SkillEntry(i), StatsHelp.SkillEntry(i + 10) });
+        }
+
+        rows.Add(new[] { StatsHelp.EEntry.SkillPoints });
+        return rows.ToArray();
+    }
+
+    // where the cursor starts: Strength
+    private const int PadStartRow = 1;
+
+    /// <summary>
+    /// Whether the stats' cursor has the pad's button an action is bound to: a d-pad direction, while the player keeps
+    /// the panel open. Sleep, Track and the message scroll on the d-pad wait meanwhile, as they do for the pack's cursor.
+    /// </summary>
+    public static bool ClaimsPadButton(UnityEngine.InputSystem.InputAction action)
+    {
+        if (sStatsPanel == null || !sStatsPanel.pinnedOpen)
+        {
+            return false;
+        }
+
+        string path = GameBindings.PadPath(action);
+        return path != null && path.StartsWith("<Gamepad>/dpad", System.StringComparison.Ordinal);
+    }
 
     /// <summary>Whether the panel is on the left of the screen, where it covers the magic panel.</summary>
     public bool IsOnLeft => onLeft;
@@ -33,6 +85,7 @@ public class StatsPanel : MonoBehaviour
     {
         holdTime = 0.0f;
         pinnedOpen = false;
+        padRow = -1;
     }
 
     /// <param name="fromGamepad">Opened by the pad's trigger, which puts the panel on that trigger's side.</param>
@@ -56,6 +109,7 @@ public class StatsPanel : MonoBehaviour
 
         pinnedOpen = !pinnedOpen;
         holdTime = pinnedOpen ? 2.0f : 0.0f;
+        padRow = -1;
         if (pinnedOpen && opening)
         {
             Inventory.HidePanel();
@@ -135,9 +189,11 @@ public class StatsPanel : MonoBehaviour
     public void Update()
     {
         sStatsPanel = this;
+        StatsHelp.AnnounceMantras();
 
         if (!PlayerPanelState.ArePanelsAvailable)
         {
+            help.Reset();
             if (ShouldDismissWithEscape())
             {
                 Hide();
@@ -192,6 +248,172 @@ public class StatsPanel : MonoBehaviour
         float lerpTarget = holdTime > 0.0f ? 1.0f : 0.0f;
         Inventory.SoundPanelSlide(ref slideTarget, lerpTarget);
         lerpIn = Utils.DampedApproachUnscaledTime(lerpIn, lerpTarget, 0.2f);
+
+        UpdatePadCursor();
+        if (lerpIn < 0.001f)
+        {
+            // off the screen: nothing of the scroll is left to finish when the panel comes back
+            help.Reset();
+            return;
+        }
+
+        StatsHelp.EEntry entry = CurrentEntry();
+        help.Update(entry == StatsHelp.EEntry.None ? -1 : (int)entry, panelClosing: lerpTarget == 0.0f);
+    }
+
+    /// <summary>
+    /// The d-pad moves a cursor over the entries while the player keeps the panel open: the first press puts it on
+    /// Strength, then up and down go from row to row and left and right between the two columns.
+    /// </summary>
+    private void UpdatePadCursor()
+    {
+        if (!pinnedOpen)
+        {
+            padRow = -1;
+            return;
+        }
+
+        GameActions.CursorActions pad = GameActions.PadStats;
+        int dRow = (pad.Down.WasPressedThisFrame() ? 1 : 0) - (pad.Up.WasPressedThisFrame() ? 1 : 0);
+        int dColumn = (pad.Right.WasPressedThisFrame() ? 1 : 0) - (pad.Left.WasPressedThisFrame() ? 1 : 0);
+        if (dRow == 0 && dColumn == 0)
+        {
+            return;
+        }
+
+        if (padRow < 0)
+        {
+            padRow = PadStartRow;
+            padColumn = 0;
+            return;
+        }
+
+        padRow = Mathf.Clamp(padRow + dRow, 0, padRows.Length - 1);
+        padColumn = Mathf.Clamp(padColumn + dColumn, 0, padRows[padRow].Length - 1);
+    }
+
+    /// <summary>The entry the scroll is asked for: the pad's cursor on the pad, the pointer on the mouse.</summary>
+    private StatsHelp.EEntry CurrentEntry()
+    {
+        if (GameInput.LastActiveDevice == GameInputDevice.Gamepad)
+        {
+            if (padRow < 0)
+            {
+                return StatsHelp.EEntry.None;
+            }
+
+            StatsHelp.EEntry[] row = padRows[padRow];
+            return row[Mathf.Min(padColumn, row.Length - 1)];
+        }
+
+        padRow = -1;
+        return hoveredEntry;
+    }
+
+    /// <summary>Where an entry is on the panel, from its left and from where the top of the uncut texture would be.</summary>
+    private static Rect EntryRect(StatsHelp.EEntry entry)
+    {
+        if (StatsHelp.IsSkill(entry))
+        {
+            int i = entry - StatsHelp.EEntry.FirstSkill;
+            return new Rect(SkillsLeft + (SkillsColumnWidth + SkillsColumnGap) * (i / 10), 374 + 25 * (i % 10), SkillsColumnWidth, 25);
+        }
+
+        switch (entry)
+        {
+        case StatsHelp.EEntry.Class:
+            return new Rect(33, 57, 168, 32);
+        case StatsHelp.EEntry.Level:
+            return new Rect(203, 57, 167, 32);
+        case StatsHelp.EEntry.Strength:
+        case StatsHelp.EEntry.Dexterity:
+        case StatsHelp.EEntry.Intellect:
+        case StatsHelp.EEntry.Vitality:
+        case StatsHelp.EEntry.Mana:
+        case StatsHelp.EEntry.Experience:
+            int k = entry - StatsHelp.EEntry.Strength;
+            return new Rect(33 + 187 * (k / 3), 97 + 30 * (k % 3), 150, 28);
+        case StatsHelp.EEntry.Condition:
+            return new Rect(30, 200, 365, 168);
+        case StatsHelp.EEntry.SkillPoints:
+            return new Rect(47, 635, 333, 28);
+        default:
+            return default;
+        }
+    }
+
+    // A soft light behind the entry the scroll tells of, so the pad's cursor shows and the pointer's entry with it.
+    private static Texture2D highlightTexture;
+    private static readonly Color Highlight = new Color(1.0f, 0.86f, 0.55f, 0.11f);
+
+    private void DrawEntryHighlight(StatsHelp.EEntry entry, float invPosition, float top)
+    {
+        if (entry == StatsHelp.EEntry.None)
+        {
+            return;
+        }
+
+        if (highlightTexture == null)
+        {
+            highlightTexture = new Texture2D(1, 1);
+            highlightTexture.SetPixel(0, 0, Color.white);
+            highlightTexture.Apply();
+        }
+
+        Rect r = EntryRect(entry);
+        Color old = GUI.color;
+        GUI.color = Highlight;
+        GUI.DrawTexture(UiScale.R(invPosition + r.x - 4, top + r.y - 2, r.width + 8, r.height + 2), highlightTexture);
+        GUI.color = old;
+    }
+
+    private static GUIStyle hintStyle;
+
+    /// <summary>
+    /// Under the panel, while the player keeps it open on the pad: the d-pad shows what each entry means. Nothing
+    /// else on the panel says so.
+    /// </summary>
+    private void DrawPadHint(Rect panel)
+    {
+        if (!pinnedOpen || GameInput.LastActiveDevice != GameInputDevice.Gamepad || lerpIn < 0.95f)
+        {
+            return;
+        }
+
+        hintStyle ??= new GUIStyle { fontSize = 20, alignment = TextAnchor.MiddleLeft, normal = { textColor = Color.white } };
+        hintStyle.font = font;
+        const string text = "Show details";
+        const float icon = 26;
+        float textWidth = hintStyle.CalcSize(new GUIContent(text)).x;
+        float x = panel.x + (panel.width - icon - 6 - textWidth) / 2;
+        float y = panel.yMax + 6;
+        if (dPadIcon != null)
+        {
+            UiScale.DrawTexture(UiScale.R(x, y, icon, icon), dPadIcon);
+        }
+
+        Utils.DropShadowText(text, x + icon + 6, y, textWidth + 4, icon, hintStyle);
+    }
+
+    /// <summary>The entry under the pointer, on the panel as drawn now.</summary>
+    private StatsHelp.EEntry EntryUnderPointer(float invPosition, float top)
+    {
+        if (Event.current == null || GameInput.LastActiveDevice != GameInputDevice.MouseKeyboard || lerpIn < 0.95f)
+        {
+            return StatsHelp.EEntry.None;
+        }
+
+        Vector2 pointer = UiScale.ToRef(Event.current.mousePosition);
+        for (StatsHelp.EEntry e = StatsHelp.EEntry.Class; e < StatsHelp.EEntry.FirstSkill + 20; ++e)
+        {
+            Rect r = EntryRect(e);
+            if (r.width > 0 && new Rect(invPosition + r.x, top + r.y, r.width, r.height).Contains(pointer))
+            {
+                return e;
+            }
+        }
+
+        return StatsHelp.EEntry.None;
     }
 
     // the poisoned vitality flask's own green: the colour most of its middle segments are drawn in (FLASKS.GR, images
@@ -329,15 +551,9 @@ public class StatsPanel : MonoBehaviour
 
             style.fontSize = 24;
             rightStyle.fontSize = 24;
-            // The dark box of the skills runs from 30 to 385. The two columns were 20 from its left
-            // and 35 from its right; both margins are now 15, and the columns take the room.
-            const float skillsLeft = 30 + 15;
-            const float skillsRight = 385 - 15;
-            const float columnGap = 34;
-            const float columnWidth = (skillsRight - skillsLeft - columnGap) / 2;
             for (int i = 0; i < 20; ++i)
             {
-                float x = skillsLeft + (columnWidth + columnGap) * (i / 10);
+                float x = SkillsLeft + (SkillsColumnWidth + SkillsColumnGap) * (i / 10);
                 float y = top + 374 + 25 * (i % 10);
                 
                 style.fontStyle = PlayerData.sData.skill[i] > 0 ? FontStyle.Italic : FontStyle.Normal;
@@ -345,9 +561,36 @@ public class StatsPanel : MonoBehaviour
                 style.normal.textColor = new Color(0.5f, 0.5f, 0.7f) * (1.0f + PlayerData.sData.skill[i] / 60.0f);
                 rightStyle.normal.textColor = style.normal.textColor;
 
-                GUI.Label(UiScale.R(invPosition + x, y, columnWidth, style.fontSize), ((ESkill)i).ToString(), UiScale.Style(style));
-                GUI.Label(UiScale.R(invPosition + x, y, columnWidth, style.fontSize), PlayerData.sData.skill[i].ToString(), UiScale.Style(rightStyle));
+                GUI.Label(UiScale.R(invPosition + x, y, SkillsColumnWidth, style.fontSize), ((ESkill)i).ToString(), UiScale.Style(style));
+                GUI.Label(UiScale.R(invPosition + x, y, SkillsColumnWidth, style.fontSize), PlayerData.sData.skill[i].ToString(), UiScale.Style(rightStyle));
+            }
+
+            // the scroll on the other side, and the light behind the entry it tells of (mod 1930)
+            if (Event.current.type == EventType.Repaint)
+            {
+                hoveredEntry = EntryUnderPointer(invPosition, top);
+            }
+
+            StatsHelp.EEntry current = CurrentEntry();
+            DrawPadHint(panel);
+            DrawEntryHighlight(help.Shown >= 0 && help.Shown == (int)current ? current : StatsHelp.EEntry.None, invPosition, top);
+            if (help.Shown >= 0)
+            {
+                // beside the panel, toward the middle of the screen
+                StatsHelp.EEntry shown = (StatsHelp.EEntry)help.Shown;
+                help.Draw(panel, rightOfAnchor: onLeft, font, StatsHelp.Heading(shown), StatsHelp.Tag(shown), StatsHelp.Text(shown));
             }
         }
+        else
+        {
+            hoveredEntry = StatsHelp.EEntry.None;
+        }
     }
+
+    // The dark box of the skills runs from 30 to 385. The two columns were 20 from its left and 35 from its right; both
+    // margins are now 15, and the columns take the room.
+    private const float SkillsLeft = 30 + 15;
+    private const float SkillsRight = 385 - 15;
+    private const float SkillsColumnGap = 34;
+    private const float SkillsColumnWidth = (SkillsRight - SkillsLeft - SkillsColumnGap) / 2;
 }

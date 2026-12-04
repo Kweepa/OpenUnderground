@@ -18,11 +18,19 @@ public class Writing : UUObject
 
     private double goodToPlayClipTime;
 
+    // Two writings give a skill's mantra (mod 1930): it is known once the player has stood before one, near
+    // enough to read it and facing it, or has looked at it.
+    private bool givesMantra;
+    private float mantraCheckTimer;
+    private const float MantraReadDistance = 4.0f;
+    private const float MantraReadFacing = 0.75f;
+
     public override void PostLoadInitialize(bool restoredFromSave = false)
     {
         base.PostLoadInitialize(restoredFromSave);
         
         text.text = StringLoader.GetString(8, special & 511);
+        givesMantra = StatsHelp.GivesMantra(8, special & 511);
         text.text = text.text.Replace("  ", " ");
         text.text = text.text.Replace(" - ", "\u2014");
         text.text = text.text.Replace("Drakhri", "Drakhai");
@@ -103,8 +111,47 @@ public class Writing : UUObject
         return 5.0f;
     }
 
+    public override void Update()
+    {
+        base.Update();
+        if (!givesMantra)
+        {
+            return;
+        }
+
+        mantraCheckTimer -= Time.deltaTime;
+        if (mantraCheckTimer > 0)
+        {
+            return;
+        }
+
+        mantraCheckTimer = 0.5f;
+        Camera view = Camera.main;
+        if (view == null)
+        {
+            return;
+        }
+
+        Vector3 toText = transform.position - view.transform.position;
+        if (toText.magnitude < MantraReadDistance && Vector3.Dot(view.transform.forward, toText.normalized) > MantraReadFacing)
+        {
+            ReadMantra();
+        }
+    }
+
+    private void ReadMantra()
+    {
+        StatsHelp.LearnMantrasFromText(8, special & 511);
+        givesMantra = false;
+    }
+
     public override void TryInteract(UUObject originator, UUObject sender, EAction action)
     {
+        if (givesMantra)
+        {
+            ReadMantra();
+        }
+
         #if false
         float clipLength = 7.0f;
         if (Time.realtimeSinceStartupAsDouble > goodToPlayClipTime)

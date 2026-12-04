@@ -46,3 +46,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   font: {fileID: 12800000, guid: b076bf70fcd082c4580e929de642e84c, type: 3}
   background: {fileID: 2800000, guid: 15db19a0e87e00343b987057ad80c3e1, type: 3}
+  dPadIcon: {fileID: 2800000, guid: bf353cd7224dce1488acaa69c66d2467, type: 3}

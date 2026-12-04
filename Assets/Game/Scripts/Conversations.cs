@@ -820,6 +820,7 @@ public partial class Conversation
                 s0 = Pop();
                 AddDelayedText(MakeSubstitutions(s0));
                 Magic.LearnSpellsFromText(stringBlock, s0);
+                StatsHelp.LearnMantrasFromText(stringBlock, s0);
                 disassemble.AppendLine("    // " + StringLoader.GetString(stringBlock, s0));
                 break;
             case EOp.Respond:

@@ -488,6 +488,7 @@ public static class GameBindings
         yield return GameActions.PadWorld.Move.actionMap;
         yield return GameActions.PadInventory.Select.actionMap;
         yield return GameActions.PadMagic.Select.actionMap;
+        yield return GameActions.PadStats.Up.actionMap;
     }
 
     private static IEnumerable<InputActionMap> KeyMaps()

@@ -150,6 +150,8 @@ public class PlayerData : MonoBehaviour
     // Bit 0 = critter type 0, Bit 1 = critter type 1, etc.
     public ulong defeatedCritterFlags = 0;
     public int booksRead;
+    // The skills' own mantras the player has read, heard or chanted, which the stats panel's scroll names (mod 1930).
+    public bool[] knownMantras = new bool[20];
     public bool[] dreamDreamt = new bool[10];
     public int mapTilesRevealed;
     public bool atePopcorn;

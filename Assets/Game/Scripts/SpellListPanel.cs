@@ -39,19 +39,19 @@ public class SpellListPanel
 
     // The sheet in the original's pixels, and the scale it is drawn at: those of the stats panel as it
     // is drawn, 82 x 112 at 5 x 6 (StatsPanel), so the two panels are the same size on screen.
-    private const int SheetWidth = 82;
+    internal const int SheetWidth = 82;
     private const int SheetHeight = 112;
-    private const float ScaleX = 5;
-    private const float ScaleY = 6;
+    internal const float ScaleX = 5;
+    internal const float ScaleY = 6;
 
     // How much of the map's edge the sheet takes: the torn border and the darker band inside it are
     // about ten pixels deep all round; twelve keeps the plain parchment out of the corners.
     private const int EdgeDepth = 12;
 
     // In BLNKMAP.BYT, colour 3 is the black round the torn edge, and only there.
-    private const int OutsideColour = 3;
-    private const int MapWidth = 320;
-    private const int MapHeight = 200;
+    internal const int OutsideColour = 3;
+    internal const int MapWidth = 320;
+    internal const int MapHeight = 200;
     private const int MapPalette = 1;
 
     // The margins round the text, in screen pixels, from the edges of the sheet as drawn, set by eye in
@@ -100,7 +100,7 @@ public class SpellListPanel
 
     // The ink of the names and headings, #190E06, chosen in play: a very dark brown, near the map's own
     // writing (MapScreen, 0.2, 0.1, 0.1).
-    private static readonly Color Ink = new(0x19 / 255f, 0x0e / 255f, 0x06 / 255f);
+    internal static readonly Color Ink = new(0x19 / 255f, 0x0e / 255f, 0x06 / 255f);
 
     // A known spell that cannot be cast now - a rune missing from the bag, or a circle above the
     // caster's level - in both inks at this opacity, chosen in play: faded into the parchment, so
@@ -111,6 +111,8 @@ public class SpellListPanel
     private const float LineSpacing = 1.1f;
 
     private Texture2D sheet;
+    // the parchment's tone it was made in (Parchment.Version)
+    private int sheetVersion;
 
     private List<Entry> laidOutEntries;
     private float lineStep;
@@ -156,9 +158,10 @@ public class SpellListPanel
         Rect rect = GetRect(lerpIn);
         GuiInput.RegisterBlockingRect(UiScale.R(rect));
 
-        if (sheet == null)
+        if (sheet == null || sheetVersion != Parchment.Version)
         {
             sheet = BuildSheet();
+            sheetVersion = Parchment.Version;
         }
 
         if (sheet != null)
@@ -319,6 +322,21 @@ public class SpellListPanel
         return size;
     }
 
+    /// <summary>The blank map's colour indices, row by row from the top: the parchment the help scroll is made of too.</summary>
+    internal static byte[] ReadBlankMap()
+    {
+        Stream map = new("../Data/blnkmap.byt");
+        byte[] indices = new byte[MapWidth * MapHeight];
+        for (int i = 0; i < indices.Length; ++i)
+        {
+            indices[i] = map.GetByte();
+        }
+
+        return indices;
+    }
+
+    internal static Color[] BlankMapPalette => DataLoader.sDataLoader.palettes[MapPalette].colors;
+
     /// <summary>
     /// Cuts the sheet out of the blank map: its top left, the top and left edges and the parchment
     /// from the map's top left; its bottom from the map's bottom edge; its right side from its own left
@@ -328,14 +346,8 @@ public class SpellListPanel
     /// </summary>
     private static Texture2D BuildSheet()
     {
-        Stream map = new("../Data/blnkmap.byt");
-        byte[] indices = new byte[MapWidth * MapHeight];
-        for (int i = 0; i < indices.Length; ++i)
-        {
-            indices[i] = map.GetByte();
-        }
-
-        Color[] palette = DataLoader.sDataLoader.palettes[MapPalette].colors;
+        byte[] indices = ReadBlankMap();
+        Color[] palette = BlankMapPalette;
         Color[] pixels = new Color[SheetWidth * SheetHeight];
         for (int y = 0; y < SheetHeight; ++y)
         {
@@ -344,7 +356,7 @@ public class SpellListPanel
             {
                 int mapX = x < SheetWidth - EdgeDepth ? x : SheetWidth - 1 - x;
                 int index = indices[mapY * MapWidth + mapX];
-                Color colour = palette[index];
+                Color colour = Parchment.Shift(palette[index]);
                 colour.a = index == OutsideColour ? 0 : 1;
                 // Unity's rows run from the bottom, so the sheet's top row y going to row y counted from
                 // the bottom turns the sheet upside down

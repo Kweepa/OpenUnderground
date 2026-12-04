@@ -312,14 +312,17 @@ public class Messages : MonoBehaviour
             return;
         }
 
+        // the stats' cursor has the d-pad while the panel is kept open (mod 1930)
+        bool padBack = pad != null && !StatsPanel.ClaimsPadButton(GameActions.PadWorld.MessagesBack);
+        bool padForward = pad != null && !StatsPanel.ClaimsPadButton(GameActions.PadWorld.MessagesForward);
         bool upPressed = (keyboard != null && GameActions.KeysWorld.MessagesBack.WasPressedThisFrame())
-            || (pad != null && GameActions.PadWorld.MessagesBack.WasPressedThisFrame());
+            || (padBack && GameActions.PadWorld.MessagesBack.WasPressedThisFrame());
         bool downPressed = (keyboard != null && GameActions.KeysWorld.MessagesForward.WasPressedThisFrame())
-            || (pad != null && GameActions.PadWorld.MessagesForward.WasPressedThisFrame());
+            || (padForward && GameActions.PadWorld.MessagesForward.WasPressedThisFrame());
         bool up = (keyboard != null && GameActions.KeysWorld.MessagesBack.IsPressed())
-            || (pad != null && GameActions.PadWorld.MessagesBack.IsPressed());
+            || (padBack && GameActions.PadWorld.MessagesBack.IsPressed());
         bool down = (keyboard != null && GameActions.KeysWorld.MessagesForward.IsPressed())
-            || (pad != null && GameActions.PadWorld.MessagesForward.IsPressed());
+            || (padForward && GameActions.PadWorld.MessagesForward.IsPressed());
         int step = 0;
 
         if (upPressed)

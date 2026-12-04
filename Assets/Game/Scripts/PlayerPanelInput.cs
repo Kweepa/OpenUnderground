@@ -191,7 +191,8 @@ public class PlayerPanelInput : MonoBehaviour
             Sleeping.TryFromKey();
         }
 
-        if (!PlayerObject.Player.controlsActive || !PlayerInput.SleepButtonHeld())
+        // the stats' cursor has the d-pad while the panel is kept open (mod 1930)
+        if (!PlayerObject.Player.controlsActive || !PlayerInput.SleepButtonHeld() || StatsPanel.ClaimsPadButton(GameActions.PadWorld.Sleep))
         {
             sleepHoldTime = 0.0f;
             sleepDoneThisHold = false;
@@ -220,7 +221,8 @@ public class PlayerPanelInput : MonoBehaviour
     {
         const EControlMask trackKeyFree = EControlMask.Magic | EControlMask.Inventory;
         bool key = (PlayerObject.Player.controlsDisabled & ~trackKeyFree) == 0 && PlayerInput.TrackKeyPressed();
-        bool button = PlayerObject.Player.controlsActive && PlayerInput.TrackButtonPressed();
+        bool button = PlayerObject.Player.controlsActive && PlayerInput.TrackButtonPressed()
+            && !StatsPanel.ClaimsPadButton(GameActions.PadWorld.Track);
         if (key || button)
         {
             PlayerObject.Player.UseTrack();
