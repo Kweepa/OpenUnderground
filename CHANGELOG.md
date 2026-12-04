@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The same scroll now tells the spells: resting the pointer on a spell of the spell list says what it does, as the printed manual describes it or as it really works where the two differ, with its circle, its Mana, roughly how long it lasts and why it cannot be cast just now; on a rune of the rune panel, it gives the rune's meaning and the spells you know that use it. The eight spells the manual never mentions keep their secret until you have cast them. On the pad, the d-pad steps from the runes onto the list.
+
 - Resting the pointer on an entry of the stats panel, or moving the pad's d-pad over them, unrolls a scroll beside the panel that says what it means, in the printed manual's own words: what a skill does, which attribute governs it, how sleep, mana and the shrines work. Each skill also names its group's mantra and its own, once a scroll, a book, a writing or someone in the dungeon has told it. The parchment of the map and of the spell list is a little lighter too, so its writing reads better.
 
 - A new option in Gameplay, Creature equipment, off by default, lets a creature get the good of what it carries, as you would wearing it: a piece of armour better than its own hide protects it there, the bandit with a ring of Resist Blows takes a point less from every blow, a fighter with a sword of Additional Damage hits harder, and a mail shirt of Missile Protection would stop your arrows. Only those effects count, so a ring of Fly given to a trader has no effect.

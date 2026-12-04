@@ -380,19 +380,27 @@ public class StatsPanel : MonoBehaviour
             return;
         }
 
+        DrawShowDetailsHint(panel.x, panel.width, panel.yMax + 6, font, dPadIcon);
+    }
+
+    /// <summary>
+    /// The d-pad's picture and "Show details", centred under a panel whose help scroll the d-pad brings: the stats
+    /// panel's, and the rune panel's and the spell list's (mod 1940).
+    /// </summary>
+    public static void DrawShowDetailsHint(float panelX, float panelWidth, float y, Font font, Texture2D icon)
+    {
         hintStyle ??= new GUIStyle { fontSize = 20, alignment = TextAnchor.MiddleLeft, normal = { textColor = Color.white } };
         hintStyle.font = font;
         const string text = "Show details";
-        const float icon = 26;
+        const float iconSize = 26;
         float textWidth = hintStyle.CalcSize(new GUIContent(text)).x;
-        float x = panel.x + (panel.width - icon - 6 - textWidth) / 2;
-        float y = panel.yMax + 6;
-        if (dPadIcon != null)
+        float x = panelX + (panelWidth - iconSize - 6 - textWidth) / 2;
+        if (icon != null)
         {
-            UiScale.DrawTexture(UiScale.R(x, y, icon, icon), dPadIcon);
+            UiScale.DrawTexture(UiScale.R(x, y, iconSize, iconSize), icon);
         }
 
-        Utils.DropShadowText(text, x + icon + 6, y, textWidth + 4, icon, hintStyle);
+        Utils.DropShadowText(text, x + iconSize + 6, y, textWidth + 4, iconSize, hintStyle);
     }
 
     /// <summary>The entry under the pointer, on the panel as drawn now.</summary>
