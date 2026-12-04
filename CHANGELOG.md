@@ -2,6 +2,8 @@
 
 ## Next release
 
+- With an item held on the mouse pointer, clicking another item in the pack now swaps the two, as in the original: the one clicked comes onto the pointer. Before, the click was refused unless the two items combine or stack.
+
 - The icons of worn and timed spells are now the same size, with every pixel of them as big as the next and a softened edge that blends into the view, and stand level and centred in their row: the shield of Resist Blows and the leaper of Leap no longer sit low. Over the stamina gauge a worn spell is drawn at two thirds of that size.
 
 - The stamina gauge now sits in the middle of the bottom of the screen and shows only once you sprint: it shrinks from both ends towards the centre, stays while your wind comes back and fades away a second after it is full. The worn spell icons are as tall as the rune shelf again, but for any that would sit over the gauge.

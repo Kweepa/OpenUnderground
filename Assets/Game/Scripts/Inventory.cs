@@ -1255,7 +1255,7 @@ public class Inventory : MonoBehaviour
 
         if (index < currentList.Count && currentList[index] != null && usingItem != null)
         {
-            TryCombineObjects();
+            TryCombineObjects(swapWhenUnused: true);
             return true;
         }
 
@@ -2975,7 +2975,9 @@ public class Inventory : MonoBehaviour
         usingItem = null;
     }
 
-    private void TryCombineObjects()
+    /// <param name="swapWhenUnused">An item held on the mouse pointer, put down on a pack item it neither joins nor
+    /// combines with, takes that item's place, and the item there comes onto the pointer (TrySwapFloatingWithListItem()).</param>
+    private void TryCombineObjects(bool swapWhenUnused = false)
     {
         List<UUObject> currentList = GetCurrentListInternal();
 
@@ -3107,6 +3109,10 @@ public class Inventory : MonoBehaviour
                     usingItem.quantity -= howMany;
                 }
             }
+            else if (swapWhenUnused && TrySwapFloatingWithListItem())
+            {
+                return;
+            }
             else
             {
                 Utils.PlayClip2d(fail);
@@ -3124,6 +3130,12 @@ public class Inventory : MonoBehaviour
         // Custom TryCombine (oil→lantern, etc.) — independent of HowMany.howMany (often 0 until a dialog runs).
         if (!CanCraftInInventory())
         {
+            // the oil flask is the one custom combination, refused in a conversation; anything else swaps
+            if (swapWhenUnused && usingItem is not OilFlask && TrySwapFloatingWithListItem())
+            {
+                return;
+            }
+
             if (HowMany.sHowMany.howMany == 1)
             {
                 NormalizeUnusedCombineHeldItem(true);
@@ -3141,6 +3153,11 @@ public class Inventory : MonoBehaviour
             return;
         }
 
+        if (swapWhenUnused && (CanCraftInInventory() || usingItem is not OilFlask) && TrySwapFloatingWithListItem())
+        {
+            return;
+        }
+
         if (currentList[index].type == EObjectType.Torch)
         {
             Messages.Add(1, 132); // no effect
@@ -3149,6 +3166,49 @@ public class Inventory : MonoBehaviour
         }
 
         NormalizeUnusedCombineHeldItem(true);
+    }
+
+    /// <summary>
+    /// The held item (<see cref="usingItem"/>, off the mouse pointer and in no list) takes the place of the list item at
+    /// <see cref="index"/>, and that item comes onto the pointer whole: the original swaps an item put down on another it
+    /// does not join, combine with or go into (UW.EXE 0x7b2bb (AddToOccupiedSlot, INVPANEL.C)). In an open container only
+    /// if the container takes the held item, else nothing changes and the refusal is told (UW.EXE 0x77f59 (SwapItemsInBag,
+    /// BAGS.C)). False when there is nothing to swap, and the caller refuses as before.
+    /// </summary>
+    private bool TrySwapFloatingWithListItem()
+    {
+        List<UUObject> currentList = GetCurrentListInternal();
+        UUObject held = usingItem;
+        if (held == null || index < 0 || index >= currentList.Count || currentList[index] == null
+            || currentList[index] == held || FindObjectInInventory(held) != null)
+        {
+            return false;
+        }
+
+        if (!TryValidateFloatingPlaceIntoOpenContainer(held, currentList))
+        {
+            // ValidatePutUsingItemInContainer() has said why and played the refusal
+            mouseCursorCarriedPortable = held;
+            usingItem = null;
+            return true;
+        }
+
+        UUObject old = currentList[index];
+        currentList[index] = held;
+        usingItem = null;
+        mouseCursorCarriedPortable = old;
+        currentArea = EInventoryArea.Stuff;
+        if (GetCurrentContainerInternal()?.type == EObjectType.RuneBag && held is RuneStone)
+        {
+            Magic.AddRunestone(held.type);
+            RuneStone.PlayStowSound(held);
+        }
+        else
+        {
+            Utils.PlayClip2d(place);
+        }
+
+        return true;
     }
 
     private static bool IsRuneBagDirectStowTarget(UUObject container, UUObject carried) =>
