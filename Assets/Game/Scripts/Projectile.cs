@@ -327,7 +327,10 @@ public class Projectile : UUObject
                 if (playersMissile)
                 {
                     critter.StruckByPlayer();
-                    PlayerObject.Player.SetLastEngagedInCombat(critter);
+                }
+                else if (shooter != null)
+                {
+                    critter.StruckByCreature(shooter);
                 }
             }
         }
@@ -574,8 +577,11 @@ public class Projectile : UUObject
                         if (projectileOwner == PlayerObject.Player.gameObject)
                         {
                             critter.StruckByPlayer();
-                            // the creature his allies go for is one he struck, not one a creature's missile hit
-                            PlayerObject.Player.SetLastEngagedInCombat(critter);
+                        }
+                        else if (projectileOwner != null && projectileOwner.TryGetComponent(out Critter launcher))
+                        {
+                            // across the ally divide the creature hit answers its launcher
+                            critter.StruckByCreature(launcher);
                         }
                     }
                     else if (projectileOwner == PlayerObject.Player.gameObject)

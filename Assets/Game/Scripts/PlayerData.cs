@@ -105,6 +105,12 @@ public class PlayerData : MonoBehaviour
     public double[] repopulationClock;
 
     /// <summary>
+    /// The game time up to which the fading of the player's allies has been checked (Critter.UpdateAllyFade()).
+    /// 0, as in an older save, starts the clock at the next update.
+    /// </summary>
+    public double allyFadeClock;
+
+    /// <summary>
     /// Garamon's dreams, a bit each as the original keeps them (player->dreams): dreams 0, 1 and 4-9
     /// set once seen, dreams 2 and 3 set while due and cleared once seen.
     /// </summary>

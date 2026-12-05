@@ -110,6 +110,24 @@ public class UUObject : LevelObject
     // The number a conversation knows this object by, the original's object index (Conversation.ObjectHandle()): 0 until
     // a script first takes the object, then kept and saved, since a script keeps it in its variables from one talk to the next.
     [System.NonSerialized] public int conversationHandle;
+
+    /// <summary>
+    /// The object's handle (conversationHandle), given the first time it is asked for, from
+    /// PlayerData.lastConversationHandle, and saved with it: a name for the object that outlives a talk and
+    /// a load, which objects made in play lack an index for (their objectIndex is 0). Conversations name
+    /// objects by it, and a creature names the one it fights (Critter.attackTarget).
+    /// </summary>
+    public int PersistentHandle()
+    {
+        if (conversationHandle <= 0)
+        {
+            PlayerData.sData.lastConversationHandle = PlayerData.sData.lastConversationHandle >= short.MaxValue
+                ? 1 : PlayerData.sData.lastConversationHandle + 1;
+            conversationHandle = PlayerData.sData.lastConversationHandle;
+        }
+
+        return conversationHandle;
+    }
     
     // Precached StringBuilder for building lookat names and object descriptions
     private static readonly StringBuilder lookNameBuilder = new StringBuilder(128);

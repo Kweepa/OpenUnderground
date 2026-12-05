@@ -185,6 +185,8 @@ public static class Sleeping
             Magic.SkipTime(moreHours * 60 * 60);
             hours += moreHours;
             Repopulation.Update();
+            // and no creature of the level is his ally after it (UW.EXE 0x70c05, up_crit, CRITTIME.C)
+            Critter.EndAlliances(LevelLoader.sLevelLoader.loadedLevel);
 
             bool fed = PlayerData.sData.hunger < 191 && way == OnBedroll;
             int full = fed ? 1 : 0;

@@ -2,6 +2,10 @@
 
 ## Next release
 
+- The Ally spell now gives you real allies: they attack whatever you strike near them, strike back at whoever hits them, show as allied, and your swings pass over them. An alliance lasts a few minutes, and the creature then remembers how it was treated: robbed in a trade or made to fight, it ends up angrier than before, left alone a little calmer, so three casts in a row bring a hostile goblin round to friendly; one that resists the spell turns on you.
+
+- Cause Fear, Paralyze, Confusion and Ally now show when they take on a creature, with a sprinkle of small red, yellow, green and blue lights over it as in the original, and a creature that resists one of them is named in the message scroll.
+
 - Goblins with slings throw their stones again: in the last release they went through the whole shot, sound included, and no stone left the sling.
 
 - A friendly creature no longer turns on you for harm you did not do: a fire elemental's fireball that hits it instead of you leaves it as it was, as in the original. And swinging at an enemy that has just stepped back no longer taunts a friendly creature standing by.

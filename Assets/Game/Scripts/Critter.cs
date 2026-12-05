@@ -45,6 +45,20 @@ public class CritterSaveData : UUObjectSaveData
     public bool playerAlly;
     /// <summary>The object index of the creature that summoned this one, 0 for none (Critter.summonerIndex).</summary>
     public int summonerIndex;
+    /// <summary>
+    /// The handle of the creature this one fights (Critter.attackTarget, UUObject.PersistentHandle()), 0 for the
+    /// player or none: absent in an older save, so 0, and a creature fighting another lost its target at a load.
+    /// </summary>
+    public int attackTargetHandle;
+    /// <summary>
+    /// The alliance's account (Critter.BeginAlliance()): the attitude before it plus one, so that 0, as in an
+    /// older save, is none; whether the player robbed the ally and whether it fought for him; and whether the
+    /// player summoned it. Absent in an older save: no account, and a summoned creature like any ally.
+    /// </summary>
+    public int allyAttitudeBefore;
+    public bool allyRobbed;
+    public bool allyFought;
+    public bool summonedByPlayer;
     public List<Vector3> path;
 
     // The lists set_likes_dislikes gave this NPC in a conversation, as types and classes (1000 + type / 16): absent
@@ -590,10 +604,47 @@ public class Critter : UUObject
     private Vector3 mLungeDestination;
     private Vector3 mLungeDirection;
 
-    public Critter playerLastEngagedInCombat;
+    /// <summary>
+    /// The creature this one fights, null for the player. Set for a player's ally by the fight it
+    /// joins (AllyJoinsFight()), and for any creature by a blow across the ally divide
+    /// (StruckByCreature()): the original's goal target (gtarg), written by UW.EXE 0x1b8fa (critter_mv,
+    /// AI.C). Set through SetTarget(). Saved as the target's handle (UUObject.PersistentHandle()), since a
+    /// creature made in play, summoned or spawned, has no object index.
+    /// </summary>
     public Critter attackTarget;
 
+    // The handle of attackTarget read from a save, resolved at the creature's first update
+    // (ResolveSavedTarget()), when every object of the level is there; 0 for none.
+    private int savedTargetIndex;
+
+    /// <summary>
+    /// The creature now fights <paramref name="target"/>, which is given its handle at once: saved later, its
+    /// own record may already be written, so the handle cannot wait for the save.
+    /// </summary>
+    private void SetTarget(Critter target)
+    {
+        target.PersistentHandle();
+        attackTarget = target;
+    }
+
+    /// <summary>
+    /// The player's ally: the original's bit 6 of byte 0x19, set by the Ally spell (UW.EXE 0x34c98,
+    /// sp_charm, SPELLS.C), by the player's Summon Monster (UW.EXE 0x351e5, creat_spell) and by a
+    /// conversation that leaves the attitude at 6. Saved. Begun by BeginAlliance(), ended by EndAlliance().
+    /// </summary>
     public bool playerAlly;
+
+    // The alliance's account (BeginAlliance(), EndAlliance()), saved: the attitude the creature had when it
+    // began, and whether the player robbed it in a trade or it had to fight for him meanwhile.
+    private EAttitude allyAttitudeBefore = EAttitude.Mellow;
+    private bool allyRobbed;
+    private bool allyFought;
+
+    /// <summary>
+    /// Made by the player's Summon Monster (Magic.CastSummonMonster()): it never talks or trades, and when
+    /// its alliance ends it is left upset (EndAlliance()). The user's rule, 5 December 2026. Saved.
+    /// </summary>
+    public bool summonedByPlayer;
 
     /// <summary>
     /// The object index of the creature that summoned this one, 0 for none. The original's summoning
@@ -3013,7 +3064,11 @@ public class Critter : UUObject
     {
         if (attackTarget != null && attackTarget.hp > 0)
         {
-            return attackTarget.transform.TransformPoint(attackTarget.cachedCharacterController.center) + attackTarget.cachedCharacterController.height * Vector3.down;
+            // The feet are half the capsule below its centre: the whole height put them half a body
+            // under the floor, and the stance's angle test sent an ally through CombatTurn before
+            // every swing.
+            return attackTarget.transform.TransformPoint(attackTarget.cachedCharacterController.center)
+                   + 0.5f * attackTarget.cachedCharacterController.height * Vector3.down;
         }
 
         return PlayerObject.Player.mainCamera!.transform.position + 1.5f * Vector3.down;
@@ -3430,6 +3485,37 @@ public class Critter : UUObject
     private int ThickSkinSoak()
     {
         return Time.time < thickSkinUntil ? ThickSkinPoints : 0;
+    }
+
+    /// <summary>
+    /// The target a save named by its handle (savedTargetIndex), found among the level's objects in the world
+    /// at the first update after the load, when they are all there: a creature fighting another goes on
+    /// fighting it.
+    /// </summary>
+    private void ResolveSavedTarget()
+    {
+        if (savedTargetIndex == 0)
+        {
+            return;
+        }
+
+        int handle = savedTargetIndex;
+        savedTargetIndex = 0;
+        LevelLoader loader = LevelLoader.sLevelLoader;
+        if (levelIndex < 1 || levelIndex >= loader.levels.Length || loader.levels[levelIndex] == null)
+        {
+            return;
+        }
+
+        // walked to the end: leaving the list's walk early leaves it marked as being walked (ObservableLinkedList)
+        foreach (LevelObject obj in loader.levels[levelIndex].worldObj)
+        {
+            if (attackTarget == null && obj is Critter target && target != this && target.hp > 0
+                && target.conversationHandle == handle)
+            {
+                attackTarget = target;
+            }
+        }
     }
 
     /// <summary>Whether the creature that summoned this one is dead or gone.</summary>
@@ -4744,7 +4830,10 @@ public class Critter : UUObject
                 SetState(EState.Die);
             }
 
-            if (attackTarget != null && attackTarget.hp <= 0)
+            ResolveSavedTarget();
+            // A target dead, gone, or no longer across the ally divide, an alliance having faded: with
+            // no blow that can land between them (SidesFight()), the fight ends.
+            if (attackTarget != null && (attackTarget.hp <= 0 || !attackTarget.isActiveAndEnabled || !SidesFight(attackTarget)))
             {
                 attackTarget = null;
             }
@@ -4915,8 +5004,8 @@ public class Critter : UUObject
                     // Interrupted on the way home: on again.
                     RunHome();
                 }
-                else if ((attitude == EAttitude.Hostile || goal == EGoal.AttackTarget5) && (toCombat = CheckIdleToCombat())
-                         && attackTarget == null && chaseBlocked)
+                else if ((attitude == EAttitude.Hostile || goal == EGoal.AttackTarget5 || attackTarget != null)
+                         && (toCombat = CheckIdleToCombat()) && attackTarget == null && chaseBlocked)
                 {
                     // No way to the player: mill about until the retry in Update() (UW.EXE 0x18441).
                     GetPath(out path, transform.position, AdjustWanderPoint(FindWanderPoint()), mayCrossLava: false);
@@ -4990,6 +5079,15 @@ public class Critter : UUObject
                         {
                             chaseBlocked = true;
                         }
+                    }
+                    else if (!reaches && attackTarget != null && path.Count == 0 && !CanDoProjectileAttack(0.0f)
+                             && !(GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis && IsViewToTargetClear()))
+                    {
+                        // No way to the creature it fights, and no shot: it gives up on it, rather
+                        // than seek a path to it on every frame. Ours: the original drops a target only
+                        // when it is dead (UW.EXE 0x1b8fa, set_up_target, AI.C), and a failed search
+                        // mills about (UW.EXE 0x18441).
+                        attackTarget = null;
                     }
                     else if (path.Count > 0)
                     {
@@ -5078,6 +5176,14 @@ public class Critter : UUObject
                 break;
             case EState.Wander:
                 TryCloseDoorIfTrapped();
+                // A creature given a target, an ally or one an ally struck, leaves its wander to fight
+                // at any attitude (EngageTarget() does it at once; a load can leave one here).
+                if (attackTarget != null && confusionTime <= 0.0f)
+                {
+                    SetState(EState.Idle);
+                    break;
+                }
+
                 // Interrupt wander if hostile and can see player (confused critters keep wandering erratically).
                 // Player allies without a target yet should keep wandering instead of snapping to Idle.
                 // A creature milling about because it found no way to the player keeps wandering.
@@ -5305,7 +5411,7 @@ public class Critter : UUObject
                     }
                     break;
                 }
-                TurnTo(PlayerObject.Player.transform.position, projectileTurnSpeed, 30.0f);
+                TurnTo(GetTargetFootPos(), projectileTurnSpeed, 30.0f);
 
                 stateTime -= Time.deltaTime;
                 if (Slings)
@@ -5332,7 +5438,7 @@ public class Critter : UUObject
                 }
                 break;
             case EState.ProjectileAttack:
-                TurnTo(PlayerObject.Player.transform.position, projectileTurnSpeed, 30.0f);
+                TurnTo(GetTargetFootPos(), projectileTurnSpeed, 30.0f);
                 if (cachedAnimator == null)
                 {
                     if (stateTime > 0.0f)
@@ -5714,7 +5820,7 @@ public class Critter : UUObject
         }
 
         Vector3 startPos = GetProjectileLaunchPosition(false);
-        Vector3 endPos = PlayerObject.Player.mainCamera!.transform.position + 0.5f * Vector3.down;
+        Vector3 endPos = GetTargetPos();
         return Projectile.HasRoomToLaunch(projectileType, gameObject, cachedCharacterController.radius, startPos, endPos - startPos,
             Projectile.MissileRadius(projectileType));
     }
@@ -5780,7 +5886,9 @@ public class Critter : UUObject
             UUObject proj = LevelLoader.CreateObjectOfType(projectileType);
             proj.PostLoadInitialize();
             Vector3 startPos = GetProjectileLaunchPosition(false);
-            Vector3 endPos = PlayerObject.Player.mainCamera!.transform.position + 0.5f * Vector3.down;
+            // At the target, the player or the creature it fights: the shot went to the player
+            // whatever the target, and a player's ally with a sling or a spell shot him.
+            Vector3 endPos = GetTargetPos();
             proj.gameObject.transform.position = startPos;
             LevelLoader.AddToWorld(proj);
             Rigidbody rb = proj.gameObject.GetComponent<Rigidbody>();
@@ -5796,7 +5904,7 @@ public class Critter : UUObject
                 }
                 else if (rb.useGravity)
                 {
-                    // calculate velocity to hit player
+                    // calculate velocity to hit the target
                     // about 10m/s horizontally
                     Vector3 vel = endPos - startPos;
                     vel.y = 0.0f;
@@ -6863,7 +6971,8 @@ public class Critter : UUObject
         // whoami 255, the creatures that never talk; a creature waiting to talk (goal 10) always
         // answers.
         bool turnedOnPlayer = (goal is EGoal.AttackTarget5 or EGoal.FleeTarget or EGoal.AttackTarget9) && gtarg == 1;
-        bool refuses = ((attitude == EAttitude.Hostile || turnedOnPlayer) && !playerAlly) || (int)whoami == 255;
+        // A creature the player summoned never talks, nor trades: the user's rule of 5 December 2026.
+        bool refuses = ((attitude == EAttitude.Hostile || turnedOnPlayer) && !playerAlly) || (int)whoami == 255 || summonedByPlayer;
         if (hp > 0 && !Magic.sMagic.IsSpellActive(Magic.ESpell.FreezeTime)
             && (!refuses || goal == EGoal.AwaitConversation || whoami is EWhoAmI.Golem || talkToRodrick || talkToTyball))
         {
@@ -6958,6 +7067,70 @@ public class Critter : UUObject
     /// before a save is loaded: kept across a load, an alarm sounded later in the game it replaced would
     /// come back once the loaded game's clock reached it, and turn creatures on a player who did nothing.
     /// </summary>
+    // How often the player's allies may stop being so: 24 world ticks of 21 seconds, in game time
+    // (UW.EXE 0x2acbd, duration_check, PLAYTIME.C).
+    private const double AllyFadeSeconds = 24 * 21;
+
+    /// <summary>
+    /// The fading of the player's allies, called every frame of play and by the sleep: every 24 world
+    /// ticks each ally on the level stops being one, three times in four (UW.EXE 0x70b2e, yearly_checkup,
+    /// CRITTIME.C), so an alliance lasts about seven minutes on average and half end at the first check.
+    /// Its attitude then comes back by the user's rules (EndAlliance()); the original's stays as it was. The
+    /// original asks only of the creatures active around the player; here of every one on
+    /// the level, which the original clears anyway when the player comes back (EndAlliances()).
+    /// </summary>
+    public static void UpdateAllyFade()
+    {
+        LevelLoader loader = LevelLoader.sLevelLoader;
+        int level = loader.loadedLevel;
+        if (level < 1 || level >= loader.levels.Length || loader.levels[level] == null || !loader.sentPostLoadInitialize)
+        {
+            return;
+        }
+
+        PlayerData data = PlayerData.sData;
+        if (data.allyFadeClock <= 0.0 || data.allyFadeClock > data.gameTime)
+        {
+            data.allyFadeClock = data.gameTime;
+            return;
+        }
+
+        while (data.gameTime - data.allyFadeClock >= AllyFadeSeconds)
+        {
+            data.allyFadeClock += AllyFadeSeconds;
+            // the objects in the world, those made in play included: summoned and spawned creatures have
+            // no slot among the level's objects
+            foreach (LevelObject obj in loader.levels[level].worldObj)
+            {
+                if (obj is Critter { playerAlly: true } critter && Random.Range(0, 4) != 1)
+                {
+                    critter.EndAlliance(ranItsCourse: true);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// No creature of the level is the player's ally any more: after a full sleep, and when he comes
+    /// back to the level (UW.EXE 0x70c05, up_crit, CRITTIME.C).
+    /// </summary>
+    public static void EndAlliances(int level)
+    {
+        LevelLoader loader = LevelLoader.sLevelLoader;
+        if (level < 1 || level >= loader.levels.Length || loader.levels[level] == null)
+        {
+            return;
+        }
+
+        foreach (LevelObject obj in loader.levels[level].worldObj)
+        {
+            if (obj is Critter critter)
+            {
+                critter.EndAlliance(ranItsCourse: true);
+            }
+        }
+    }
+
     public static void ClearPackAlarm()
     {
         alarmLevel = -1;
@@ -6976,6 +7149,15 @@ public class Critter : UUObject
         // A blow that landed is answered: a miss or a taunt took nothing this frame.
         if (lastDamageFrame == Time.frameCount)
         {
+            // An ally he strikes is his ally no longer, its attitude back with what the alliance cost it
+            // (EndAlliance()), and answers as any creature does. The original keeps the mark and turns it on
+            // him (UW.EXE 0x1b8fa, critter_mv, AI.C), so that the other allies, which join against the
+            // creature he struck, could not hurt it (SidesFight()). His swing reaches an ally only when there
+            // is nothing else to strike (WeaponBase.FindObjectToDamage()).
+            if (playerAlly)
+            {
+                EndAlliance(ranItsCourse: false);
+            }
             OffendedByPlayer();
             lastBlowByPlayer = true;
             Retaliate();
@@ -7000,12 +7182,16 @@ public class Critter : UUObject
     /// tiles, turns hostile and knows where he is, so it comes for him. The radius is the low nibble of
     /// critterStats byte 0x1e, the hearing: 4 for a rotworm, 9 for a goblin, 14 for a cave bat. When the
     /// attack or the taunt left the one struck short of hostile (TakeOffence(), Taunted()), those it
-    /// reaches only come down to its attitude: the user's rule, 12 October 2026.
+    /// reaches only come down to its attitude: the user's rule, 12 October 2026. A player's ally within
+    /// the same radius joins the fight instead, against the creature struck, whatever its race
+    /// (AllyJoinsFight()).
     /// </summary>
     private void HearPackAlarm()
     {
+        // A player's ally answers a blow on a creature of any race, and a loner ally too (UW.EXE 0x1b8fa,
+        // critter_mv, AI.C: its clause for an ally asks neither).
         if (!perceptionTick || alarmLevel != LevelLoader.sLevelLoader.loadedLevel
-            || ReferenceEquals(alarmStruck, this) || race != alarmRace)
+            || ReferenceEquals(alarmStruck, this) || (race != alarmRace && !playerAlly))
         {
             return;
         }
@@ -7016,9 +7202,9 @@ public class Critter : UUObject
             return;
         }
 
-        // Bit 1 of byte 0x0a of its row: no reactions at all, the wisp's. A player ally answers through
-        // PlayerObject.SetLastEngagedInCombat(), and one on its way home takes no notice of the player.
-        if ((stats.Passive & 2) != 0 || OutOfPackAlarm || playerAlly || returningHome)
+        // Bit 1 of byte 0x0a of its row: no reactions at all, the wisp's. One on its way home takes no
+        // notice of the player.
+        if ((stats.Passive & 2) != 0 || (OutOfPackAlarm && !playerAlly) || returningHome)
         {
             return;
         }
@@ -7032,6 +7218,12 @@ public class Critter : UUObject
 
         if (Mathf.Abs(ownTile.x - alarmTile.x) + Mathf.Abs(ownTile.y - alarmTile.y) >= stats.Hearing)
         {
+            return;
+        }
+
+        if (playerAlly)
+        {
+            AllyJoinsFight(alarmStruck);
             return;
         }
 
@@ -7051,6 +7243,73 @@ public class Critter : UUObject
         // 5, whose chase then heads for the player's own tile; here the seen bit starts that chase.
         attitude = EAttitude.Hostile;
         awareOfPlayer = true;
+    }
+
+    /// <summary>
+    /// A player's ally that heard him strike a creature attacks that creature, as the original's does
+    /// for 0x200 clock units after the blow, within its hearing of the struck one's tile (UW.EXE 0x1b8fa,
+    /// critter_mv, AI.C, from what UW.EXE 0x1c2d2, damage_critter, records of the player's blows); the
+    /// pack alarm carries the same record (HearPackAlarm()). It keeps its attitude: the original also
+    /// makes it hostile and aware of the player, so that once its target is dead it attacks him.
+    /// </summary>
+    private void AllyJoinsFight(Critter struck)
+    {
+        if (struck == null || struck == this || struck.hp <= 0 || struck.playerAlly || confusionTime > 0.0f
+            || attackTarget == struck)
+        {
+            return;
+        }
+
+        SetTarget(struck);
+        allyFought = true;
+        EngageTarget();
+    }
+
+    /// <summary>
+    /// Another creature's blow, missile or burst has hurt this one. Across the ally divide it is
+    /// answered: an ally attacks whoever struck it, and a creature struck by an ally attacks the ally,
+    /// even one that was fighting the player, until one of the two is dead. Two creatures on the same side
+    /// take no notice. The original's decider answers the last attacker when it is the player, when the one
+    /// struck is an ally, or when the attacker is (UW.EXE 0x1b8fa, critter_mv, AI.C); the player's blows are
+    /// answered in StruckByPlayer().
+    /// </summary>
+    public void StruckByCreature(Critter attacker)
+    {
+        if (attacker == null || attacker == this || hp <= 0 || attacker.hp <= 0 || attacker.playerAlly == playerAlly
+            || (stats.Passive & 2) != 0 || attackTarget == attacker)
+        {
+            return;
+        }
+
+        SetTarget(attacker);
+        if (playerAlly)
+        {
+            allyFought = true;
+        }
+        EngageTarget();
+    }
+
+    /// <summary>
+    /// Whether this creature's melee blow can land on the victim: never on one of its own side, the
+    /// player's allies on one side and every other creature on the other (UW.EXE 0x251ac, do_attack,
+    /// COMBAT.C). Missiles have no such test in the original (UW.EXE 0x258cf, missile_thwack).
+    /// </summary>
+    private bool SidesFight(Critter victim)
+    {
+        return victim == null || victim.playerAlly != playerAlly;
+    }
+
+    /// <summary>
+    /// A creature given a target while resting or wandering goes to idle, which takes it to the target;
+    /// one already in a fight's states turns to the new target there.
+    /// </summary>
+    private void EngageTarget()
+    {
+        if (state is EState.Idle or EState.Fidget or EState.Wander or EState.TurnToWander or EState.Crouch)
+        {
+            returningHome = false;
+            SetState(EState.Idle);
+        }
     }
 
     // Where the player's blow about to be spent landed, for the blood; see MarkNextBlow().
@@ -7750,6 +8009,19 @@ public class Critter : UUObject
         theftDetectedTimer = 0.5f;
 
         string name = GetLookName();
+        if (playerAlly)
+        {
+            // An ally stays one, and the step down waits for the alliance's end (EndAlliance()): the user's
+            // rule of 5 December 2026. The original lowers the attitude of an ally as of anyone (UW.EXE 0x71727).
+            if (allyAttitudeBefore > EAttitude.Hostile)
+            {
+                --allyAttitudeBefore;
+            }
+            string noted = $"{name}{StringLoader.GetString(1, 225 + (int)allyAttitudeBefore)}";
+            Messages.Add(char.ToUpper(noted[0]) + noted.Substring(1));
+            return;
+        }
+
         bool wasHostile = attitude == EAttitude.Hostile;
         if (!wasHostile)
         {
@@ -8270,6 +8542,11 @@ public class Critter : UUObject
     /// </summary>
     private void ResolveBlow(EBodyPart bodyPart, Critter victim)
     {
+        if (!SidesFight(victim))
+        {
+            return;
+        }
+
         // The attack score matches the original: the chosen attack's chance-to-hit byte plus half
         // the equipment-damage byte plus a roll. The original's roll is rand() % 6 + 7, which
         // reaches 12; Random.Range stops one short of its bound.
@@ -8375,6 +8652,13 @@ public class Critter : UUObject
                 victim.TryDamage(damage, result, Resistance.Blow);
             }
             break;
+        }
+
+        // Hit or miss, the creature struck at knows who did it: the original's miss calls the damage
+        // routine with nothing to take, which records the attacker (UW.EXE 0x251ac, do_attack, COMBAT.C).
+        if (victim != null)
+        {
+            victim.StruckByCreature(this);
         }
     }
 
@@ -8943,7 +9227,9 @@ public class Critter : UUObject
 
     public override string GetLookName()
     {
-        string attitudeString = StringLoader.GetString(5, 96 + (int)attitude);
+        // An ally shows as such in place of its attitude: a word of ours, the strings having none (the user's
+        // rule, 5 December 2026).
+        string attitudeString = playerAlly ? "allied" : StringLoader.GetString(5, 96 + (int)attitude);
         string lookName = (Utils.IsVowel(attitudeString[0]) ? "an " : "a ") + attitudeString + " ";
 
         if (whoami == EWhoAmI.Warren)
@@ -9028,27 +9314,173 @@ public class Critter : UUObject
         paralyzeTime = 15.0f;
     }
 
+    /// <summary>
+    /// The Ally spell has taken: the creature becomes the player's ally, and one that was not an ally
+    /// already gives up whatever it was doing and wanders (UW.EXE 0x34c98, sp_charm, SPELLS.C). A fight it
+    /// was in ends, against the player or a creature; the next blow of the player's it hears takes it into
+    /// his (AllyJoinsFight()). An order to attack or flee from the player goes too, an ally's included: on
+    /// goal 5 against him the creature turns hostile again on its next update. A cast on an ally changes
+    /// nothing else: its alliance keeps its account and its time. Magic.CastAlly() has asked for the
+    /// creature's resistance first (ResistedAlly()).
+    /// </summary>
     public void TryAlly()
     {
-        // An order to attack or flee from the player goes, as the original's Ally sends the creature
-        // to wander: UW.EXE 0x34c98 (sp_charm, SPELLS.C). Without this a creature a conversation
-        // had sent against the player turned hostile again at once.
-        if ((goal is EGoal.AttackTarget5 or EGoal.FleeTarget or EGoal.AttackTarget9) && gtarg == 1)
+        if (!playerAlly || ((goal is EGoal.AttackTarget5 or EGoal.FleeTarget or EGoal.AttackTarget9) && gtarg == 1))
         {
             goal = EGoal.Wander2;
             gtarg = 0;
         }
 
-        if (playerLastEngagedInCombat != null)
+        if (!playerAlly)
         {
-            attackTarget = playerLastEngagedInCombat;
-            attitude = EAttitude.Hostile;
+            BeginAlliance(attitude);
+            attitude = EAttitude.Friendly;
+            attackTarget = null;
+            savedTargetIndex = 0;
         }
-        else if (attitude == EAttitude.Hostile)
+    }
+
+    /// <summary>
+    /// The creature resisted the Ally spell: one step of attitude down, and a hostile one comes for the
+    /// player. Ours, the user's rule of 5 December 2026: the original's resisted cast does nothing (UW.EXE
+    /// 0x34c98, sp_charm, SPELLS.C). An ally takes no offence.
+    /// </summary>
+    public void ResistedAlly()
+    {
+        if (playerAlly || hp <= 0)
         {
-            // at least stop them attacking the player
-            // don't want to make them friendly in case that allows for conversations
+            return;
+        }
+
+        if (attitude > EAttitude.Hostile)
+        {
+            --attitude;
+        }
+        if (attitude == EAttitude.Hostile)
+        {
+            TurnOnPlayer(true);
+        }
+    }
+
+    /// <summary>
+    /// The creature becomes the player's ally, its attitude before kept for the end (EndAlliance()). Only the
+    /// first time: a cast or a talk on an ally keeps the account it has.
+    /// </summary>
+    public void BeginAlliance(EAttitude before)
+    {
+        if (playerAlly)
+        {
+            return;
+        }
+
+        playerAlly = true;
+        allyAttitudeBefore = before;
+        allyRobbed = false;
+        allyFought = false;
+    }
+
+    /// <summary>
+    /// The player has had what he demanded of this ally in a trade (Conversations, do_demand): it will
+    /// remember when the alliance ends (EndAlliance()).
+    /// </summary>
+    public void RobbedWhileAlly()
+    {
+        if (playerAlly)
+        {
+            allyRobbed = true;
+        }
+    }
+
+    /// <summary>
+    /// The alliance is over, and the creature's attitude from before it comes back changed by what the
+    /// alliance cost it: two steps down if the player robbed it in a trade, one if it had to fight for
+    /// him, both if both, and one step up if neither and the alliance ran its course
+    /// (<paramref name="ranItsCourse"/>), so a hostile creature is left upset; the player's blow, which also
+    /// ends it, earns no step up. A creature he summoned is left upset whatever happened. One left hostile
+    /// comes for him. The user's rules of 5 December 2026: the original's ally keeps the attitude it was given,
+    /// friendly, or hostile from a fight it joined (UW.EXE 0x1b8fa, critter_mv, AI.C), when the bit goes
+    /// (UW.EXE 0x70b2e, yearly_checkup, and 0x70c05, up_crit, CRITTIME.C).
+    /// </summary>
+    public void EndAlliance(bool ranItsCourse)
+    {
+        if (!playerAlly)
+        {
+            return;
+        }
+
+        playerAlly = false;
+        attackTarget = null;
+        savedTargetIndex = 0;
+        if (summonedByPlayer)
+        {
             attitude = EAttitude.Upset;
+        }
+        else
+        {
+            int change = (allyRobbed ? -2 : 0) + (allyFought ? -1 : 0);
+            if (change == 0 && ranItsCourse)
+            {
+                change = 1;
+            }
+            attitude = (EAttitude)Mathf.Clamp((int)allyAttitudeBefore + change, (int)EAttitude.Hostile, (int)EAttitude.Friendly);
+        }
+        allyRobbed = false;
+        allyFought = false;
+
+        if (attitude == EAttitude.Hostile && hp > 0)
+        {
+            TurnOnPlayer(true);
+        }
+    }
+
+    /// <summary>
+    /// A conversation has left an ally's attitude at 3 or below: the alliance ends with the attitude the script
+    /// gave, no account kept (the original sets it and keeps the bit, UW.EXE 0x70892, update_converse_data,
+    /// CONVVARS.C). A hostile one comes for the player.
+    /// </summary>
+    public void EndAllianceAt(EAttitude given)
+    {
+        if (!playerAlly)
+        {
+            attitude = given;
+            return;
+        }
+
+        playerAlly = false;
+        attackTarget = null;
+        savedTargetIndex = 0;
+        allyRobbed = false;
+        allyFought = false;
+        attitude = given;
+        if (attitude == EAttitude.Hostile && hp > 0)
+        {
+            TurnOnPlayer(false);
+        }
+    }
+
+    /// <summary>
+    /// The creature has just turned hostile through no blow: it growls if it can be heard, and one active
+    /// near the player knows where he is and comes for him.
+    /// </summary>
+    private void TurnOnPlayer(bool growl)
+    {
+        if (!isActiveAndEnabled || PlayerObject.Player == null)
+        {
+            return;
+        }
+
+        if (growl)
+        {
+            PlayAlertSound();
+        }
+
+        Vector2Int ownTile = TileOf(transform.position);
+        Vector2Int playerTile = TileOf(PlayerObject.Player.transform.position);
+        if (Perception.WithinThinkingRange(playerTile.x - ownTile.x, playerTile.y - ownTile.y))
+        {
+            awareOfPlayer = true;
+            chaseBlocked = false;
+            EngageTarget();
         }
     }
 
@@ -9226,6 +9658,11 @@ public class Critter : UUObject
             critterData.stateTime = stateTime;
             critterData.playerAlly = playerAlly;
             critterData.summonerIndex = summonerIndex;
+            critterData.attackTargetHandle = attackTarget != null && attackTarget.hp > 0 ? attackTarget.conversationHandle : 0;
+            critterData.allyAttitudeBefore = (int)allyAttitudeBefore + 1;
+            critterData.allyRobbed = allyRobbed;
+            critterData.allyFought = allyFought;
+            critterData.summonedByPlayer = summonedByPlayer;
             critterData.barterLikes = likes.ConvertAll(e => (int)e);
             critterData.barterDislikes = dislikes.ConvertAll(e => (int)e);
             critterData.path = path != null ? new List<Vector3>(path) : null;
@@ -9334,6 +9771,20 @@ public class Critter : UUObject
             stateTime = critterData.stateTime;
             playerAlly = critterData.playerAlly;
             summonerIndex = critterData.summonerIndex;
+            attackTarget = null;
+            savedTargetIndex = critterData.attackTargetHandle;
+            allyAttitudeBefore = critterData.allyAttitudeBefore > 0 ? (EAttitude)(critterData.allyAttitudeBefore - 1) : EAttitude.Mellow;
+            allyRobbed = critterData.allyRobbed;
+            allyFought = critterData.allyFought;
+            summonedByPlayer = critterData.summonedByPlayer;
+            if (playerAlly && critterData.allyAttitudeBefore == 0)
+            {
+                // An ally from before the alliance kept an account was the player's summon: Summon Monster
+                // was the one thing that made an ally then. It is one again, upset beneath (the user's choice).
+                summonedByPlayer = true;
+                attitude = EAttitude.Upset;
+                allyAttitudeBefore = EAttitude.Upset;
+            }
             if (critterData.barterLikes != null)
             {
                 likes = critterData.barterLikes.ConvertAll(e => (EObjectType)e);
