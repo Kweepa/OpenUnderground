@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Goblins with slings throw their stones again: in the last release they went through the whole shot, sound included, and no stone left the sling.
+
 - A friendly creature no longer turns on you for harm you did not do: a fire elemental's fireball that hits it instead of you leaves it as it was, as in the original. And swinging at an enemy that has just stepped back no longer taunts a friendly creature standing by.
 
 - With an item held on the mouse pointer, clicking another item in the pack now swaps the two, as in the original: the one clicked comes onto the pointer. Before, the click was refused unless the two items combine or stack.
