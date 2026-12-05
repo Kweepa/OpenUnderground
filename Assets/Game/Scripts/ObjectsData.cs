@@ -200,6 +200,12 @@ roll even there (UW.EXE 0x1b8fa); bits 1-7: its chance of a spell (0x19ca2, 0x19
         /// </summary>
         public int Alertness => unk1f >> 4;
 
+        /// <summary>
+        /// The low nibble of byte 1Fh, 1 to 14, which the source calls lazy: how a confused creature's drunken
+        /// walk stops, sets off and veers (UW.EXE 0x18cb1, crit_drunkwalk, AI.C): 9 for a goblin, 14 for a bat.
+        /// </summary>
+        public int Lazy => unk1f & 15;
+
         // The four loot slots at 0x20-0x25, which the original rolls in UW.EXE 0x83821 and 0x83942.
         public List<LootSlot> Loot;
 

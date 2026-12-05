@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Confusion and Paralyze now hold until the creature, or one of its kind within earshot, is struck, as in the original, and leave it upset, so a hostile one stops attacking. A confused creature, a guard included, staggers about as if drunk instead of running about or standing frozen, and a guard finds its way back to its post afterwards.
+
 - The Ally spell now gives you real allies: they attack whatever you strike near them, strike back at whoever hits them, show as allied, and your swings pass over them. An alliance lasts a few minutes, and the creature then remembers how it was treated: robbed in a trade or made to fight, it ends up angrier than before, left alone a little calmer, so three casts in a row bring a hostile goblin round to friendly; one that resists the spell turns on you.
 
 - Cause Fear, Paralyze, Confusion and Ally now show when they take on a creature, with a sprinkle of small red, yellow, green and blue lights over it as in the original, and a creature that resists one of them is named in the message scroll.
