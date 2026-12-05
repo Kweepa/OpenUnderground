@@ -2,14 +2,15 @@ using UnityEngine;
 
 /// <summary>
 /// What each entry of the stats panel means, as the scroll beside it tells it (<see cref="HelpScroll"/>): the
-/// printed manual's own sentences, trimmed of what repeats and of what this version does not have, with a few
-/// lines of what the game does that the manual leaves out. Players today do not read the manual; the spell list
-/// already brought one of its pages into the game.
+/// printed manual's own sentences, word for word, with a few lines of what the game does that the manual leaves
+/// out. Players today do not read the manual; the spell list already brought one of its pages into the game.
 /// </summary>
 /// <remarks>
-/// Every sentence was checked against the original's code and this one, so that none is false in play: the
-/// manual is right on all twenty skills. Each skill also names its mantras: the group's, which the manual gives,
-/// and its own, once a text that gives it has been read or heard, or it has been chanted at a shrine.
+/// The manual's sentences are kept whole, or cut at a clause with only its first letter raised; a sentence that is
+/// not true in this game is left out, and the few that had to be reworded say so beside them. Every sentence was
+/// checked against the original's code and this one, so that none is false in play: the manual is right on all
+/// twenty skills. Each skill also names its mantras: the group's, which the manual gives, and its own, once a text
+/// that gives it has been read or heard, or it has been chanted at a shrine.
 /// </remarks>
 public static class StatsHelp
 {
@@ -50,54 +51,73 @@ public static class StatsHelp
     };
 
     // The manual, p. 18.
-    private const string AttributeRange = "The maximum score for any attribute is 30, and the minimum is 12.";
+    private const string AttributeRange = "The maximum score for any attribute is 30, and the minimum (for player characters) is 12.";
 
-    // The twenty skills, in the order of ESkill: the manual's page 30, with what its other pages add. Where a
-    // sentence says what the game does beyond the manual, the code it was read in is named.
+    // The twenty skills, in the order of ESkill: the manual's page 30 word for word, then the sentences its other
+    // pages give on the skill. A sentence of ours, where the manual says nothing, has the code it was read in named.
     private static readonly string[] skillTexts =
     {
-        // Attack: UW.EXE 0x25406 (DoPlayerWeapon, COMBAT.C) adds half of it to the blow.
-        "Your general fighting ability. It provides a bonus to your chance to hit when attacking.",
-        "Your ability to defend yourself in combat. It provides a penalty to foes who are trying to strike you.",
-        "Training in unarmed combat. It provides a bonus both to your chance to hit and to damage when attacking with only your fist.",
-        "Training in swordsmanship. It increases your chance of defending against attack, and gives a bonus to hit with swords "
-            + "and daggers. Daggers can be readied swiftly, but inflict only light damage.",
-        "Training in the use of axes. It increases your ability to defend against attack, and gives a bonus to hit with any axe. "
-            + "Axes do more damage than swords, but take longer to ready; the battle axe is the most damaging weapon, enchanted ones aside.",
-        "Training in the use of blunt weapons. It increases your defense against attacks, and gives a bonus to hit with a mace "
-            + "or cudgel.",
-        // Missile: p. 22-23; Boulder breaks into sling stones.
-        "Training in the use of missile weapons. It increases the damage you inflict with bows, crossbows and slings. Bows use "
-            + "arrows, crossbows bolts, slings bullets: without the right ammunition you can't attack. When the power gem is green "
-            + "your shot is ready; there is no bonus for delaying it further. Sling bullets are easy to find: you can always make "
-            + "more by breaking a boulder.",
-        // Mana: the regeneration is the original's world tick (PLAYTIME.C) and Magic.Update().
-        "Your ability to manipulate magical energy. It increases your maximum number of Mana points, and helps your Mana come back "
-            + "over time.",
-        "The ability to correctly identify an item: it improves what you learn by Looking at an object. Enchanted items don't "
-            + "look any different than ordinary ones; if you don't learn much the first time you Look at one, try again when your "
-            + "lore skill goes up.",
-        "The study of spells. It improves the likelihood of a spell being successfully cast. A failed attempt may backfire, "
-            + "especially if your casting skill is low; a backfire damages the caster.",
-        "The ability to disable a trap: it disarms the traps you find.",
-        "Training which heightens your perceptions. It increases your chance of detecting hidden doors and traps, and is applied "
-            + "automatically whenever you Look at something.",
-        "The ability to perceive animal tracks: it tells you when creatures are near. {Track}",
-        // Sneak: the last sentence is mod 170's perception, a creature that hears without seeing goes to look.
-        "The ability to move quietly. It automatically reduces the noise you make, making it less likely that creatures will "
-            + "notice you. An alerted creature can come closer to investigate the noise.",
-        // Repair: UW.EXE 0x748c4 (repair_item, WORLDEV.C) makes noise and takes the time; Anvil does the same.
-        "The ability to fix weapons and armor. It increases your chance of using an anvil to repair items successfully. It is "
-            + "possible to ruin something by attempting to repair it; repairs also take time, and the noise attracts attention.",
-        "Knack of making friends. It increases your chances of obtaining a good deal when bartering.",
-        "The ability to use lock-picking tools. It increases your chances of using a lockpick to open a locked door or chest.",
-        // Acrobat: the sprint is this version's own (PlayerObject.SprintDrainTime()).
-        "The ability to move with grace. It reduces damage taken from falls and collisions. It also lets you sprint longer, and "
-            + "recover sooner.",
-        "Training in perceiving the value of goods. It helps you evaluate a deal offered you in barter: choose \"I must think "
-            + "about this deal\" and its accuracy depends upon your appraise skill.",
-        "Training in endurance swimming. It postpones drowning: how long you can swim depends on this skill and on how much you "
-            + "carry. When you tire, the screen blinks blue as you sink, and your Vitality drops."
+        "Your general fighting ability. This skill provides a bonus to your chance to hit when attacking.",
+        "Your ability to defend yourself in combat. This skill provides a penalty to foes who are trying to strike you.",
+        "Training in unarmed combat. This skill provides a bonus both to your chance to hit and to damage when attacking with only "
+            + "your fist.",
+        // Sword: p. 30, 23.
+        "Training in swordsmanship. This skill increases your chance of defending against attack and provides a bonus to your "
+            + "chance to hit when striking with swords and daggers. Daggers can be readied swiftly, but inflict only light damage.",
+        // Axe: p. 30, 23.
+        "Training in the use of axes. This skill increases your ability to defend against attack and provides a bonus to hit when "
+            + "attacking with any form of axe. Axes do more damage than swords, but take longer to ready. The battle axe is the most "
+            + "damaging weapon in the game (excluding enchanted or special weapons).",
+        "Training in the use of blunt weapons. This skill increases your defense against attacks, and gives a bonus to hit when "
+            + "using a mace or cudgel.",
+        // Missile: p. 30, 22, 23; "When the power gem is green" stands for the manual's "When it is green", the gem named in
+        // the sentence before. Boulder breaks into sling stones.
+        "Training in the use of missile weapons. This skill increases the damage you inflict in attacks using bows, crossbows, "
+            + "and slings. If you don't have the right type of projectile for the weapon, you can't attack. (Bows use arrows, "
+            + "crossbows use bolts, and slings use bullets.) When the power gem is green, your missile weapon is ready to shoot - "
+            + "unlike other attacks, there is no bonus for delaying your shot further. Sling bullets are easy to find. (You can "
+            + "always make more by breaking a boulder.)",
+        // Mana: the last sentence is ours; the regeneration is the original's world tick (PLAYTIME.C) and Magic.Update().
+        "Your ability to manipulate magical energy. This skill increases your maximum number of Mana points. It also helps your "
+            + "Mana come back over time.",
+        // Lore: p. 30, 27.
+        "The ability to correctly identify an item. This skill improves the accuracy of the information gained by Looking at an "
+            + "object. Note that enchanted items don't look any different than ordinary ones. If your lore skill is high enough, "
+            + "you may be able to determine an item's magical function when you Look at it. If you suspect an item is enchanted, "
+            + "but don't learn much the first time you Look at it, try again when your lore skill goes up.",
+        // Casting: p. 30, 26; left out between the two sentences of p. 26, "You don't use up Mana points - you just waste some
+        // time.": a failure takes no time, in the original either (cast_spell, RUNES.C).
+        "The study of spells. This skill improves the likelihood of a spell being successfully cast. In general, a failed attempt "
+            + "to cast a spell has no effect. However, a failed spellcasting attempt may backfire (especially if your casting "
+            + "level is low). A backfire damages the caster.",
+        "The ability to disable a trap. This skill disarms traps you find.",
+        "Training which heightens your perceptions. This skill increases your chance of detecting hidden doors and traps. This "
+            + "skill is applied automatically whenever you Look at something.",
+        // Track: the key is ours, the reference card's F9.
+        "The ability to perceive animal tracks. This skill tells you when creatures are near. {Track}",
+        // Sneak: the last sentence is ours, mod 170's perception: a creature that hears without seeing goes to look.
+        "The ability to move quietly. This skill automatically reduces the noise you make, making it less likely that creatures "
+            + "will notice you. An alerted creature can come closer to investigate the noise.",
+        // Repair: p. 30, 25. UW.EXE 0x748c4 (repair_item, WORLDEV.C) makes the noise and takes the time; Anvil does the same.
+        "The ability to fix weapons and armor. This skill increases your chance of using an anvil to repair items successfully. "
+            + "Success depends upon your repair skill level - it is possible to ruin something by attempting to repair it! "
+            + "Repairs also take time, and the noise attracts attention.",
+        "Knack of making friends. This skill increases your chances of obtaining a good deal when bartering.",
+        "The ability to use lock-picking tools. This skill increases your chances of using a lockpick to open a locked door or "
+            + "chest.",
+        // Acrobat: the last sentence is ours; the sprint is this version's own (PlayerObject.SprintDrainTime()).
+        "The ability to move with grace. This skill reduces damage taken from falls and collisions. It also lets you sprint "
+            + "longer, and recover sooner.",
+        // Appraise: p. 30, 25.
+        "Training in perceiving the value of goods. This skill aids you in correctly evaluating a deal offered you in barter. To "
+            + "avoid making bad offers, or getting a really bad deal, you may wish to evaluate the relative values of the items "
+            + "being offered. To do this, click on a line that says something like \"I must think about this deal.\" The accuracy "
+            + "of the evaluation depends upon your appraise skill.",
+        // Swimming: p. 30, 21.
+        "Training in endurance swimming. This skill postpones drowning. All characters can swim, but only for a limited time "
+            + "(the actual amount of time is determined by your character's swimming skill and encumbrance level). As your "
+            + "character tires, the screen blinks blue as you sink and begin to drown. Your Vitality level will begin to drop; "
+            + "when it reaches zero, your character dies."
     };
 
     /// <summary>The entry's heading, as the scroll writes it.</summary>
@@ -147,13 +167,17 @@ public static class StatsHelp
             int c = PlayerData.sData != null ? (int)PlayerData.sData.playerClass : 0;
             text = c >= 0 && c < classLines.Length ? classLines[c] : "";
             break;
+        // Level: p. 20, 26, 20.
         case EEntry.Level:
-            text = "As you gain experience you rise in level, up to the 16th. As a higher-level character you become harder to "
-                + "kill (your Vitality rises) and you qualify to cast more powerful spells: your level, halved and rounded up, must "
-                + "equal or exceed the Circle of the spell. You always qualify for a skill bonus after you gain a new level.";
+            text = "At the start of the game, you are a first-level character. As you gain experience, however, you will rise to "
+                + "second level, third level and beyond (to a maximum of 16th level). As a higher-level character, you become harder "
+                + "to kill (your Vitality rises) and you qualify to cast more powerful spells. To cast a spell, your character "
+                + "level, halved and rounded up, must equal or exceed the Circle of the spell. You always qualify for a skill bonus "
+                + "after you gain a new character level, but you can sometimes receive skill bonuses between level increases.";
             break;
-        // The three attributes: the manual's tags of p. 30 say what each governs. What else they do, from the original's
-        // UW.EXE 0x81305 (player_compute, SKILLS.C) and 0x25406 (DoPlayerWeapon, COMBAT.C), the same in this version.
+        // The three attributes: the manual's words for each (p. 18), then ours: the tags of p. 30 say what each governs, and
+        // what else they do is the original's UW.EXE 0x81305 (player_compute, SKILLS.C) and 0x25406 (DoPlayerWeapon,
+        // COMBAT.C), the same in this version.
         case EEntry.Strength:
             text = "Your strength. It governs Attack, Defense, Unarmed, Sword, Axe, Mace and Missile. It sets how much you can "
                 + "carry, adds to your Vitality at every level, and adds to the damage of your blows.\n\n" + AttributeRange;
@@ -166,40 +190,63 @@ public static class StatsHelp
             text = "How smart your character is. It governs Mana, Lore and Casting. Your maximum Mana grows with both your "
                 + "Intellect and your Mana skill.\n\n" + AttributeRange;
             break;
+        // Vitality: p. 18; the second sentence is the manual's "when it reaches zero, your character dies" (p. 21, on
+        // drowning) with Vitality named; then p. 19, the reference card (its Healing, and its key to the screen's flasks),
+        // and p. 19 again.
         case EEntry.Vitality:
-            text = "The first number is your current Vitality, the second your maximum; when it reaches zero, you die. To regain "
-                + "lost Vitality, sleep or cast healing magic: Lesser Heal, Heal and Greater Heal. If the Vitality flask turns "
-                + "green, you are poisoned: poison gradually saps your vitality. One solution is an antidote potion, but the "
+            text = "Both Vitality and Mana are represented by two numbers - the first is your current score, and the second is "
+                + "your maximum score at the present time. When your Vitality reaches zero, your character dies. When you sleep, "
+                + "you regain lost Vitality and Mana points. The healing spells are Lesser Heal, Heal and Greater Heal, in order "
+                + "of the Vitality they restore. If the Vitality flask is green, you are poisoned. Being poisoned gradually saps "
+                + "your vitality, so you want to take care of it quickly. One solution is to find an antidote potion, but the "
                 + "resourceful adventurer can find other solutions.";
             break;
+        // Mana: p. 18, 26, 19. Left out after the failed attempt, "- you just waste some time": a failure takes no time, in
+        // the original either (cast_spell, RUNES.C, which also takes the Mana only after the roll).
         case EEntry.Mana:
-            text = "A measure of your magical energy: when you are out of Mana points, you can't cast spells. The cost of a spell "
-                + "is triple its Circle, so a spell of the First Circle costs 3 Mana. A failed attempt to cast a spell uses no "
-                + "Mana. Sleep restores it.";
+            text = "Mana is like health, except that it is a measure of your magical energy. When you are out of Mana points, you "
+                + "can't cast spells. The cost of a spell, in Mana points, is equal to triple the level of the spell - for example, "
+                + "a spell of the First Circle costs 3 Mana points to cast. In general, a failed attempt to cast a spell has no "
+                + "effect. You don't use up Mana points. When you sleep, you regain lost Vitality and Mana points.";
             break;
+        // Experience: p. 18, 20.
         case EEntry.Experience:
-            text = "Experience points are scored for exploring the Abyss, for slaying creatures which oppose you, and for "
-                + "accomplishing other noble tasks. With enough of them you rise in level, and qualify for a skill increase at a "
-                + "shrine.";
+            text = "To become a more powerful character in the game - and thus, more capable in combat or with magic, for "
+                + "instance - you must accumulate EXP (experience points). These points are scored for exploring the Abyss, for "
+                + "slaying creatures which oppose you, and for accomplishing other noble tasks. Increases in character level are "
+                + "automatic with sufficient increase in experience points.";
             break;
-        // The last two sentences: UW.EXE 0x81f8f (player_sleep, SKILLS.C) gives a full rest only on a bedroll and fed, and
-        // the sleep key sleeps on one carried (0x82345, player_key_sleep); Sleeping does the same.
+        // Condition: p. 19. The first sentence is the manual's without "the message tells you", the status report the
+        // panel's lines stand for here. Left out: putting out the lights before sleeping, which this version does itself
+        // (Sleeping). The last paragraph is ours: UW.EXE 0x81f8f (player_sleep, SKILLS.C) gives a full rest only on a bedroll
+        // and fed, and the sleep key sleeps on one carried (0x82345, player_key_sleep); Sleeping does the same.
         case EEntry.Condition:
-            text = "If you are hungry or tired, consider eating or sleeping. To sleep, {Sleep}, or use a bedroll: your sleep will "
-                + "be more restful. If you sleep on an empty stomach, you will recover fewer points. You will also sleep poorly if "
-                + "too close to the lairs of beasts, and they might surprise you in your sleep. Spells fade during sleep, and may "
-                + "have to be re-cast when you wake up.\n\n"
-                + "The sleep uses a bedroll by itself if you carry one; without one, it is never fully restful.";
+            text = "If your character is hungry or tired, you should consider sleeping or eating. When you sleep, you regain lost "
+                + "Vitality and Mana points. However, if you sleep on an empty stomach, your rest will be uneasy and you will "
+                + "recover fewer points. You will also sleep poorly if too close to the lairs of beasts, and they might surprise "
+                + "you in your sleep. {Sleep} Remember that spells fade after a time and may have to be re-cast when you wake "
+                + "up.\n\n"
+                + "Sleeping uses a bedroll by itself if you carry one; without one, your sleep is never fully restful.";
             break;
-        // The last two sentences: UW.EXE 0x816fd (mantra_advance, SKILLS.C) and 0x814e1 (get_skill); Skills.AdvanceSkills()
-        // and CanAdvanceSkill().
+        // Skill points: p. 20, whole sentences in its order but for "Skill increases", the manual's "Such increases" after its
+        // "Another way in which you progress is through raising your skill scores.", and the three mantras' lines without
+        // the manual's "some of your" (the user, 5 December 2026: the text ran off a screen 768 reference pixels high). The
+        // line on the points is ours, the panel's own. Left out for the paper's length: what is said on the level's entry or
+        // by each skill's tag and mantra lines. The last sentence is ours: UW.EXE 0x816fd (mantra_advance, SKILLS.C) and
+        // 0x814e1 (get_skill); Skills.AdvanceSkills() and CanAdvanceSkill().
         case EEntry.SkillPoints:
-            text = "Skills rise only through study and deep reflection: visit an ankh shrine, talk to it and chant a Mantra. You "
-                + "need a skill point for it, and you gain one with every new level, and sometimes between levels. Three Mantras "
-                + "are commonly known: Summ Ra improves some of your attack skills, Mu Ahm some of your magic skills, Om Cah some "
-                + "of your other skills. As you explore, you will learn Mantras that improve a single skill dramatically.\n\n"
-                + "Summ Ra draws from the Strength skills, Mu Ahm from the Intellect skills, Om Cah from the Dexterity skills. A "
-                + "skill never rises above twice the attribute that governs it, nor above 30, and it rises faster while it is "
+            text = "Skill increases only come as the result of study and deep reflection, and so you must visit an ankh shrine and "
+                + "recite the proper Mantra. Whenever you come upon a shrine, Talk to it. You always qualify for a skill bonus after "
+                + "you gain a new character level, but you can sometimes receive skill bonuses between level increases. The skill "
+                + "points count the bonuses you qualify for.\n\n"
+                + "Three Mantras are commonly known:\n"
+                + "<b>Summ Ra</b> - Improves attack skills.\n"
+                + "<b>Mu Ahm</b> - Improves magic skills.\n"
+                + "<b>Om Cah</b> - Improves other skills.\n"
+                + "However, as you explore the dungeon, you will learn Mantras that apply not to categories of skills, but to "
+                + "specific skills. Chant one of these Mantras and you will improve dramatically in the skill affected by the "
+                + "Mantra.\n\n"
+                + "A skill never rises above twice the attribute that governs it, nor above 30, and it rises faster while it is "
                 + "below that attribute.";
             break;
         default:
@@ -265,7 +312,11 @@ public static class StatsHelp
         _ => "Dexterity"
     };
 
-    /// <summary>The player's own keys and buttons for {Sleep} and {Track}, never the defaults.</summary>
+    /// <summary>
+    /// The player's own keys and buttons for {Sleep} and {Track}, never the defaults. {Sleep} is the manual's sentence
+    /// of p. 19, "To sleep, press F10 - or better yet, Use a bedroll (your sleep will be more restful).", with the
+    /// player's key or button; with none bound, only the bedroll.
+    /// </summary>
     private static string WriteBindings(string text)
     {
         if (text.IndexOf('{') < 0)
@@ -274,19 +325,22 @@ public static class StatsHelp
         }
 
         bool pad = GameInput.LastActiveDevice == GameInputDevice.Gamepad;
-        string sleep;
+        string sleepKey;
         string track;
         if (pad)
         {
-            sleep = "hold " + GameBindings.PadText(GameActions.PadWorld.Sleep);
+            sleepKey = "hold " + GameBindings.PadText(GameActions.PadWorld.Sleep);
             track = "Press " + GameBindings.PadText(GameActions.PadWorld.Track) + " to use it.";
         }
         else
         {
-            sleep = GameBindings.IsBound(GameActions.KeysWorld.Sleep) ? "press " + GameBindings.KeyText(GameActions.KeysWorld.Sleep) : "sleep";
+            sleepKey = GameBindings.IsBound(GameActions.KeysWorld.Sleep) ? "press " + GameBindings.KeyText(GameActions.KeysWorld.Sleep) : null;
             track = GameBindings.IsBound(GameActions.KeysWorld.Track) ? "Press " + GameBindings.KeyText(GameActions.KeysWorld.Track) + " to use it." : "";
         }
 
+        string sleep = sleepKey != null
+            ? "To sleep, " + sleepKey + " - or better yet, Use a bedroll (your sleep will be more restful)."
+            : "To sleep, Use a bedroll (your sleep will be more restful).";
         return text.Replace("{Sleep}", sleep).Replace("{Track}", track).TrimEnd();
     }
 

@@ -65,6 +65,8 @@ public class HelpScroll
     // how long the shown text wants the paper, measured when it is drawn
     private float wantedHeight;
     private float alpha;
+    // the last key whose text did not fit, logged once
+    private int loggedCut = -1;
 
     private static Color[] source;
     private static int sourceVersion = -1;
@@ -149,15 +151,22 @@ public class HelpScroll
         float x = rightOfAnchor ? anchor.xMax + Gap : anchor.x - Gap - width;
         float top = anchor.y;
         float paperTop = top + rollHeight / 2;
-        float maxPaper = MaxPaperRows * ScaleY;
+        // never below the screen's bottom: at 1366 x 768 and under, the screen is only 768 reference pixels high, and a
+        // long text would carry the bottom roll off it (mod 2060); the text is then cut where the paper ends, and logged
+        float maxPaper = Mathf.Min(MaxPaperRows * ScaleY, UiScale.Height - PlayerPanelState.PanelMargin - top - rollHeight);
 
         // how long the text wants the paper
         float textWidth = width - TextLeft - TextRight;
         float headingHeight = headingStyle.CalcSize(new GUIContent(heading)).y;
         float tagHeight = tag != null ? tagStyle.CalcSize(new GUIContent(tag)).y : 0;
         float bodyHeight = textStyle.CalcHeight(new GUIContent(body), textWidth);
-        wantedHeight = Mathf.Min(maxPaper,
-            rollHeight / 2 + TextTop + headingHeight + tagHeight + 0.5f * TextSize + bodyHeight + TextBottom + rollHeight / 2);
+        float fullHeight = rollHeight / 2 + TextTop + headingHeight + tagHeight + 0.5f * TextSize + bodyHeight + TextBottom + rollHeight / 2;
+        wantedHeight = Mathf.Min(maxPaper, fullHeight);
+        if (fullHeight > maxPaper && loggedCut != shown)
+        {
+            loggedCut = shown;
+            Debug.Log($"[HelpScroll] text cut: '{heading}' wants {fullHeight:F0} reference pixels of paper, the screen leaves {maxPaper:F0}");
+        }
 
         Color oldColour = GUI.color;
         GUI.color = new Color(1, 1, 1, alpha);

@@ -1,6 +1,7 @@
 /// <summary>
 /// What the help scroll tells of a spell on the spell list and of a rune on the rune panel (mod 1940): the printed
-/// manual's description of each spell (p. 28-29) and the meaning of each rune (p. 32). Players today do not read the
+/// manual's description of each spell (p. 28-29), word for word where it holds in this game, and the meaning of each
+/// rune (p. 32). Players today do not read the
 /// manual, and the original shows neither in the game.
 /// </summary>
 /// <remarks>
@@ -36,75 +37,99 @@ public static class SpellHelp
 
     /// <summary>
     /// By the spell's place in block 6 of the strings file, from 256, six a circle: the order of the game, not the
-    /// manual's alphabetical one. The manual's line where it holds, and otherwise what the spell does here: each was
-    /// read against the original and against this game, and where the two differ, by choice or by a defect still
-    /// open, the line tells what the player will see. A fix that changes a spell changes its line too. The kind is
-    /// this game's: the manual's "permanent" is not a kind, and some spells it calls targeted take no aim here. How
-    /// long a spell lasts is not in its line but in the tag, from the spell's own duration (<see cref="HowLong"/>).
+    /// manual's alphabetical one. The manual's line word for word where it holds (its kind, in brackets there, is in
+    /// the tag here); where it does not, by choice or by a defect still open, the line keeps as much of the manual's
+    /// wording as is true and tells the rest as the player will see it, and a comment says what changed. A fix that
+    /// changes a spell changes its line too. The kind is this game's: the manual's "permanent" is not a kind, and some
+    /// spells it calls targeted take no aim here. How long a spell lasts is in the tag, from the spell's own duration
+    /// (<see cref="HowLong"/>); the manual's "Briefly" stays where the tag agrees with it.
     /// </summary>
     private static readonly Line[] lines =
     {
         // First Circle
-        new(Duration, "Lights up the darkness around you."),
+        new(Duration, "Illuminates a darkened area."),
+        // the manual: "Has the same effect as wearing a suit of head-to-toe armor."; here it takes a little off every
+        // blow, and nothing with the option off (OptionLine)
         new(Duration, "Softens every blow you take a little."),
-        new(Targeted, "Fires a magic arrow where you aim."),
-        new(Instantaneous, "Creates a piece of food on the ground before you."),
-        new(Duration, "Makes you much quieter, so creatures are less likely to hear you."),
+        new(Targeted, "Fires a magic arrow at your opponent."),
+        // the manual: "Causes a fine bounty of food to appear."; it is one piece
+        new(Instantaneous, "Causes a piece of food to appear on the ground before you."),
+        // the manual: "Briefly prevents you from making any noise, making it ..."; it is not silence
+        new(Duration, "Briefly makes you much quieter, making it less likely that creatures will notice you."),
         Secret(Duration, "Lets you jump much farther, unless you carry too much."),
         // Second Circle
         Secret(Instantaneous, "Weakens the creatures just ahead of you for a little while: they strike and defend themselves less well."),
-        new(Duration, "Slows your falls, so that you land unhurt."),
-        new(Instantaneous, "Heals some of your wounds."),
-        new(Instantaneous, "Tells how many creatures are about and where, even unseen ones; with skill, what they are."),
-        new(Instantaneous, "May frighten the hostile creatures around you into flight."),
-        new(Instantaneous, "Places a rune ahead that wounds the first hostile creature to cross it, and warns you."),
+        new(Duration, "Briefly allows you to float in the air like a feather."),
+        new(Instantaneous, "Heals your minor wounds."),
+        // the second sentence is ours, what the message tells
+        new(Instantaneous, "Reveals the presence of hidden or unperceived enemies. It tells how many creatures are about and where; with skill, what they are."),
+        // the manual: "May cause an opponent to lose heart and flee."; here every hostile creature around
+        new(Instantaneous, "May cause the hostile creatures around you to lose heart and flee."),
+        // the manual: "Places an enchantment in an area which will report if anything disturbs it."; here only a hostile
+        // creature does, and it is wounded
+        new(Instantaneous, "Places an enchantment in the area ahead which will report if a hostile creature disturbs it, and wound the first one that does."),
         // Third Circle
-        new(Duration, "Makes you twice as fast as your enemies."),
-        new(Duration, "Makes you harder to see, though not invisible."),
-        new(Duration, "Lets you see in the dark without torch or candle."),
-        new(Targeted, "Hurls a bolt of lightning where you aim."),
-        new(Targeted, "Spikes shut the door you aim at."),
+        new(Duration, "Slows down your enemies relative to your speed."),
+        new(Duration, "Briefly obscures you, so you might remain unseen."),
+        new(Duration, "Allows you to see without benefit of torch or candle."),
+        new(Targeted, "Hurls a bolt of arcane energy at your opponent."),
+        new(Targeted, "Spikes a door."),
         Secret(Duration, "Toughens your skin, so that every blow you take does less harm."),
         // Fourth Circle
         Secret(Duration, "Lets you walk on water."),
-        new(Instantaneous, "Heals a good part of your wounds at once."),
-        new(Duration, "Lets you rise and sink at will."),
-        new(Instantaneous, "Strikes one creature ahead with a dose of venom."),
+        new(Instantaneous, "Heals you of grievous wounds."),
+        new(Duration, "Briefly allows you to rise vertically into the air."),
+        new(Instantaneous, "Poisons your opponent with toxic venom."),
+        // with the option Partial resistances off, as in the original; on, the manual's line (OptionLine)
         new(Duration, "Shields you from fire."),
-        new(Instantaneous, "Disarms the traps on the objects around you."),
+        // the manual: "Negates the targeted snare."; here it takes no aim and reaches the traps around you
+        new(Instantaneous, "Negates the snares on the objects around you."),
         // Fifth Circle
-        new(Targeted, "Hurls a mighty fireball where you aim; it bursts where it strikes."),
+        // the second sentence is ours
+        new(Targeted, "Hurls a mighty flaming missile at your opponent. It bursts where it strikes."),
         Secret(Instantaneous, "Destroys the undead creatures just ahead of you."),
-        new(Targeted, "Reveals for good the enchantment of the object you aim at."),
-        new(Duration, "Arrows, bolts, stones and magic arrows cannot harm you; fire and lightning still can."),
-        new(Targeted, "Unlocks a door or chest within your reach; the strongest locks resist it."),
-        new(Instantaneous, "Cures you at once of any poison."),
+        new(Targeted, "Reveals the true nature of the object on which you cast the spell."),
+        // the second sentence is ours: the manual calls a fireball a missile too
+        new(Duration, "Renders you invulnerable to missiles. Fire and lightning can still harm you."),
+        // the second sentence is ours
+        new(Targeted, "Unlocks a locked door or chest. It must be within your reach, and the strongest locks resist it."),
+        new(Instantaneous, "Acts as an antidote to any poison."),
         // Sixth Circle
-        new(Instantaneous, "Restores you to full health."),
+        new(Instantaneous, "Brings you back to your original vigor (full Vitality)."),
         Secret(Instantaneous, "Sends bursts of lightning crackling across the area ahead of you."),
-        new(Instantaneous, "Takes you at once to your moonstone, wherever you left it."),
-        new(Instantaneous, "Holds the creatures just ahead of you in place until they are struck."),
-        new(Duration, "Lights the dungeon brightly around you."),
-        new(Duration, "Lets you take and use things from afar."),
+        new(Instantaneous, "Allows you to travel instantly to a moonstone."),
+        // the manual: "Prevents target from moving."; here every creature just ahead, until struck
+        new(Instantaneous, "Prevents the creatures just ahead of you from moving, until they are struck."),
+        // the manual goes on "for extended periods of time": here it lasts less than Light
+        new(Duration, "Provides bright illumination."),
+        new(Duration, "Allows you to pick up a single item and use it from a distance."),
         // Seventh Circle
-        new(Duration, "Lets you fly, then glide gently to the ground."),
+        new(Duration, "Allows you to fly through the air for a time, and then glide gently to the ground."),
+        // ours: the manual's "Causes the ensorcelled being to fight the last enemy he or she saw you attack." is one
+        // creature and no more
         new(Instantaneous, "Makes the creatures just ahead of you your allies for a while: they fight the foes you strike, and resent being used or robbed."),
         Secret(Instantaneous, "Calls up a creature of a kind you have met, to fight on your side."),
-        new(Duration, "Makes you nearly impossible to see; creatures can still hear you."),
-        new(Instantaneous, "Sets the creatures just ahead of you staggering about as if drunk until they are struck."),
-        new(Instantaneous, "Reveals hidden things and concealed exits around you."),
+        // the second sentence is ours
+        new(Duration, "Causes you to become nearly impossible to see. Creatures can still hear you."),
+        // the second sentence is ours
+        new(Instantaneous, "Causes foes to act as if drunk. It affects the creatures just ahead of you, until they are struck."),
+        new(Instantaneous, "Reveals hidden objects and concealed exits from current location."),
         // Eighth Circle
-        new(Duration, "Hardens your skin against blows."),
-        new(Instantaneous, "Shakes the ground and brings rocks down around you, hurting and frightening the creatures nearby."),
-        new(Duration, "Your sight leaves your body and roams the level from above; your body stays behind."),
-        new(Instantaneous, "Sends bursts of flame raging across the area ahead of you."),
-        new(Duration, "Stops every creature but you."),
+        // the manual: "Greatly increases your resistance to damage."; here blows only, and nothing with the option off
+        new(Duration, "Greatly increases your resistance to damage from blows."),
+        // the second sentence is ours
+        new(Instantaneous, "Causes the ground to quake and rocks to burst. Rocks fall around you, hurting and frightening the creatures nearby."),
+        // the second sentence is ours
+        new(Duration, "Allows you to see the world from a bird's-eye view. Your body stays behind."),
+        new(Instantaneous, "Casts multiple flaming missiles into the area."),
+        // the manual: "Stops the flow of time for all but you."; here missiles fly on
+        new(Duration, "Stops the flow of time for every creature but you."),
         Secret(Instantaneous, "Brings an end to everything: every creature and every thing, all you carry and your runes too."),
     };
 
     // Lines that change with an option of the game: the shield spells soak nothing with it off, as in the original
     // (PlayerInput.ShieldSpellsSoak), and Resist Fire stops all fire with the partial resistances off
-    // (PlayerInput.PartialResistances).
+    // (PlayerInput.PartialResistances); on, it is the manual's partial resistance.
     private const int ResistBlows = 257;
     private const int ThickSkin = 273;
     private const int ResistFire = 278;
@@ -120,16 +145,18 @@ public static class SpellHelp
         case IronFlesh:
             return PlayerInput.ShieldSpellsSoak ? text : NoSoak;
         case ResistFire:
-            return PlayerInput.PartialResistances ? "Shields you from most of the harm of fire." : text;
+            return PlayerInput.PartialResistances ? "Briefly grants a partial resistance to damage from flame." : text;
         default:
             return text;
         }
     }
 
     // What the manual's p. 27 says of the duration and the targeted spells, as this game has it, closing each spell
-    // of the kind. A fourth duration spell takes the place of one already running, so "three at once" is not said.
-    private const string DurationRule = "Its symbol stays by the rune shelf while it lasts; click the symbol to end the spell.";
-    private const string TargetedRule = "Aimed after casting: its Mana is spent only when you release it, and it can be put away for nothing.";
+    // of the kind: its words, but the symbol's place (left of the compass there) and the singular. A fourth duration
+    // spell takes the place of one already running, so the manual's "more than three" is not said; and an aimed spell
+    // can be put away for nothing, which the manual does not say.
+    private const string DurationRule = "Its symbol appears by the rune shelf while it lasts; you can dispel it by clicking its symbol.";
+    private const string TargetedRule = "It must be targeted like a missile weapon, and does not require Mana until it is released; it can be put away for nothing.";
 
     private const string UnknownText = "Effects unknown.";
 
