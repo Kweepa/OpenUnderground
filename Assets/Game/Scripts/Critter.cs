@@ -2875,8 +2875,10 @@ public class Critter : UUObject
         case EState.ProjectileAttack:
             slot = crit.frameCount[5] > 0 ? 5 : 1;
             travelSinceShot = 0.0f;
-            // the spell first: a caster's clip follows it (Caster.ChangeAnimation())
-            castSpell = forcedCastSpell >= 0 ? forcedCastSpell : ChooseCastSpell();
+            // the spell first: a caster's clip follows it (Caster.ChangeAnimation()). Not for a slinger,
+            // whose shot is a stone: its row's spell bytes are 0, which is Light, and a cast of it took
+            // the place of the stone.
+            castSpell = Slings ? -1 : forcedCastSpell >= 0 ? forcedCastSpell : ChooseCastSpell();
             forcedCastSpell = -1;
             ChangeAnimation("ProjectileAttack");
             stateTime = 1.0f; // when the projectile is generated
