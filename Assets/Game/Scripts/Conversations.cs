@@ -353,14 +353,19 @@ public partial class Conversation
                     break;
                 case "npc_attitude":
                     // Above 3 is an ally, friendly: UW.EXE 0x70892 (update_converse_data, CONVVARS.C)
+                    // (an ally made so keeps the attitude it had for the alliance's end, Critter.BeginAlliance();
+                    // an ally the script brings to 3 or below is one no more, Critter.EndAllianceAt())
                     if (val > 3)
                     {
+                        if (!npc.playerAlly)
+                        {
+                            npc.BeginAlliance(npc.attitude);
+                        }
                         npc.attitude = Critter.EAttitude.Friendly;
-                        npc.playerAlly = true;
                     }
                     else
                     {
-                        npc.attitude = (Critter.EAttitude)val;
+                        npc.EndAllianceAt((Critter.EAttitude)val);
                     }
                     break;
                 case "npc_gtarg":
@@ -862,14 +867,7 @@ public partial class Conversation
             return 0;
         }
 
-        if (obj.conversationHandle <= 0)
-        {
-            PlayerData.sData.lastConversationHandle = PlayerData.sData.lastConversationHandle >= short.MaxValue
-                ? 1 : PlayerData.sData.lastConversationHandle + 1;
-            obj.conversationHandle = PlayerData.sData.lastConversationHandle;
-        }
-
-        return (short)obj.conversationHandle;
+        return (short)obj.PersistentHandle();
     }
 
     private UUObject ObjectFromHandle(int handle)
@@ -1261,8 +1259,14 @@ public partial class Conversation
                 if (npc.GivesInToDemand(attitude))
                 {
                     AddDelayedText(MakeSubstitutions(accept));
+                    if (npc.playerAlly)
+                    {
+                        // An ally keeps its attitude through the talk and remembers the theft when the alliance
+                        // ends, two steps down (Critter.EndAlliance()): the user's rule of 5 December 2026.
+                        npc.RobbedWhileAlly();
+                    }
                     // one step down, to hostile at the lowest: UW.EXE 0x6b84a (do_demand, BARTER.C)
-                    if (attitude > 0)
+                    else if (attitude > 0)
                     {
                         SetNpcAttitude(attitudeId, (Critter.EAttitude)(--attitude));
                     }

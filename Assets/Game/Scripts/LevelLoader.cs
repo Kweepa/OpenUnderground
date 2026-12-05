@@ -655,6 +655,13 @@ public class LevelLoader : MonoBehaviour
         // Check if level was already loaded before calling LoadLevelGeometry
         bool wasAlreadyLoaded = (levels[level] != null);
 
+        // Back on a level, no creature there is the player's ally any more (UW.EXE 0x70c05, up_crit,
+        // CRITTIME.C, run for each of them by do_level_hacks, GAMEWRAP.C).
+        if (wasAlreadyLoaded)
+        {
+            Critter.EndAlliances(level);
+        }
+
         // The first time this character sets foot on a level, the game saves for him. Asking here
         // covers every way in - a new game, a stair, a teleport - because all of them come through
         // this method, while loading a save does not: that path goes to EnsureLevelsInitialized.

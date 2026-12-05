@@ -88,7 +88,7 @@ public static class SpellHelp
         new(Duration, "Lets you take and use things from afar."),
         // Seventh Circle
         new(Duration, "Lets you fly, then glide gently to the ground."),
-        new(Instantaneous, "Turns the creatures just ahead of you against the last foe you fought; with no fight, they stop attacking you."),
+        new(Instantaneous, "Makes the creatures just ahead of you your allies for a while: they fight the foes you strike, and resent being used or robbed."),
         Secret(Instantaneous, "Calls up a creature of a kind you have met, to fight on your side."),
         new(Duration, "Makes you nearly impossible to see; creatures can still hear you."),
         new(Instantaneous, "Sets the creatures just ahead of you wandering aimlessly for a little while."),

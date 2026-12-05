@@ -177,7 +177,10 @@ public class WeaponBase : UUObject
     /// The thing the player's swing lands on: the best placed of what is in front of him that his
     /// line of sight meets in height, and in <paramref name="aimedPart"/> the body part it meets and
     /// in <paramref name="aimedPoint"/> where (<see cref="Utils.AimAtBody"/>). A blow aimed over a
-    /// rat or under a bat meets nothing. On a gamepad the bodies count a little taller.
+    /// rat or under a bat meets nothing. On a gamepad the bodies count a little taller. The swing passes
+    /// over the player's allies when anything else is there to strike, as the original's does
+    /// (UW.EXE 0x24493, set_hitobj, COMBAT.C: the blow's search skips an ally of the player's unless it
+    /// is all there is).
     /// </summary>
     private UUObject FindObjectToDamage(float maxDistance, out EBodyPart aimedPart, out Vector3 aimedPoint)
     {
@@ -185,6 +188,10 @@ public class WeaponBase : UUObject
         float bestCost = 0.0f;
         float bestShare = 0.5f;
         aimedPoint = Vector3.zero;
+        UUObject bestAlly = null;
+        float bestAllyCost = 0.0f;
+        float bestAllyShare = 0.5f;
+        Vector3 bestAllyPoint = Vector3.zero;
         float margin = GameInput.LastActiveDevice == GameInputDevice.Gamepad ? Utils.AimMargin : 0.0f;
 
         // doors are marked Environment so things collide with them. need to gather them anyway
@@ -243,7 +250,17 @@ public class WeaponBase : UUObject
                     {
                         float dot = Vector3.Dot(direction, PlayerObject.Player.mainCamera.transform.forward);
                         float cost = Mathf.Pow(dot, 1.0f) * (20.0f - distance);
-                        if (cost > bestCost)
+                        if (obj is Critter { playerAlly: true })
+                        {
+                            if (cost > bestAllyCost)
+                            {
+                                bestAlly = obj;
+                                bestAllyCost = cost;
+                                bestAllyShare = share;
+                                bestAllyPoint = point;
+                            }
+                        }
+                        else if (cost > bestCost)
                         {
                             best = obj;
                             bestCost = cost;
@@ -253,6 +270,12 @@ public class WeaponBase : UUObject
                     }
                 }
             }
+        }
+        if (best == null && bestAlly != null)
+        {
+            best = bestAlly;
+            bestShare = bestAllyShare;
+            aimedPoint = bestAllyPoint;
         }
         aimedPart = best != null ? Utils.AimedBodyPart(bestShare, Random.value) : EBodyPart.Torso;
         return best;
@@ -1051,7 +1074,6 @@ public class WeaponBase : UUObject
                     if (critter != null)
                     {
                         critter.StruckByPlayer();
-                        PlayerObject.Player.SetLastEngagedInCombat(critter);
                         
                         // If attack succeeded but did zero damage, ensure enemy reacts if facing player
                         if (damage == 0)

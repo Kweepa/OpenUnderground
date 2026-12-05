@@ -148,30 +148,6 @@ public class PlayerObject : MonoBehaviour
         }
     }
 
-    public void SetLastEngagedInCombat(Critter critter)
-    {
-        // find nearby enemies and set this on them
-        int layerMask = 1 << LayerMask.NameToLayer("Characters");
-        int count = Physics.OverlapSphereNonAlloc(transform.position, 10.0f, cachedColliders, layerMask);
-        for (int i = 0; i < count; i++)
-        {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
-            {
-                Critter otherCritter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (otherCritter != critter)
-                {
-                    otherCritter.playerLastEngagedInCombat = critter;
-                    if (otherCritter.playerAlly)
-                    {
-                        // immediately attack this
-                        otherCritter.attackTarget = critter;
-                    }
-                }
-            }
-        }
-    }
-
     /// <summary>
     /// What a monster's attack roll is made against. Armour is deliberately not part of it: the
     /// original keeps this number as the Defense skill plus half the skill of the weapon in hand
@@ -1823,6 +1799,7 @@ public class PlayerObject : MonoBehaviour
             PlayerData.sData.gameTime += Time.deltaTime;
             PlayerData.sData.playTime += Time.deltaTime;
             Repopulation.Update();
+            Critter.UpdateAllyFade();
         }
 
         if (cachedCharacterController != null)

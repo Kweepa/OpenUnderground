@@ -3523,9 +3523,10 @@ public class Magic : MonoBehaviour
                 // not a dying creature: fear sent it from Die to flight, and it died a second time (fix 400)
                 if (critter != null && critter.IsDamageable()
                     && (critter.attitude is Critter.EAttitude.Upset or Critter.EAttitude.Hostile)
-                    && !critter.SavesAgainstMagic())
+                    && !ResistsSpell(critter))
                 {
                     critter.CreateFear();
+                    ParticleSpawner.SpawnSpellEffect(critter);
                 }
             }
         }
@@ -4175,7 +4176,6 @@ public class Magic : MonoBehaviour
             target.TryDamage(Utils.DiceRoll(PoisonDieFaces, PoisonDice), Skills.ESkillTestResult.Success,
                 Resistance.Poison | Resistance.Magic);
             target.StruckByPlayer();
-            PlayerObject.Player.SetLastEngagedInCombat(target);
         }
     }
 
@@ -4292,9 +4292,10 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable() && !critter.SavesAgainstMagic())
+                if (critter != null && critter.IsDamageable() && !ResistsSpell(critter))
                 {
                     critter.TryParalyze();
+                    ParticleSpawner.SpawnSpellEffect(critter);
                 }
             }
         }
@@ -4316,8 +4317,9 @@ public class Magic : MonoBehaviour
                 {
                     critter.TryCurse();
 
-                    // Ours: the curse shows on the creature, with the glow and runes of Name Enchantment
-                    ParticleSpawner.SpawnParticle(EParticleType.MagicNameEnchantment, col.bounds.center);
+                    // Ours: the curse shows on the creature, with the lights of the other spells that take on
+                    // one (the user's choice of 5 December 2026; before, the glow and runes of Name Enchantment)
+                    ParticleSpawner.SpawnSpellEffect(critter);
                 }
             }
         }
@@ -4464,6 +4466,23 @@ public class Magic : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Whether the creature saves against the player's spell (Critter.SavesAgainstMagic()), saying so in the
+    /// message scroll: a line of ours, the user's rule of 5 December 2026, since the original's resisted Cause Fear,
+    /// Paralyze, Confusion or Ally passes in silence (UW.EXE 0x34c29, hit_critter_goal, and 0x34c98, sp_charm, SPELLS.C).
+    /// </summary>
+    private static bool ResistsSpell(Critter critter)
+    {
+        if (!critter.SavesAgainstMagic())
+        {
+            return false;
+        }
+
+        string name = critter.GetLookName();
+        Messages.Add(char.ToUpper(name[0]) + name.Substring(1) + " resists your spell.");
+        return true;
+    }
+
     private void CastAlly()
     {
         // find enemies around and have them ally with the player
@@ -4477,9 +4496,17 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable() && !critter.SavesAgainstMagic())
+                if (critter != null && critter.IsDamageable())
                 {
-                    critter.TryAlly();
+                    if (ResistsSpell(critter))
+                    {
+                        critter.ResistedAlly();
+                    }
+                    else
+                    {
+                        critter.TryAlly();
+                        ParticleSpawner.SpawnSpellEffect(critter);
+                    }
                 }
             }
         }
@@ -4498,9 +4525,10 @@ public class Magic : MonoBehaviour
             if (col is CharacterController)
             {
                 Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable() && !critter.SavesAgainstMagic())
+                if (critter != null && critter.IsDamageable() && !ResistsSpell(critter))
                 {
                     critter.TryConfuse();
+                    ParticleSpawner.SpawnSpellEffect(critter);
                 }
             }
         }
@@ -4569,8 +4597,13 @@ public class Magic : MonoBehaviour
                         obj.x = Tile.GetSubTileX(spawnPos.x);
                         obj.y = Tile.GetSubTileY(spawnPos.z);
 
-                        obj.attitude = Critter.EAttitude.Hostile;
-                        obj.playerAlly = true;
+                        // Mellow and the player's ally, as the original's (UW.EXE 0x351e5, creat_spell,
+                        // SPELLS.C, after creature_obj_init, CREATURE.C): it fights the creatures he
+                        // strikes at any attitude (Critter.AllyJoinsFight()). It was hostile here,
+                        // and looked it, because only a hostile creature went to a fight.
+                        obj.attitude = Critter.EAttitude.Mellow;
+                        obj.summonedByPlayer = true;
+                        obj.BeginAlliance(Critter.EAttitude.Mellow);
 
                         ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, spawnPos);
                     }
