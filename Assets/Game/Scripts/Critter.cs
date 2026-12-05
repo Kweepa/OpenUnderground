@@ -85,11 +85,17 @@ public class CritterSaveData : UUObjectSaveData
     public float animatorSpeed;
     public string currentAnimation; // Bookkeeping variable for current animation name
     
-    // Status effect timers
+    // Status effect timers. The two clocks of Paralyze and Confusion are read only from an older save: the
+    // spells now hold until the creature is struck (Critter.paralyzed, Critter.confused).
     public float paralyzeTime;
     public float confusionTime;
+    public bool paralyzed;
+    public bool confused;
     public float curseTime;
     public float damagedTimer;
+
+    // A guard confused off its post walks back to it (Critter.returnToPost): absent in an older save, so false.
+    public bool returnToPost;
     
     // State machine variables
     public bool actionDone;
@@ -277,7 +283,14 @@ public class Critter : UUObject
 
     public CutscenePlayer tyballDeath;
 
-    private float confusionTime;
+    // Confused: it staggers about (DrunkWalk()) until it, or one of its kind within hearing, is struck
+    // (EndMindSpells()), as the original's Confusion holds (UW.EXE 0x34d13, sp_confusion, SPELLS.C; UW.EXE
+    // 0x1b8fa, critter_mv, AI.C). Saved.
+    private bool confused;
+
+    // A creature that holds a post (HoldsPost()) and was confused off it: once the confusion is over, it
+    // walks back to its post and faces the way it was placed (WalkBackToPost()). Ours.
+    private bool returnToPost;
 
     private float curseTime;
     private float curseMultiplier = 1.0f;
@@ -587,7 +600,6 @@ public class Critter : UUObject
     private bool OutOfPackAlarm => honourDeafToPackAlarm && deafToPackAlarm;
 
     public float walkSpeed = 1.0f; // 0.6 on the ghoul, 1.25 on the outcast
-    public float confusedSpeed = 2.0f;
     public float runSpeed = 3.0f;
     public float fleeSpeed = 4.0f;
 
@@ -966,6 +978,12 @@ public class Critter : UUObject
 
     Vector3 GetLookahead(float a)
     {
+        // No way left to look along: straight ahead (a state entered without a path threw here every frame, fix 497)
+        if (path == null || path.Count == 0)
+        {
+            return transform.position + a * transform.forward;
+        }
+
         Vector3 to = path[0] - transform.position;
         float d = to.magnitude;
         if (d > a)
@@ -1742,6 +1760,12 @@ public class Critter : UUObject
 
     bool MoveAlongPath(float moveSpeed, float doneDistance)
     {
+        // No way left: there already (fix 497)
+        if (path == null || path.Count == 0)
+        {
+            return true;
+        }
+
         bool done = false;
         bool climbFirst = false;
         Vector3 off = path[0] - transform.position;
@@ -2846,7 +2870,18 @@ public class Critter : UUObject
             break;
         case EState.Wander:
             wallRubTime = 0.0f;
-            if (confusionTime > 0.0f || returningHome)
+            if (confused)
+            {
+                // The drunken walk picks its own clip, walking or standing (DrunkWalk()).
+                slot = 128;
+                drunkTick = 0.0f;
+                drunkStanding = false;
+                drunkFrame = 0;
+                drunkBumped = false;
+                drunkYaw = transform.eulerAngles.y;
+                ChangeAnimation("Walk");
+            }
+            else if (returningHome)
             {
                 ChangeAnimation("Run");
             }
@@ -4385,7 +4420,7 @@ public class Critter : UUObject
     /// </summary>
     private bool OutOfHomeZoneAfterPlayer()
     {
-        return attitude == EAttitude.Hostile && !playerAlly && !awareOfPlayer && confusionTime <= 0.0f
+        return attitude == EAttitude.Hostile && !playerAlly && !awareOfPlayer && !confused
                && goal != EGoal.AwaitConversation && type != EObjectType.SlasherOfVeils && OutsideHomeZone();
     }
 
@@ -4506,7 +4541,7 @@ public class Critter : UUObject
 
     private bool CheckIdleToCombat()
     {
-        if (confusionTime > 0.0f)
+        if (confused)
         {
             return false;
         }
@@ -4838,11 +4873,6 @@ public class Critter : UUObject
                 attackTarget = null;
             }
 
-            if (confusionTime > 0.0f)
-            {
-                confusionTime -= Time.deltaTime;
-            }
-
             if (curseTime > 0.0f)
             {
                 curseTime -= Time.deltaTime;
@@ -4883,7 +4913,7 @@ public class Critter : UUObject
             if (returningHome && HomeDistance() <= runHomeHalfway)
             {
                 returningHome = false;
-                if (state == EState.Wander && confusionTime <= 0.0f)
+                if (state == EState.Wander && !confused)
                 {
                     ChangeAnimation("Walk");
                 }
@@ -4911,7 +4941,7 @@ public class Critter : UUObject
 
             // A flight, and a cornered creature that the player has stepped back from: it runs once he
             // is more than two tiles off, unless it can shoot him (UW.EXE 0x19f76).
-            if (perceptionTick && paralyzeTime <= 0.0f)
+            if (perceptionTick && !paralyzed)
             {
                 if (state is EState.TurnToFlee or EState.Flee)
                 {
@@ -4926,9 +4956,8 @@ public class Critter : UUObject
             }
         }
 
-        if (paralyzeTime > 0.0f)
+        if (paralyzed)
         {
-            paralyzeTime -= Time.deltaTime;
             if (cachedAnimator != null)
             {
                 cachedAnimator.speed = 0.0f;
@@ -4993,6 +5022,12 @@ public class Critter : UUObject
                 {
                     // just idle
                     AdvanceAnim(0.8f);
+                }
+                else if (confused)
+                {
+                    // Confused, whatever its goal, a guard's included: the original's Confusion gives goal 2
+                    // (UW.EXE 0x34d13, sp_confusion, SPELLS.C; fix 497).
+                    SetState(EState.Wander);
                 }
                 else if (goal == EGoal.AwaitConversation && WaitingTalkerStarts())
                 {
@@ -5098,7 +5133,7 @@ public class Critter : UUObject
                         SetState(EState.CombatIdle);
                     }
                 }
-                else if (AdvanceAnim(0.8f) || confusionTime > 0.0f) // removed check for upset (want to see fidgets)
+                else if (AdvanceAnim(0.8f)) // removed check for upset (want to see fidgets)
                 {
                     // A free wanderer has no home to go back to: where it rests out of its zone, after a
                     // chase or a look, becomes its home, and it wanders there.
@@ -5117,7 +5152,7 @@ public class Critter : UUObject
                             RunHome();
                         }
                     }
-                    else if (goal != EGoal.Stand7 && goal != EGoal.Stand0 && goal != EGoal.Stand11 && goal != EGoal.Stand12 && goal != EGoal.AwaitConversation)
+                    else if (!HoldsPost())
                     {
                         // try a wander
                         Tile target = FindWanderPoint();
@@ -5130,6 +5165,10 @@ public class Critter : UUObject
                             //path[path.Count - 1] += new Vector3( Random.Range( -1.0f, 1.0f ), 0.0f, Random.Range( -1.0f, 1.0f ) );
                             SetState(EState.TurnToWander);
                         }
+                    }
+                    else if (returnToPost)
+                    {
+                        WalkBackToPost();
                     }
                 }
                 else
@@ -5176,9 +5215,15 @@ public class Critter : UUObject
                 break;
             case EState.Wander:
                 TryCloseDoorIfTrapped();
+                if (confused)
+                {
+                    DrunkWalk();
+                    break;
+                }
+
                 // A creature given a target, an ally or one an ally struck, leaves its wander to fight
                 // at any attitude (EngageTarget() does it at once; a load can leave one here).
-                if (attackTarget != null && confusionTime <= 0.0f)
+                if (attackTarget != null)
                 {
                     SetState(EState.Idle);
                     break;
@@ -5187,7 +5232,7 @@ public class Critter : UUObject
                 // Interrupt wander if hostile and can see player (confused critters keep wandering erratically).
                 // Player allies without a target yet should keep wandering instead of snapping to Idle.
                 // A creature milling about because it found no way to the player keeps wandering.
-                if (attitude == EAttitude.Hostile && confusionTime <= 0.0f && !chaseBlocked && !returningHome
+                if (attitude == EAttitude.Hostile && !chaseBlocked && !returningHome
                     && !(playerAlly && attackTarget == null) && IdleNoticesPlayer())
                 {
                     SetState(EState.Idle);
@@ -5196,15 +5241,15 @@ public class Critter : UUObject
 
 
                 // Interrupt wander if theft was detected
-                if (theftDetectedTimer > 0.0f && confusionTime <= 0.0f)
+                if (theftDetectedTimer > 0.0f)
                 {
                     SetState(EState.Idle);
                     break;
                 }
 
-                AdvanceAnim(confusionTime > 0.0f || returningHome ? 0.5f : 0.3f);
+                AdvanceAnim(returningHome ? 0.5f : 0.3f);
                 TurnTo(GetLookahead(0.5f), returningHome ? approachTurnSpeed : wanderTurnSpeed, 20.0f);
-                if (MoveAlongPath(returningHome ? runSpeed : confusionTime > 0.0f ? confusedSpeed : walkSpeed,
+                if (MoveAlongPath(returningHome ? runSpeed : walkSpeed,
                         0.5f * cachedCharacterController.radius)
                     || wallRubTime > 1.0f)
                 {
@@ -6880,10 +6925,12 @@ public class Critter : UUObject
         float maxDrop = Tile.yScale * Mathf.Max(-cornerDiff1, -cornerDiff2);
 
         // Both ends must be within stepOffset for steps up, and maxDropHeight for drops down
-        // Fleeing or confused characters can drop by maxDropHeight, others only by stepOffset.
+        // Fleeing characters can drop by maxDropHeight, others only by stepOffset.
         // A flight's path is sought before its state is set (RunAway()), so fleePathing counts too.
+        // Confused ones could too, while their wander followed a path; their drunken walk keeps off
+        // a drop (DrunkMoveAllowed()), the user's test m. of mod 2050: they fell off ledges into lava.
         float stepOffset = cachedCharacterController.stepOffset;
-        bool canDropFar = fleePathing || state is EState.TurnToFlee or EState.Flee || confusionTime > 0.0f;
+        bool canDropFar = fleePathing || state is EState.TurnToFlee or EState.Flee;
         float allowedDropHeight = canDropFar ? maxDropHeight : stepOffset;
         return maxStepUp <= stepOffset && maxDrop <= allowedDropHeight;
     }
@@ -7158,6 +7205,11 @@ public class Critter : UUObject
             {
                 EndAlliance(ranItsCourse: false);
             }
+            // His blow ends Confusion and Paralyze (UW.EXE 0x1b8fa, critter_mv, AI.C: last_hit 1 gives goal 5).
+            if ((stats.Passive & 2) == 0)
+            {
+                EndMindSpells();
+            }
             OffendedByPlayer();
             lastBlowByPlayer = true;
             Retaliate();
@@ -7227,6 +7279,10 @@ public class Critter : UUObject
             return;
         }
 
+        // The original's kin clause gives goal 5 whatever the goal, so it ends Confusion and Paralyze
+        // (UW.EXE 0x1b8fa, critter_mv, AI.C).
+        EndMindSpells();
+
         // Short of hostile, those it reaches come down to the struck one's attitude and never go up: a
         // mellow creature upset leaves its hostile kin hostile, a friendly one made mellow its upset kin
         // upset. The user's rule, 12 October 2026.
@@ -7254,12 +7310,14 @@ public class Critter : UUObject
     /// </summary>
     private void AllyJoinsFight(Critter struck)
     {
-        if (struck == null || struck == this || struck.hp <= 0 || struck.playerAlly || confusionTime > 0.0f
-            || attackTarget == struck)
+        if (struck == null || struck == this || struck.hp <= 0 || struck.playerAlly || attackTarget == struck)
         {
             return;
         }
 
+        // A confused or paralysed ally comes to itself: the original's clause for an ally gives it goal 5
+        // whatever its goal (UW.EXE 0x1b8fa, critter_mv, AI.C).
+        EndMindSpells();
         SetTarget(struck);
         allyFought = true;
         EngageTarget();
@@ -7281,6 +7339,9 @@ public class Critter : UUObject
             return;
         }
 
+        // A blow across the ally divide ends Confusion and Paralyze, as the original's last attacker does
+        // when the ally bit is on either side (UW.EXE 0x1b8fa, critter_mv, AI.C).
+        EndMindSpells();
         SetTarget(attacker);
         if (playerAlly)
         {
@@ -9266,7 +9327,8 @@ public class Critter : UUObject
         return 7.5f;
     }
 
-    private float paralyzeTime;
+    // Paralysed: it stands frozen until it, or one of its kind within hearing, is struck (TryParalyze()). Saved.
+    private bool paralyzed;
 
     /// <summary>
     /// The save the original grants against Paralyze, Confusion, Cause Fear and Ally: one point
@@ -9309,9 +9371,41 @@ public class Critter : UUObject
         return cutting != 0 ? Resistance.Third(amount, Random.Range(0, 3)) : amount;
     }
 
+    /// <summary>
+    /// The Paralyze spell has taken: the creature stands frozen, upset, until it or one of its kind within
+    /// hearing is struck (EndMindSpells()). The original gives it goal 7 and attitude 1 with no clock
+    /// (UW.EXE 0x34d4b, sp_hold, and UW.EXE 0x34c29, hit_critter_goal, SPELLS.C), and only a blow changes the
+    /// goal (UW.EXE 0x1b8fa, critter_mv, AI.C); the remake held it 15 s and left the attitude (fix 720). The
+    /// frozen pose is Kweepa's: the original's stands and breathes.
+    /// </summary>
     public void TryParalyze()
     {
-        paralyzeTime = 15.0f;
+        if (hp <= 0 || state is EState.Die or EState.Dead or EState.Cleanup)
+        {
+            return;
+        }
+
+        paralyzed = true;
+        attitude = EAttitude.Upset;
+        attackTarget = null;
+    }
+
+    /// <summary>
+    /// A blow ends Confusion and Paralyze: the creature's own, by the player or across the ally divide, or
+    /// one of the player's on its kind within hearing (UW.EXE 0x1b8fa, critter_mv, AI.C). A confused one stops
+    /// its drunken walk.
+    /// </summary>
+    private void EndMindSpells()
+    {
+        paralyzed = false;
+        if (confused)
+        {
+            confused = false;
+            if (state == EState.Wander)
+            {
+                SetState(EState.Idle);
+            }
+        }
     }
 
     /// <summary>
@@ -9484,13 +9578,247 @@ public class Critter : UUObject
         }
     }
 
+    /// <summary>
+    /// The Confusion spell has taken: the creature, upset, staggers about as if drunk (DrunkWalk()) until it,
+    /// or one of its kind within hearing, is struck (EndMindSpells()). The original gives it goal 2 and attitude
+    /// 1 with no clock (UW.EXE 0x34d13, sp_confusion, and UW.EXE 0x34c29, hit_critter_goal, SPELLS.C), and only a
+    /// blow changes the goal (UW.EXE 0x1b8fa, critter_mv, AI.C). The remake ran it 30 s and left the attitude
+    /// (fix 720), and wrote the Wander state without a path, so one standing still froze while GetLookahead()
+    /// threw on every frame (fix 497).
+    /// </summary>
     public void TryConfuse()
     {
-        confusionTime = 30.0f;
-        if (hp > 0)
+        if (hp <= 0 || state is EState.Die or EState.Dead or EState.Cleanup or EState.Converse)
         {
-            state = EState.Wander;
+            return;
         }
+
+        confused = true;
+        attitude = EAttitude.Upset;
+        attackTarget = null;
+        returnToPost |= HoldsPost();
+        SetState(EState.Wander);
+    }
+
+    // The drunken walk's state: the time to its next step, whether it stands, the original's frame of four,
+    // a bump to turn from, and the heading it keeps (DrunkWalk()).
+    private float drunkTick;
+    private bool drunkStanding;
+    private int drunkFrame;
+    private bool drunkBumped;
+    private float drunkYaw;
+
+    // The sway laid over the heading of the drunken walk, ours: how far each way and how long a full sway.
+    private const float drunkSwayDegrees = 20.0f;
+    private const float drunkSwaySeconds = 1.6f;
+
+    /// <summary>
+    /// A confused creature staggers about: the original's drunken walk, goal 2 (UW.EXE 0x18cb1, crit_drunkwalk,
+    /// AI.C), on its own tick - a quarter of a second walking, 6/16 standing - with the creature's lazy value,
+    /// the low nibble of critterStats byte 0x1f. Every fourth frame a walker stops with chance (15 - lazy)/16
+    /// and one standing sets off with lazy/16; a walker veers up to 45 degrees either way with chance
+    /// (lazy + 8)/64 a step, one standing with lazy/128, and a walker that bumped into something turns a quarter
+    /// left or right. Ours: it walks at the walk's speed and clip, with a sway laid over its heading, and keeps
+    /// to the tiles its paths may reach (GetValidNeighbours(), pathRange) and to open doors. The original's walker
+    /// also steers round the player (UW.EXE 0x1a4cd, crit_avoid_player, AI.C): not carried.
+    /// </summary>
+    private void DrunkWalk()
+    {
+        int lazy = stats.Lazy;
+        drunkTick -= Time.deltaTime;
+        if (drunkTick <= 0.0f)
+        {
+            bool wasStanding = drunkStanding;
+            if (drunkFrame == 3)
+            {
+                drunkStanding = drunkStanding ? lazy <= Random.Range(0, 16) : lazy < Random.Range(0, 16);
+            }
+
+            if (!drunkStanding)
+            {
+                if (drunkBumped)
+                {
+                    drunkYaw += Random.Range(0, 2) == 0 ? 90.0f : -90.0f;
+                }
+                else if (Random.Range(0, 64) < lazy + 8)
+                {
+                    drunkYaw += DrunkVeer();
+                }
+                drunkFrame = (drunkFrame + 1) % 4;
+            }
+            else
+            {
+                if (Random.Range(0, 128) < lazy)
+                {
+                    drunkYaw += DrunkVeer();
+                }
+                if (Random.Range(0, 2) == 0)
+                {
+                    drunkFrame = (drunkFrame + 1) % 4;
+                }
+            }
+
+            drunkBumped = false;
+            drunkTick += drunkStanding ? 6.0f / 16.0f : 4.0f / 16.0f;
+            if (drunkTick <= 0.0f)
+            {
+                drunkTick = 4.0f / 16.0f;
+            }
+
+            if (drunkStanding != wasStanding)
+            {
+                slot = drunkStanding ? 32 : 128;
+                frameIndex = 0;
+                frameTime = 0.0f;
+                ChangeAnimation(drunkStanding ? "Idle" : "Walk");
+            }
+        }
+
+        AdvanceAnim(drunkStanding ? 0.8f : 0.3f);
+
+        // The sway: the heading swings to and fro, and the walk follows the body.
+        float sway = drunkSwayDegrees * Mathf.Sin(2.0f * Mathf.PI * (Time.time - stateStartTime) / drunkSwaySeconds);
+        Quaternion facing = Quaternion.Euler(0.0f, drunkYaw + (drunkStanding ? 0.0f : sway), 0.0f);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, wanderTurnSpeed * Time.deltaTime);
+        if (drunkStanding || Time.deltaTime <= 1e-7f)
+        {
+            return;
+        }
+
+        Vector3 dir = transform.forward;
+        dir.y = 0.0f;
+        dir.Normalize();
+        if (!DrunkMoveAllowed(dir, walkSpeed * Time.deltaTime))
+        {
+            drunkBumped = true;
+            return;
+        }
+
+        Vector3 motion = walkSpeed * Time.deltaTime * dir;
+        if (movementType != EMovementType.Flying)
+        {
+            motion -= 3.0f * Time.deltaTime * Vector3.up;
+        }
+        motion = ApplyOverlapAvoidance(motion, updateWallRubTime: false);
+        if (movementType == EMovementType.Swimming)
+        {
+            swimmerDesiredMotion = motion;
+            return;
+        }
+
+        Vector3 oldPos = transform.position;
+        RememberPushSpeed(motion);
+        cachedCharacterController.Move(motion);
+        Vector3 moved = transform.position - oldPos;
+        moved.y = 0.0f;
+        motion.y = 0.0f;
+        if (moved.magnitude < 0.5f * motion.magnitude)
+        {
+            drunkBumped = true;
+        }
+    }
+
+    // A veer of the drunken walk: the original's rand() % 0x40 + 0xe0 of a turn of 256, -32 to +31.
+    private static float DrunkVeer()
+    {
+        return (Random.Range(0, 64) - 32) * (360.0f / 256.0f);
+    }
+
+    /// <summary>
+    /// Whether the drunken walk may take a step along dir. Its body keeps to its own tile and to the
+    /// neighbours its paths could take - no drop beyond a step, no lava, no water for a walker, no wall
+    /// (GetValidNeighbours()) - and to open doors, within pathRange of home or no farther from it: a probe
+    /// ahead and eight points round its body a little wider than it, where it would stand, must all be
+    /// on those tiles, or fewer of them off than now, so that one already at an edge can step back. Only
+    /// the tile ahead was asked before: walking along an edge, the body hung over it and slid off
+    /// (the user's test m. of mod 2050).
+    /// </summary>
+    private bool DrunkMoveAllowed(Vector3 dir, float step)
+    {
+        Vector2Int here = TileOf(transform.position);
+        Tile hereTile = LevelLoader.GetTile(here.x, here.y);
+        Tile home = LevelLoader.GetTile(xhome, yhome);
+        if (hereTile == null || home == null)
+        {
+            return false;
+        }
+
+        List<Tile> open = GetValidNeighbours(hereTile, home, 64, null);
+        open.RemoveAll(t => (t.door != null && !t.door.isOpen) || !WithinDrunkRange(t, hereTile, home));
+
+        float radius = cachedCharacterController != null ? cachedCharacterController.radius : 0.3f;
+        Vector3 next = transform.position + step * dir;
+        if (!DrunkPointAllowed(next + (radius + 0.4f) * dir, here, open))
+        {
+            return false;
+        }
+
+        int after = DrunkPointsOff(next, radius + 0.2f, here, open);
+        return after == 0 || after < DrunkPointsOff(transform.position, radius + 0.2f, here, open);
+    }
+
+    // Within the range of home, or no farther from it: one that a chase took beyond it is not penned in.
+    private bool WithinDrunkRange(Tile t, Tile here, Tile home)
+    {
+        int nx = t.x - home.x, ny = t.y - home.y, hx = here.x - home.x, hy = here.y - home.y;
+        return nx * nx + ny * ny <= pathRange * pathRange || nx * nx + ny * ny <= hx * hx + hy * hy;
+    }
+
+    // Whether a point is on the creature's own tile or on one of the open neighbours.
+    private static bool DrunkPointAllowed(Vector3 p, Vector2Int here, List<Tile> open)
+    {
+        Vector2Int at = TileOf(p);
+        return at == here || open.Exists(t => t.x == at.x && t.y == at.y);
+    }
+
+    // How many of eight points round a centre, at the given distance, are off the allowed tiles.
+    private static int DrunkPointsOff(Vector3 centre, float distance, Vector2Int here, List<Tile> open)
+    {
+        int off = 0;
+        for (int k = 0; k < 8; ++k)
+        {
+            float a = k * 0.25f * Mathf.PI;
+            if (!DrunkPointAllowed(centre + distance * new Vector3(Mathf.Cos(a), 0.0f, Mathf.Sin(a)), here, open))
+            {
+                ++off;
+            }
+        }
+
+        return off;
+    }
+
+    /// <summary>A goal that keeps the creature where it was placed: the four stand goals and the wait to talk.</summary>
+    private bool HoldsPost()
+    {
+        return goal is EGoal.Stand0 or EGoal.Stand7 or EGoal.Stand11 or EGoal.Stand12 or EGoal.AwaitConversation;
+    }
+
+    /// <summary>
+    /// A creature that holds a post, its confusion over: it walks back to its home tile, where every such
+    /// creature of the nine levels is placed, and turns the way it was placed. Ours: the original's Confusion
+    /// gives it goal 2 for good (UW.EXE 0x34d13, sp_confusion, SPELLS.C), so it wanders until struck and its
+    /// post is lost; the user's choice of 5 December 2026. With no way back it stays where it is.
+    /// </summary>
+    private void WalkBackToPost()
+    {
+        Tile home = LevelLoader.GetTile(xhome, yhome);
+        if (home != null && TileOf(transform.position) != new Vector2Int(xhome, yhome))
+        {
+            GetPath(out List<Vector3> toPost, transform.position, AdjustWanderPoint(home), mayCrossLava: false);
+            if (toPost.Count > 0)
+            {
+                path = toPost;
+                SetState(EState.TurnToWander);
+                return;
+            }
+        }
+        else if (home != null)
+        {
+            // At its post: the idle turns it the way it was placed (UUObject.angle), as it turns an alerted one.
+            alertTurnYaw = 45.0f * angle;
+        }
+
+        returnToPost = false;
     }
 
     public void TryCurse(float _curseTime = 30.0f)
@@ -9694,8 +10022,9 @@ public class Critter : UUObject
             }
 
             // Save status effect timers
-            critterData.paralyzeTime = paralyzeTime;
-            critterData.confusionTime = confusionTime;
+            critterData.paralyzed = paralyzed;
+            critterData.confused = confused;
+            critterData.returnToPost = returnToPost;
             critterData.curseTime = curseTime;
             critterData.damagedTimer = damagedTimer;
 
@@ -9809,8 +10138,10 @@ public class Critter : UUObject
             currentAnimation = critterData.currentAnimation ?? "Idle"; // Restore currentAnimation verbatim
 
             // Restore status effect timers
-            paralyzeTime = critterData.paralyzeTime;
-            confusionTime = critterData.confusionTime;
+            // An older save kept the two spells as clocks: one still running is the spell held.
+            paralyzed = critterData.paralyzed || critterData.paralyzeTime > 0.0f;
+            confused = critterData.confused || critterData.confusionTime > 0.0f;
+            returnToPost = critterData.returnToPost;
             curseTime = critterData.curseTime;
             curseMultiplier = curseTime > 0.0f ? 0.5f : 1.0f;
             damagedTimer = critterData.damagedTimer;

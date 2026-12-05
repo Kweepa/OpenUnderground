@@ -83,7 +83,7 @@ public static class SpellHelp
         new(Instantaneous, "Restores you to full health."),
         Secret(Instantaneous, "Sends bursts of lightning crackling across the area ahead of you."),
         new(Instantaneous, "Takes you at once to your moonstone, wherever you left it."),
-        new(Instantaneous, "Holds the creatures just ahead of you in place for a little while."),
+        new(Instantaneous, "Holds the creatures just ahead of you in place until they are struck."),
         new(Duration, "Lights the dungeon brightly around you."),
         new(Duration, "Lets you take and use things from afar."),
         // Seventh Circle
@@ -91,7 +91,7 @@ public static class SpellHelp
         new(Instantaneous, "Makes the creatures just ahead of you your allies for a while: they fight the foes you strike, and resent being used or robbed."),
         Secret(Instantaneous, "Calls up a creature of a kind you have met, to fight on your side."),
         new(Duration, "Makes you nearly impossible to see; creatures can still hear you."),
-        new(Instantaneous, "Sets the creatures just ahead of you wandering aimlessly for a little while."),
+        new(Instantaneous, "Sets the creatures just ahead of you staggering about as if drunk until they are struck."),
         new(Instantaneous, "Reveals hidden things and concealed exits around you."),
         // Eighth Circle
         new(Duration, "Hardens your skin against blows."),
