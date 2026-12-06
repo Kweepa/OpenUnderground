@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Coins and keys now weigh a fiftieth of a stone and gems a twentieth, a second grey stone on the inventory panel shows what the item in your hand weighs, and a bag holds twice what it held in the original, a pack 50 stones and a pouch 4, and never more than you can lift. Overloaded, which counts what you hold and shows as a red 0 on the weight left, you walk on while your stamina lasts, then crawl, or in water sink and drown four times as fast, and cannot jump; and a new character cannot pick up anything that would take them past one and a half times their limit, a caught fish included.
+
 - A sling goblin whirls its sling once again before each throw. It throws a little less often than before, and each stone hits a little harder, so over a fight it does as much harm as in the original.
 
 - On the pad, part of a pile picked up with A now goes alone where you put it, on a free slot or onto another pile, as it does with the mouse: before, the whole pile went, so a pile could not be split.

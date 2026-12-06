@@ -190,6 +190,8 @@ public class PlayerSaveData
     public int booksRead;
     // Absent from a save made before mod 1930: then none is known.
     public bool[] knownMantras;
+    // Absent from a save made before mod 160: false, no ceiling on a pick-up (PlayerData.carryCeiling).
+    public bool carryCeiling;
     public int lastConversationHandle;
     public int mapTilesRevealed;
     public float gateTravelDistance;

@@ -833,6 +833,13 @@ public class UUObject : LevelObject
                 }
                 else
                 {
+                    // too heavy, it stays where it is (PlayerObject.RefuseTooHeavy(); a part of a pile in PickUpSome())
+                    if (PlayerObject.RefuseTooHeavy(carryWeightWithContents))
+                    {
+                        Interaction.sInt?.ClearWorldPickupIntentFlags();
+                        return;
+                    }
+
                     if (Interaction.sInt != null
                         && (Interaction.sInt.MouseLeftHoldPortablePickupUse
                             || Interaction.sInt.TryConsumeWorldPickupIntentForImmediatePickup()))
@@ -894,6 +901,13 @@ public class UUObject : LevelObject
     {
         if (howMany == 0)
             return;
+
+        // The part asked for is weighed after the how many, as the original does (player_3dget, INTERACT.C): too
+        // heavy, the whole pile stays on the floor.
+        if (PlayerObject.RefuseTooHeavy(howMany == quantity ? carryWeightWithContents : carryWeight * howMany))
+        {
+            return;
+        }
 
         TryStolen();
         SendPickupToTrigger();
@@ -1564,7 +1578,7 @@ public class UUObject : LevelObject
     /// </summary>
     public const float KgPerStone = 2.0f;
 
-    /// <summary>What the object weighs with everything in it, in tenths of a stone, as the pack counts it.</summary>
+    /// <summary>What the object weighs with everything in it, in tenths of a stone, as COMOBJ.DAT gives it.</summary>
     public int weightWithContents
     {
         get
@@ -1577,6 +1591,52 @@ public class UUObject : LevelObject
                     if (inside != null)
                     {
                         w += inside.weightWithContents;
+                    }
+                }
+            }
+
+            return w;
+        }
+    }
+
+    /// <summary>
+    /// What the object weighs in the load the player carries, in hundredths of a stone: COMOBJ.DAT's tenths, but
+    /// for the small things the format cannot weigh below a tenth (ours, mod 160): a common coin, a key, the lockpick
+    /// and the strong thread 0.02 stones, a gem 0.05. At the data's 0.1 fifty coins weighed five stones, more than a
+    /// broadsword, and the keys of a whole game two. Rings and the gold coin keep the data's weight.
+    /// </summary>
+    public int carryWeight
+    {
+        get
+        {
+            if (type is EObjectType.Coin or EObjectType.KeyA or EObjectType.Lockpick or EObjectType.StrongThread
+                or >= EObjectType.KeyB and <= EObjectType.KeyN)
+            {
+                return 2;
+            }
+
+            if (type is >= EObjectType.Ruby and <= EObjectType.Emerald)
+            {
+                return 5;
+            }
+
+            return 10 * weight;
+        }
+    }
+
+    /// <summary>The load of the object with everything in it, in hundredths of a stone: a stack counts its quantity.</summary>
+    public int carryWeightWithContents
+    {
+        get
+        {
+            int w = carryWeight * quantity;
+            if (contents != null)
+            {
+                foreach (UUObject inside in contents)
+                {
+                    if (inside != null)
+                    {
+                        w += inside.carryWeightWithContents;
                     }
                 }
             }
