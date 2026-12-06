@@ -125,6 +125,7 @@ public class MapPage
         CloneStamp(ec[0], ec[1], ec[2], ec[3], ec[0] - 32, ec[1]);
 
         blank = (Color[])col.Clone();
+        painted = new bool[col.Length];
         bg.SetPixels(col);
         bg.Apply();
     }
@@ -140,6 +141,7 @@ public class MapPage
             return;
         }
         col = (Color[])blank.Clone();
+        painted = new bool[col.Length];
         bg.SetPixels(col);
         bg.Apply();
         needsRedraw = true;
@@ -180,6 +182,7 @@ public class MapPage
             return;
         }
         col = (Color[])blank.Clone();
+        painted = new bool[col.Length];
         for (int i = 0; i < 64 * 64; ++i)
         {
             if (mapped[i])
@@ -254,6 +257,15 @@ public class MapPage
         
         // choose a random spot to the right of the map to clone
         CloneStamp((3 * t.x + 32), (3 * (t.y + 2)), 3, 3, Random.Range(224, 288), Random.Range(80, 120));
+        // its pixels are parchment again, to be painted anew
+        int p = 960 * (t.y + 2) + 32 + 3 * t.x;
+        for (int row = 0; row < 3 && painted != null; ++row)
+        {
+            for (int column = 0; column < 3; ++column)
+            {
+                painted[p + 320 * row + column] = false;
+            }
+        }
         
         // Use current loaded level for RewriteTile (called during gameplay)
         UpdateTile(t, LevelLoader.sLevelLoader.loadedLevel);
@@ -261,8 +273,46 @@ public class MapPage
         bg.Apply();
     }
 
+    /// <summary>
+    /// Draws a mapped tile, and on each neighbour not drawn and not solid the row or column of its own
+    /// pixels that faces this tile: on a page of three pixels a tile, the neighbour's edge as the player
+    /// sees it from here, a pixel past the tile, where the original draws a border instead (ShadeSide,
+    /// AUTOMAP.C, UW.EXE 0x66377), the user's choice of 7 December 2026 (fix 733). Not kept in the save: drawing the page again from its mapped tiles gives the same pixels,
+    /// from whichever side. A tile with a closed door gives its neighbours nothing (fix 731).
+    /// </summary>
     public void UpdateTile(Tile t, int levelIndex)
     {
+        PaintTile(t, levelIndex, -1);
+        if ((t.door != null && !t.door.isOpen) || levelIndex <= 0 || levelIndex >= LevelLoader.sLevelLoader.levels.Length
+            || LevelLoader.sLevelLoader.levels[levelIndex] == null)
+        {
+            return;
+        }
+        for (int dir = 0; dir < 4; ++dir)
+        {
+            // dir 0, 1, 2, 3 = n, e, s, w, as DrawWall()
+            int nx = t.x + (dir == 1 ? 1 : 0) - (dir == 3 ? 1 : 0);
+            int ny = t.y + (dir == 0 ? 1 : 0) - (dir == 2 ? 1 : 0);
+            if (nx is < 0 or > 63 || ny is < 0 or > 63 || mapped[64 * ny + nx])
+            {
+                continue;
+            }
+            Tile n = LevelLoader.sLevelLoader.levels[levelIndex].tiles[nx, ny];
+            if (n != null && n.type != 0 && !n.hidden)
+            {
+                PaintTile(n, levelIndex, (dir + 2) & 3);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Paints a tile's pixels: all of them and its walls with <paramref name="side"/> -1, or only the row or
+    /// column on that side (0, 1, 2, 3 = n, e, s, w), without walls. A pixel already painted is left alone
+    /// (Paint()), since the colours multiply what is there.
+    /// </summary>
+    private void PaintTile(Tile t, int levelIndex, int side)
+    {
+        bool whole = side < 0;
         int x = t.x;
         int y = t.y;
 
@@ -319,82 +369,117 @@ public class MapPage
                     fs = water;
                 }
             }
-            col[p] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 1] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 2] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 320] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 321] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 322] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 640] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 641] *= fs * Random.Range(0.8f, 1.0f);
-            col[p + 642] *= fs * Random.Range(0.8f, 1.0f);
-            DrawWall(col, p, t, 0, x, y, levelIndex);
-            DrawWall(col, p, t, 1, x, y, levelIndex);
-            DrawWall(col, p, t, 2, x, y, levelIndex);
-            DrawWall(col, p, t, 3, x, y, levelIndex);
+            // a door is a line across the tile's middle: a column facing east or west, a row facing north or south
+            int doorLine = -1;
             if (t.door != null)
             {
                 switch ((int)t.door.transform.eulerAngles.y)
                 {
                     case 90:
                     case 270:
-                        col[p + 1] *= wall;
-                        col[p + 321] *= wall;
-                        col[p + 641] *= wall;
+                        doorLine = 1;
                         break;
                     case 0:
                     case 180:
-                        col[p + 320] *= wall;
-                        col[p + 321] *= wall;
-                        col[p + 322] *= wall;
+                        doorLine = 0;
                         break;
                 }
+            }
+            for (int row = 0; row < 3; ++row)
+            {
+                for (int column = 0; column < 3; ++column)
+                {
+                    Color f = fs * Random.Range(0.8f, 1.0f);
+                    if ((doorLine == 1 && column == 1) || (doorLine == 0 && row == 1))
+                    {
+                        f *= wall;
+                    }
+                    Paint(p, 320 * row + column, f, side);
+                }
+            }
+            if (whole)
+            {
+                DrawWall(col, p, t, 0, x, y, levelIndex);
+                DrawWall(col, p, t, 1, x, y, levelIndex);
+                DrawWall(col, p, t, 2, x, y, levelIndex);
+                DrawWall(col, p, t, 3, x, y, levelIndex);
             }
             break;
         case 4:
             // ne (open to ne)
-            col[p + 2] *= wall;
-            col[p + 321] *= wall;
-            col[p + 322] *= fs;
-            col[p + 640] *= wall;
-            col[p + 641] *= fs;
-            col[p + 642] *= fs;
-            DrawWall(col, p, t, 1, x, y, levelIndex);
-            DrawWall(col, p, t, 0, x, y, levelIndex);
+            Paint(p, 2, wall, side);
+            Paint(p, 321, wall, side);
+            Paint(p, 322, fs, side);
+            Paint(p, 640, wall, side);
+            Paint(p, 641, fs, side);
+            Paint(p, 642, fs, side);
+            if (whole)
+            {
+                DrawWall(col, p, t, 1, x, y, levelIndex);
+                DrawWall(col, p, t, 0, x, y, levelIndex);
+            }
             break;
         case 5:
             // nw
-            col[p] *= wall;
-            col[p + 320] *= fs;
-            col[p + 321] *= wall;
-            col[p + 640] *= fs;
-            col[p + 641] *= fs;
-            col[p + 642] *= wall;
-            DrawWall(col, p, t, 0, x, y, levelIndex);
-            DrawWall(col, p, t, 3, x, y, levelIndex);
+            Paint(p, 0, wall, side);
+            Paint(p, 320, fs, side);
+            Paint(p, 321, wall, side);
+            Paint(p, 640, fs, side);
+            Paint(p, 641, fs, side);
+            Paint(p, 642, wall, side);
+            if (whole)
+            {
+                DrawWall(col, p, t, 0, x, y, levelIndex);
+                DrawWall(col, p, t, 3, x, y, levelIndex);
+            }
             break;
         case 2:
             // se
-            col[p] *= wall;
-            col[p + 1] *= fs;
-            col[p + 2] *= fs;
-            col[p + 321] *= wall;
-            col[p + 322] *= fs;
-            col[p + 642] *= wall;
-            DrawWall(col, p, t, 2, x, y, levelIndex);
-            DrawWall(col, p, t, 1, x, y, levelIndex);
+            Paint(p, 0, wall, side);
+            Paint(p, 1, fs, side);
+            Paint(p, 2, fs, side);
+            Paint(p, 321, wall, side);
+            Paint(p, 322, fs, side);
+            Paint(p, 642, wall, side);
+            if (whole)
+            {
+                DrawWall(col, p, t, 2, x, y, levelIndex);
+                DrawWall(col, p, t, 1, x, y, levelIndex);
+            }
             break;
         case 3:
             // sw
-            col[p] *= fs;
-            col[p + 1] *= fs;
-            col[p + 2] *= wall;
-            col[p + 320] *= fs;
-            col[p + 321] *= wall;
-            col[p + 640] *= wall;
-            DrawWall(col, p, t, 2, x, y, levelIndex);
-            DrawWall(col, p, t, 3, x, y, levelIndex);
+            Paint(p, 0, fs, side);
+            Paint(p, 1, fs, side);
+            Paint(p, 2, wall, side);
+            Paint(p, 320, fs, side);
+            Paint(p, 321, wall, side);
+            Paint(p, 640, wall, side);
+            if (whole)
+            {
+                DrawWall(col, p, t, 2, x, y, levelIndex);
+                DrawWall(col, p, t, 3, x, y, levelIndex);
+            }
             break;
+        }
+    }
+
+    // Multiplies a pixel of the tile at p, offset 320 * row + column, by f: once, and only on the given side.
+    private void Paint(int p, int offset, Color f, int side)
+    {
+        int row = offset / 320, column = offset % 320;
+        if (side >= 0 && !(side == 0 ? row == 2 : side == 1 ? column == 2 : side == 2 ? row == 0 : column == 0))
+        {
+            return;
+        }
+        if (painted == null || painted.Length != col.Length)
+        {
+            painted = new bool[col.Length];
+        }
+        if (!painted[p + offset])
+        {
+            painted[p + offset] = true;
+            col[p + offset] *= f;
         }
     }
 
@@ -430,6 +515,8 @@ public class MapPage
     /// <remarks>
     /// A hidden tile, a secret door not yet found, is solid to the view, so the map never shows it
     /// as an opening; the original draws it like any open tile, which the user ruled a spoiler.
+    /// And a closed door stops the map (BehindClosedDoor()): the original's view reads tile types only,
+    /// so pressed against a cell's door the player had the cell behind drawn, a spoiler too.
     /// </remarks>
     public void Update(bool debugRevealMap)
     {
@@ -486,7 +573,8 @@ public class MapPage
         int heading = Mathf.RoundToInt(PlayerObject.Player.transform.eulerAngles.y / 360.0f * 65536.0f) & 0xffff;
 
         newlyDrawn.Clear();
-        view.Draw(viewTypes, eyeX, eyeY, heading, PlayerObject.MapLightLevel(), mapped, newlyDrawn);
+        doorEye = PlayerObject.Player.transform.position;
+        view.Draw(viewTypes, eyeX, eyeY, heading, PlayerObject.MapLightLevel(), mapped, newlyDrawn, behindClosedDoor);
         if (newlyDrawn.Count == 0)
         {
             return;
@@ -504,6 +592,58 @@ public class MapPage
         bg.Apply();
     }
     
+    // The eye BehindClosedDoor() looks from, set before each view: one predicate for every frame.
+    private static Vector3 doorEye;
+    private static readonly System.Predicate<int> behindClosedDoor = BehindClosedDoor;
+
+    /// <summary>
+    /// Whether a closed door stands between the eye and the middle of the tile at <paramref name="index"/>:
+    /// the line between them crosses the door's plane in its leaf or in a solid tile beside it. The
+    /// door's own tile is never behind it. Ours: the
+    /// original's view sees through doors (UW.EXE 0x2eefe, build_grid, VIEW3D.C, reads tile types only).
+    /// </summary>
+    private static bool BehindClosedDoor(int index)
+    {
+        float eyeX = doorEye.x, eyeZ = doorEye.z;
+        int tx = index % 64, ty = index / 64;
+        int ex = Tile.GetTileX(eyeX), ez = Tile.GetTileY(eyeZ);
+        float toX = (tx + 0.5f) * Tile.xzScale, toZ = (ty + 0.5f) * Tile.xzScale;
+        for (int y = Mathf.Min(ez, ty); y <= Mathf.Max(ez, ty); ++y)
+        {
+            for (int x = Mathf.Min(ex, tx); x <= Mathf.Max(ex, tx); ++x)
+            {
+                Door door = x == tx && y == ty ? null : LevelLoader.GetTile(x, y)?.door;
+                if (door == null || door.isOpen)
+                {
+                    continue;
+                }
+                // The leaf lies across its tile, along x when the door faces north or south.
+                bool alongX = Mathf.RoundToInt(door.transform.eulerAngles.y / 90.0f) % 2 == 0;
+                float plane = alongX ? door.transform.position.z : door.transform.position.x;
+                float from = alongX ? eyeZ : eyeX, to = alongX ? toZ : toX;
+                if ((from - plane) * (to - plane) >= 0.0f)
+                {
+                    continue;
+                }
+                // Crossed in the door's own tile, through the leaf; or beside it, through the wall that
+                // flanks the doorway, which the original's view lets a diagonal past once it is in the
+                // doorway (fix 731, the user's test f.).
+                float t = (plane - from) / (to - from);
+                int at = Mathf.FloorToInt((alongX ? eyeX + t * (toX - eyeX) : eyeZ + t * (toZ - eyeZ)) / Tile.xzScale);
+                if (at == (alongX ? x : y))
+                {
+                    return true;
+                }
+                Tile beside = alongX ? LevelLoader.GetTile(at, y) : LevelLoader.GetTile(x, at);
+                if (beside == null || beside.type == 0 || beside.hidden)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static Color wall = new Color(0.8f, 0.6f, 0.6f);
     private static Color water = new Color(0.6f, 0.8f, 1.0f);
     private static Color floor = Color.white;
@@ -514,6 +654,7 @@ public class MapPage
     public Texture2D bg;
     internal Color[] col; // Internal: accessible within assembly but not exposed to Unity Inspector
     private Color[] blank; // the parchment as Init() leaves it, for Redraw()
+    private bool[] painted; // the pixels a tile has painted since the parchment was last laid, not saved
     // the parchment's tone the page was made in (Parchment.Version)
     public int tintVersion;
     private bool needsRedraw; // wiped by Clear(), to be drawn from its mapped tiles
