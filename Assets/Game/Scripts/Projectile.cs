@@ -710,6 +710,16 @@ public class Projectile : UUObject
             // (Critter.KnifeBlowLands()); this roll is left to a knife whose thrower is gone.
             damage = Random.Range(3, 6);
         }
+        else if (type == EObjectType.SlingStone && projectileOwner != null && projectileOwner.TryGetComponent(out Critter _))
+        {
+            // A creature's sling stone rolls 1d4+1 where the original's rolls 1d5 (UW.EXE 0x2b2bd
+            // (missile_newhit, OBJPHYS.C), 0x24e4a (do_damage, COMBAT.C)): the goblin whirls its sling
+            // once before each throw here, so it throws a seventh to a fifth less often than the original's
+            // (UW.EXE 0x19eab (crit_missile_attack, AI.C), 0x1b138 (critter_ai, AI.C)), and each stone
+            // that gets past the armour does a quarter more, which keeps its harm over a fight the
+            // original's. The player's own stones keep the table's roll.
+            damage = Random.Range(1, 5) + 1;
+        }
         else
         {
             // The table byte is a maximum and the original rolls it down, the same way and with

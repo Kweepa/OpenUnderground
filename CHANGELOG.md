@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A sling goblin whirls its sling once again before each throw. It throws a little less often than before, and each stone hits a little harder, so over a fight it does as much harm as in the original.
+
 - On the pad, part of a pile picked up with A now goes alone where you put it, on a free slot or onto another pile, as it does with the mouse: before, the whole pile went, so a pile could not be split.
 
 - Confusion and Paralyze now hold until the creature, or one of its kind within earshot, is struck, as in the original, and leave it upset, so a hostile one stops attacking. A confused creature, a guard included, staggers about as if drunk instead of running about or standing frozen, and a guard finds its way back to its post afterwards.
