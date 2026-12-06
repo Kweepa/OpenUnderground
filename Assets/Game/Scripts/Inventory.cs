@@ -3089,13 +3089,16 @@ public class Inventory : MonoBehaviour
             }
         }
 
-        // stack/group — merge count must be usingItem.quantity; HowMany.sHowMany.howMany is unrelated (often still 0 before any dialog).
+        // stack/group — the merge count is usingItem.quantity, but for a pile picked up with A on the pad (PadHeldPart());
+        // otherwise HowMany.sHowMany.howMany is unrelated (often still 0 before any dialog).
         // Before the custom combinations, which are never between two objects of one type: in a conversation their
         // refusal below read a How many? answer of 1 left by the last pile taken, and a coin taken off the trade
         // table would not join its pile in the pack until the conversation was over.
         if (currentList[index].type == usingItem.type && usingItem.stackable && usingItem != currentList[index])
         {
-            int howMany = usingItem.quantity;
+            // all of it, or of a pile picked up with A on the pad the how many's part (PadHeldPart())
+            int padPart = PadHeldPart(usingItem);
+            int howMany = padPart > 0 ? padPart : usingItem.quantity;
             if (CanJoinStack(currentList[index], usingItem, howMany))
             {
                 Utils.PlayClip2d(combine);
@@ -3618,6 +3621,21 @@ public class Inventory : MonoBehaviour
         return Magic.sMagic != null && Magic.sMagic.PadPrimedSpellTakesAnItem && Conversations.runningConversation == null;
     }
 
+    /// <summary>
+    /// How many of a stack picked up with A on the pad go when it is put down: the how many's answer, while the stack
+    /// stays in its list (RunStuffDragPickupFromSelection()); 0 for anything else, which moves whole.
+    /// </summary>
+    private int PadHeldPart(UUObject item)
+    {
+        if (item == null || item != usingItem || mouseCursorCarriedPortable != null || !item.stackable || item.quantity <= 1
+            || HowMany.sHowMany == null || !Carries(item))
+        {
+            return 0;
+        }
+
+        return Mathf.Clamp(HowMany.sHowMany.howMany, 1, item.quantity);
+    }
+
     private void RunStuffShortPrimaryRelease()
     {
         if (mouseCursorCarriedPortable != null)
@@ -3656,6 +3674,22 @@ public class Inventory : MonoBehaviour
         {
             if (!TryValidateFloatingPlaceIntoOpenContainer(usingItem, currentList))
             {
+                return;
+            }
+
+            // Part of a pile, the how many's answer: it goes to the free slot as a pile of its own, and the rest stays
+            // where it was, as the mouse's drag does (CompleteMoveStuffMouseAfterHowMany()). Before, the whole pile went.
+            int part = PadHeldPart(usingItem);
+            if (part > 0 && part < usingItem.quantity)
+            {
+                UUObject peeled = LevelLoader.CreateObjectOfType(usingItem.type);
+                CopyPeeledStackProperties(usingItem, peeled);
+                peeled.quantity = part;
+                peeled.PostLoadInitialize();
+                usingItem.quantity -= part;
+                currentList.Add(peeled);
+                Utils.PlayClip2d(place);
+                usingItem = null;
                 return;
             }
 
