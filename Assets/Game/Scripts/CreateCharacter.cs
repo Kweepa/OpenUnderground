@@ -48,6 +48,8 @@ public class CreateCharacter : MonoBehaviour
     public GUIStyle selectedButtonStyle;
 
     private Texture2D background;
+    // the background enlarged by whole steps, as the setting Pixel art says (UiScale.PixelArtTexture())
+    private readonly UiScale.PixelArtCanvas backgroundCanvas = new UiScale.PixelArtCanvas();
     public Texture2D[] buttons;
     public Texture2D[] headsTex;
     
@@ -654,8 +656,8 @@ public class CreateCharacter : MonoBehaviour
         int w = screenX(67);
         int h = screenY(16);
 
-        GUI.DrawTexture(new Rect(sx,  sy, w, h), buttons[0], ScaleMode.StretchToFill);
-        GUI.DrawTexture(new Rect(sx, sy, w, h), buttons[selected ? 2 : 1], ScaleMode.StretchToFill, true);
+        GUI.DrawTexture(new Rect(sx,  sy, w, h), UiScale.PixelArtTexture(buttons[0], w, h), ScaleMode.StretchToFill);
+        GUI.DrawTexture(new Rect(sx, sy, w, h), UiScale.PixelArtTexture(buttons[selected ? 2 : 1], w, h), ScaleMode.StretchToFill, true);
         GuiBlackBox(x + 2, x + 66, y, y + 1);
         GuiBlackBox(x + 2, x + 66, y + 14, y + 15);
         GuiBlackBox(x + 1, x + 2, y + 1, y + 14);
@@ -714,7 +716,8 @@ public class CreateCharacter : MonoBehaviour
         descriptionStyle.fontSize = Screen.height / 30;
 
         GuiInput.RegisterBlockingRect(Screen.safeArea);
-        GUI.DrawTexture(Screen.safeArea, background, ScaleMode.StretchToFill, false);
+        GUI.DrawTexture(Screen.safeArea, UiScale.PixelArtTexture(background, Screen.safeArea.width, Screen.safeArea.height, backgroundCanvas),
+            ScaleMode.StretchToFill, false);
 
         Vector2 mouseGui = Event.current != null ? Event.current.mousePosition : Vector2.zero;
 
@@ -794,7 +797,8 @@ public class CreateCharacter : MonoBehaviour
                 int texWidth = tex.width * 5 / 6;
                 
                 // Draw portrait
-                GUI.DrawTexture(new Rect(screenX(217), screenY(20 + 35 * i), screenX(texWidth), screenY(tex.height)), tex);
+                Rect headRect = new Rect(screenX(217), screenY(20 + 35 * i), screenX(texWidth), screenY(tex.height));
+                GUI.DrawTexture(headRect, UiScale.PixelArtTexture(tex, headRect.width, headRect.height));
             }
             
             // Second pass: draw highlight on top of the selected portrait, which the pointer takes as it moves
@@ -914,7 +918,8 @@ public class CreateCharacter : MonoBehaviour
         if (rollState > ERollState.Portrait)
         {
             Texture2D tex = buttons[(PlayerData.sData.female ? 22 : 17) + PlayerData.sData.portrait];
-            GUI.DrawTexture(new Rect(screenX(34), screenY(48), screenX(tex.width) * 0.833f, screenY(tex.height)), tex);
+            Rect chosenRect = new Rect(screenX(34), screenY(48), screenX(tex.width) * 0.833f, screenY(tex.height));
+            GUI.DrawTexture(chosenRect, UiScale.PixelArtTexture(tex, chosenRect.width, chosenRect.height));
         }
 
         if (rollState > ERollState.Name)

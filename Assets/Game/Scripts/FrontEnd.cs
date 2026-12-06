@@ -1066,15 +1066,23 @@ public class FrontEnd : MonoBehaviour
     public static void DrawPageBackground(Texture picture)
     {
         Rect screen = new Rect(0, 0, Screen.width, Screen.height);
-        GUI.DrawTextureWithTexCoords(screen, picture, PageBackgroundTexCoords(screen, picture));
+        Rect coords = PageBackgroundTexCoords(screen, picture);
+        GUI.DrawTextureWithTexCoords(screen,
+            UiScale.PixelArtTexture(picture, screen.width / coords.width, screen.height / coords.height, pageBackgroundCanvas), coords);
     }
+
+    // the pictures as large as the screen, enlarged by whole steps as the setting Pixel art says (UiScale.PixelArtTexture())
+    private static readonly UiScale.PixelArtCanvas pageBackgroundCanvas = new UiScale.PixelArtCanvas();
+    private static readonly UiScale.PixelArtCanvas openingScreenCanvas = new UiScale.PixelArtCanvas();
 
     private void DrawOpeningScreenCropped(Rect frontEndRect)
     {
         float visibleVirtualHeight = OpeningScreenVirtualHeight - OpeningScreenCropTop;
         float uvHeight = visibleVirtualHeight / OpeningScreenVirtualHeight;
         // Crop top rows in UV space, stretch the remainder across the full screen rect.
-        GUI.DrawTextureWithTexCoords(frontEndRect, openingScreen[palCycle], new Rect(0f, 0f, 1f, uvHeight));
+        Texture picture = UiScale.PixelArtTexture(openingScreen[palCycle], frontEndRect.width, frontEndRect.height / uvHeight,
+            openingScreenCanvas);
+        GUI.DrawTextureWithTexCoords(frontEndRect, picture, new Rect(0f, 0f, 1f, uvHeight));
     }
 
     private void OnGUI()
@@ -1113,11 +1121,11 @@ public class FrontEnd : MonoBehaviour
                         // Half the height as a float, as MenuRowY() takes it: with t.height / 2 an image of odd
                         // height - three of the original's - stood half a row low, off the even baselines.
                         Rect r = new Rect(160 * xs - (t.width / 2 - 1) * xjs, MenuRowY(i) * ys - (t.height / 2f - 3) * yjs, t.width * xjs, t.height * yjs);
-                        GUI.DrawTexture(r, t, ScaleMode.StretchToFill, true);
+                        GUI.DrawTexture(r, UiScale.PixelArtTexture(t, r.width, r.height), ScaleMode.StretchToFill, true);
 
                         t = buttons[2 * slot + (menuIndex == i ? 1 : 0)];
                         r = new Rect(160 * xs - t.width / 2 * xjs, MenuRowY(i) * ys - t.height / 2f * yjs, t.width * xjs, t.height * yjs);
-                        GUI.DrawTexture(r, t, ScaleMode.StretchToFill, true);
+                        GUI.DrawTexture(r, UiScale.PixelArtTexture(t, r.width, r.height), ScaleMode.StretchToFill, true);
                     }
                     
                     GUI.Label(new Rect(10, 0, 100, 20), DisplayVersion);

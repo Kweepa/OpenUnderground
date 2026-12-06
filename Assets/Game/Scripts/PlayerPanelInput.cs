@@ -62,6 +62,9 @@ public class PlayerPanelInput : MonoBehaviour
             return;
         }
 
+        // before the returns for the map and the panels: the key works over every one of them
+        UpdatePixelArtKey();
+
         if ((PlayerObject.Player.controlsDisabled & EControlMask.Keyboard) != 0)
         {
             continuousWalkDismissTime = 0f;
@@ -226,6 +229,26 @@ public class PlayerPanelInput : MonoBehaviour
         if (key || button)
         {
             PlayerObject.Player.UseTrack();
+        }
+    }
+
+    /// <summary>
+    /// The key of the setting Pixel art (F2): the next of Smooth, Medium, Sharp, set as the menu sets it and said in
+    /// the message scroll. Not while the on-screen keyboard is up, where a key is typing.
+    /// </summary>
+    private static void UpdatePixelArtKey()
+    {
+        if (!GameActions.KeysWorld.PixelArt.WasPressedThisFrame()
+            || (KeyboardGUI.sKeyboard != null && KeyboardGUI.sKeyboard.IsVisible()))
+        {
+            return;
+        }
+
+        GameOption pixelArt = System.Array.Find(GameOptions.All, o => o.Key == UiScale.PixelArtKey);
+        if (pixelArt != null)
+        {
+            GameOptions.Step(pixelArt, 1);
+            Messages.Add("Pixel art: " + UiScale.PixelArtNames[(int)UiScale.PixelArt]);
         }
     }
 

@@ -571,6 +571,9 @@ public class MapScreen : MonoBehaviour
     public Font font;
     public Texture2D[] mapPin; // Array of 8 directional textures: N, NE, E, SE, S, SW, W, NW
 
+    // the page enlarged by whole steps, as the setting Pixel art says (UiScale.PixelArtTexture())
+    private readonly UiScale.PixelArtCanvas pageCanvas = new UiScale.PixelArtCanvas();
+
     public Texture2D[] legendIcons;
     public Texture2D[] mouseLegendIcons;
     /// <summary>The d-pad's left and right, for the pad legend's Next note.</summary>
@@ -1353,7 +1356,7 @@ public class MapScreen : MonoBehaviour
                 mapPage.Retint(selectedPage);
             }
 
-            GUI.DrawTexture(mapRect, mapPage.bg);
+            GUI.DrawTexture(mapRect, UiScale.PixelArtTexture(mapPage.bg, mapRect.width, mapRect.height, pageCanvas));
 
             float xScale = Screen.width / 320.0f;
             float yScale = Screen.height / 200.0f;
@@ -1372,7 +1375,8 @@ public class MapScreen : MonoBehaviour
                     float px = xScale * (32 + PlayerObject.Player.transform.position.x) - newPinWidth / 2;
                     float py = yScale * (6 + PlayerObject.Player.transform.position.z) + newPinHeight / 2;
                     
-                    GUI.DrawTexture(new Rect(px, Screen.height - py, newPinWidth, newPinHeight), mapPin[directionIndex]);
+                    GUI.DrawTexture(new Rect(px, Screen.height - py, newPinWidth, newPinHeight),
+                        UiScale.PixelArtTexture(mapPin[directionIndex], newPinWidth, newPinHeight));
                 }
             }
 

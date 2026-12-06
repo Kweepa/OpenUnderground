@@ -6696,7 +6696,7 @@ public class Inventory : MonoBehaviour
                     if (tradeSlotSelected[i])
                     {
                         int xoff = (i & 1) > 0 ? xo2 : xo1;
-                        UiScale.DrawTexture(UiScale.R(x + xoff, y + yo1, 9, 11), tradingLight);
+                        DrawArt(x + xoff, y + yo1, tradingLight);
                     }
                 }
                 if (lerpIn > 0.001f && currentArea == EInventoryArea.Trading && i == tradeSlot)

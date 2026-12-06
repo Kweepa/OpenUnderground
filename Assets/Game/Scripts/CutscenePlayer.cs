@@ -777,6 +777,9 @@ public class CutscenePlayer : MonoBehaviour
         new [] { "saved our land!", "saved our land!\u201d" },
     };
 
+    // the frames enlarged by whole steps, one texture for all of them (UiScale.PixelArtCanvas)
+    private readonly UiScale.PixelArtCanvas frameCanvas = new UiScale.PixelArtCanvas();
+
     public void OnGUI()
     {
         if (outputImages == null) return;
@@ -797,13 +800,15 @@ public class CutscenePlayer : MonoBehaviour
         Texture2D t = outputImages[frameNum];
         Rect picture = Utils.FitOriginalPicture(t.width, t.height);
         Utils.DrawBlack();
+        // the frame enlarged by whole steps, as the setting Pixel art says (UiScale.PixelArtTexture())
+        Texture shown = UiScale.PixelArtTexture(t, picture.width, picture.height, frameCanvas);
 
         // display, clipped to the picture so that the blur does not spill into the bands
         GUI.BeginGroup(picture);
         {
             Rect rect = new Rect(0, 0, picture.width, picture.height);
 
-            GUI.DrawTexture(rect, t);
+            GUI.DrawTexture(rect, shown);
             if (blur)
             {
                 // one pixel of the frame each way
@@ -811,14 +816,14 @@ public class CutscenePlayer : MonoBehaviour
                 float onePixelX = picture.width / t.width;
                 float onePixelY = picture.height / t.height;
                 rect.x = -onePixelX;
-                GUI.DrawTexture(rect, t);
+                GUI.DrawTexture(rect, shown);
                 rect.x = onePixelX;
-                GUI.DrawTexture(rect, t);
+                GUI.DrawTexture(rect, shown);
                 rect.x = 0.0f;
                 rect.y = -onePixelY;
-                GUI.DrawTexture(rect, t);
+                GUI.DrawTexture(rect, shown);
                 rect.y = onePixelY;
-                GUI.DrawTexture(rect, t);
+                GUI.DrawTexture(rect, shown);
                 GUI.color = Color.white;
             }
         }

@@ -222,6 +222,9 @@ public sealed class GameMenu
     private readonly bool dimBehind;
     private readonly ControlsMap controlsMap;
 
+    // the background picture enlarged by whole steps, as the setting Pixel art says (UiScale.PixelArtTexture())
+    private readonly UiScale.PixelArtCanvas backgroundCanvas = new UiScale.PixelArtCanvas();
+
     private int tabIndex;
     private readonly Dictionary<ETab, int> sectionOf = new Dictionary<ETab, int>();
     private int row;
@@ -1504,19 +1507,26 @@ public sealed class GameMenu
             Rect screen = UiScale.R(refRect);
             if (skin.BackgroundTexCoords != null)
             {
-                GUI.DrawTextureWithTexCoords(screen, skin.Background, skin.BackgroundTexCoords(screen));
+                Rect coords = skin.BackgroundTexCoords(screen);
+                GUI.DrawTextureWithTexCoords(screen, UiScale.PixelArtTexture(skin.Background, screen.width / coords.width,
+                    screen.height / coords.height, backgroundCanvas), coords);
             }
             else
             {
-                GUI.DrawTexture(screen, skin.Background, ScaleMode.ScaleAndCrop);
+                // ScaleAndCrop covers the rect at one scale, the larger of the two
+                float cover = Mathf.Max(screen.width / skin.Background.width, screen.height / skin.Background.height);
+                GUI.DrawTexture(screen, UiScale.PixelArtTexture(skin.Background, cover * skin.Background.width,
+                    cover * skin.Background.height, backgroundCanvas), ScaleMode.ScaleAndCrop);
             }
         }
         else if (wall != null)
         {
             float tile = wall.width * BackgroundTexel;
             Rect screen = UiScale.R(refRect);
-            // the texture repeats by itself (it is a wall), so one draw with coordinates past 1 tiles it
-            GUI.DrawTextureWithTexCoords(screen, wall, new Rect(0f, 0f, refRect.width / tile, refRect.height / tile));
+            // the texture repeats by itself (it is a wall), so one draw with coordinates past 1 tiles it; its copy too
+            float tileOnScreen = UiScale.S(tile);
+            GUI.DrawTextureWithTexCoords(screen, UiScale.PixelArtTexture(wall, tileOnScreen, tileOnScreen),
+                new Rect(0f, 0f, refRect.width / tile, refRect.height / tile));
             // darkened by half, the user's of 31 October 2026, so the text over it reads
             Color previous = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, BackgroundDarkening);
@@ -1525,7 +1535,8 @@ public sealed class GameMenu
         }
         else if (skin.Wood != null)
         {
-            GUI.DrawTexture(UiScale.R(refRect), skin.Wood);
+            Rect screen = UiScale.R(refRect);
+            GUI.DrawTexture(screen, UiScale.PixelArtTexture(skin.Wood, screen.width, screen.height));
         }
         else
         {
