@@ -5116,7 +5116,7 @@ public class Magic : MonoBehaviour
     /// Draws an icon at a whole scale, centred in the box of a 16 x 18 cell at that scale whose top
     /// left is at x, y; its corner is rounded to a whole pixel, so at a scale of the interface of 1
     /// every pixel of the icon is scale screen pixels wide. Its edge is softened, so it blends into
-    /// the view (SpellIcons.Soft()). See SpellIconScale.
+    /// the view (UiScale.SoftCopy()). See SpellIconScale.
     /// </summary>
     private void DrawIcon(float x, float y, int scale, Texture2D tex)
     {
@@ -5128,10 +5128,10 @@ public class Magic : MonoBehaviour
         float width = scale * tex.width, height = scale * tex.height;
         float left = Mathf.Round(x + (scale * IconCellWidth - width) / 2);
         float top = Mathf.Round(y + (scale * IconCellHeight - height) / 2);
-        Texture2D soft = SpellIcons.Soft(tex, scale);
+        Texture2D soft = UiScale.SoftCopy(tex, scale);
         if (soft != null)
         {
-            DrawTex(left - SpellIcons.SoftEdge, top - SpellIcons.SoftEdge, soft.width, soft.height, soft);
+            DrawTex(left - UiScale.SoftEdge, top - UiScale.SoftEdge, soft.width, soft.height, soft);
         }
         else
         {
@@ -5340,7 +5340,7 @@ public class Magic : MonoBehaviour
             // background
             {
                 Texture2D tex = DataLoader.sDataLoader.panelsTex[1];
-                DrawTex(invPosition, PanelTop, 3 * tex.width, 3.6f * tex.height, tex);
+                UiScale.DrawArt(invPosition, PanelTop, tex, 3, 3.6f);
             }
 
             // draw owned runes
@@ -5349,7 +5349,7 @@ public class Magic : MonoBehaviour
                 if (hasRunestone[i])
                 {
                     Texture2D tex = DataLoader.sDataLoader.objTex[232 + i];
-                    DrawTex(invPosition + 54 * (i % 4) + 21, PanelTop + 18 + 53 * (i / 4), 3 * tex.width, 3.6f * tex.height, tex);
+                    UiScale.DrawArt(invPosition + 54 * (i % 4) + 21, PanelTop + 18 + 53 * (i / 4), tex, 3, 3.6f);
                     if (typingRunes)
                     {
                         // the key that types it, in the bottom right corner of the stone
@@ -5371,7 +5371,7 @@ public class Magic : MonoBehaviour
                 // draw cursor, unless it is down on the active spells or on the spell list
                 if (activeSpellCursor < 0 && listCursor < 0)
                 {
-                    DrawTex(invPosition + 54 * (index % 4) + 21 - 3, PanelTop + 18 + 53 * (index / 4) - 2, 3 * cursor.width, 3.6f * cursor.height, cursor);
+                    UiScale.DrawArt(invPosition + 54 * (index % 4) + 21 - 3, PanelTop + 18 + 53 * (index / 4) - 2, cursor, 3, 3.6f);
 
                     if (hasRunestone[index])
                     {
@@ -5391,7 +5391,7 @@ public class Magic : MonoBehaviour
             for (int i = 0; i < spellInProgress.Count; ++i)
             {
                 Texture2D tex = DataLoader.sDataLoader.objTex[232 + spellInProgress[i]];
-                DrawTex(invPosition + PanelShelfX + PanelShelfSlot * i, PanelTop + 414, 3 * tex.width, 3.6f * tex.height, tex);
+                UiScale.DrawArt(invPosition + PanelShelfX + PanelShelfSlot * i, PanelTop + 414, tex, 3, 3.6f);
                 style.fontSize = 16;
                 GUI.Label(UiScale.R(invPosition + PanelShelfX + 6 + PanelShelfSlot * i, PanelTop + 460, 40, 20), runeShortNames[spellInProgress[i]], UiScale.Style(style));
             }

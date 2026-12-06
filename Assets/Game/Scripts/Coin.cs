@@ -162,7 +162,7 @@ public class Coin : UUObject
         silver = source;
         try
         {
-            Color[] pixels = ReadPixels(source);
+            Color[] pixels = UiScale.ReadPixels(source);
             for (int i = 0; i < pixels.Length; ++i)
             {
                 float luminance = pixels[i].grayscale;
@@ -184,45 +184,6 @@ public class Coin : UUObject
 
         silverTextures[source] = silver;
         return silver;
-    }
-
-    /// <summary>
-    /// The pixels of a texture, whether or not the import settings left it readable.
-    /// </summary>
-    /// <remarks>
-    /// A texture imported with Read/Write off keeps no copy in memory, so GetPixels throws. The
-    /// way round it that needs nothing new shipped is to draw it once into a render target and
-    /// read that back, which is a copy and not a conversion: no shader, no material, no asset.
-    /// It happens once per texture in a session. The read back needs no particular moment in the
-    /// frame: what has to wait for the end of one is reading the screen, and this reads a render
-    /// target of its own, made and made active two lines above.
-    /// </remarks>
-    private static Color[] ReadPixels(Texture2D source)
-    {
-        if (source.isReadable)
-        {
-            return source.GetPixels();
-        }
-
-        RenderTexture target = RenderTexture.GetTemporary(
-            source.width, source.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
-        RenderTexture previous = RenderTexture.active;
-        try
-        {
-            Graphics.Blit(source, target);
-            RenderTexture.active = target;
-            Texture2D copy = new Texture2D(source.width, source.height, TextureFormat.RGBA32, mipChain: false);
-            copy.ReadPixels(new Rect(0.0f, 0.0f, source.width, source.height), 0, 0);
-            copy.Apply();
-            Color[] pixels = copy.GetPixels();
-            Destroy(copy);
-            return pixels;
-        }
-        finally
-        {
-            RenderTexture.active = previous;
-            RenderTexture.ReleaseTemporary(target);
-        }
     }
 
     /// <summary>

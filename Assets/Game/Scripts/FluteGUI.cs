@@ -230,7 +230,7 @@ public class FluteGUI : MonoBehaviour
 
         bool mouseKbHints = GameInput.LastActiveDevice == GameInputDevice.MouseKeyboard;
 
-        UiScale.DrawTexture(UiScale.R(r), tex);
+        UiScale.DrawArt(r.x, r.y, tex, 3, 3.6f);
         if (!mouseKbHints)
         {
             // the left stick picks the note, not the d-pad its picture showed (fix 473)
@@ -249,7 +249,7 @@ public class FluteGUI : MonoBehaviour
             }
         }
         tex = DataLoader.sDataLoader.objTex[(int)instrumentType];
-        UiScale.DrawTexture(UiScale.R(r.x + 38, r.y + 32, 3 * tex.width, 3.6f * tex.height), tex);
+        UiScale.DrawArt(r.x + 38, r.y + 32, tex, 3, 3.6f);
 
         if (mouseKbHints)
         {
