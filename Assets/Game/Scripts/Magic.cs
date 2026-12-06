@@ -5128,7 +5128,8 @@ public class Magic : MonoBehaviour
         float width = scale * tex.width, height = scale * tex.height;
         float left = Mathf.Round(x + (scale * IconCellWidth - width) / 2);
         float top = Mathf.Round(y + (scale * IconCellHeight - height) / 2);
-        Texture2D soft = UiScale.SoftCopy(tex, scale);
+        // the soft outline at Smooth only (the setting Pixel art)
+        Texture2D soft = UiScale.PixelArt == UiScale.EPixelArt.Smooth ? UiScale.SoftCopy(tex, scale) : null;
         if (soft != null)
         {
             DrawTex(left - UiScale.SoftEdge, top - UiScale.SoftEdge, soft.width, soft.height, soft);

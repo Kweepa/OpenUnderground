@@ -122,6 +122,7 @@ public sealed class ControlsMap
         new KeyRow { Header = "GENERAL" },
         new KeyRow { Label = "Quicksave", EntryId = "Keys.World/Quicksave" },
         new KeyRow { Label = "Controls", EntryId = "Keys.World/Controls", Note = "Open these maps: the pad's if you used the pad last." },
+        new KeyRow { Label = "Pixel art", EntryId = "Keys.World/PixelArt", Note = "Smooth, Medium, Sharp in turn: the setting in OPTIONS, DISPLAY." },
         new KeyRow { Label = "Game menu", Keys = () => new List<string> { "escape" }, Note = "With a panel open, close it first." },
     };
 

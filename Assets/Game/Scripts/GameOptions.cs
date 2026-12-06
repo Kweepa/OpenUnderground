@@ -167,6 +167,9 @@ public static class GameOptions
         new(EOptionSection.Display, UiScale.GrowthPrefsKey, "Interface scale above 1080p",
             "How much the panels and the text grow on a screen larger than 1920x1080. At 0% they keep the size they have at 1920x1080; at 100% they grow with the screen, up to twice that size. Smaller screens are not affected.",
             EOptionKind.Slider, UiScale.DefaultGrowthPercent, 0f, 100f, 10f, format: v => Mathf.RoundToInt(v) + "%"),
+        new(EOptionSection.Display, UiScale.PixelArtKey, "Pixel art",
+            "How the original's pictures in the panels and the spell icons are drawn.\n<b>Smooth:</b> every row of their pixels looks the same height, and their outlines are softened by a pixel.\n<b>Medium:</b> the rows look the same height, the outlines are cut sharp.\n<b>Sharp:</b> every pixel cut sharp, at any size: at 1920x1080 the panels' rows come out a screen pixel taller and shorter in turn, above 1080p the pixels of slightly uneven sizes.\nThe Pixel art key, F2 unless changed in CONTROLS, steps through them in play.",
+            EOptionKind.Choice, (float)UiScale.DefaultPixelArt, choices: UiScale.PixelArtNames),
 
         new(EOptionSection.Audio, MusicVolumeKey, "Music volume",
             "Adjusts the volume of the music.",
@@ -686,6 +689,10 @@ public static class GameOptions
         else if (o.Key == UiScale.GrowthPrefsKey && !growthHeld)
         {
             UiScale.GrowthPercent = Mathf.RoundToInt(Get(o));
+        }
+        else if (o.Key == UiScale.PixelArtKey)
+        {
+            UiScale.PixelArt = (UiScale.EPixelArt)Mathf.RoundToInt(Get(o));
         }
     }
 

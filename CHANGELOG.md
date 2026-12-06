@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A Pixel art setting among the display options, which F2 also steps through in play: Medium, the default, the pixels all alike, on the panels, the map, the title screens, character creation and the cutscenes, and their outlines cut sharp; Smooth, the outlines softened by a pixel as well; Sharp, every pixel of the panels and the spell icons cut sharp at any screen size.
+
 - The pixels of the inventory, the rune bag, the conversation's boxes and trade trays, the how many box, the flute and the anvil's repair box, whose rows came out a screen pixel taller and shorter in turn, now all look the same height, and the outlines of their pictures are softened by a pixel, as the spell icons are.
 
 - Coins and keys now weigh a fiftieth of a stone and gems a twentieth, a second grey stone on the inventory panel shows what the item in your hand weighs, and a bag holds twice what it held in the original, a pack 50 stones and a pouch 4, and never more than you can lift. Overloaded, which counts what you hold and shows as a red 0 on the weight left, you walk on while your stamina lasts, then crawl, or in water sink and drown four times as fast, and cannot jump; and a new character cannot pick up anything that would take them past one and a half times their limit, a caught fish included.

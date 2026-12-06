@@ -157,6 +157,8 @@ public static class GameActions
         public readonly InputAction MessagesForward;
         /// <summary>Opens the game menu on the control maps, the keyboard's or the pad's, whichever was used last.</summary>
         public readonly InputAction Controls;
+        /// <summary>Steps the setting Pixel art round, Smooth, Medium, Sharp (UiScale.PixelArt).</summary>
+        public readonly InputAction PixelArt;
 
         // The original's keys of its reference card that the remake had no action for, for the Classic keys of mod
         // 1080. Those with no key here start unbound: the player gives them one, or the Classic keys do.
@@ -202,6 +204,8 @@ public static class GameActions
             MessagesBack = Button(map, "MessagesBack", "<Keyboard>/pageUp");
             MessagesForward = Button(map, "MessagesForward", "<Keyboard>/pageDown");
             Controls = Button(map, "Controls", "<Keyboard>/f1");
+            // F2: the original's Talk icon, which the remake has not; free on the Classic keys too
+            PixelArt = Button(map, "PixelArt", "<Keyboard>/f2");
 
             TurnLeft = Button(map, "TurnLeft", null);
             TurnRight = Button(map, "TurnRight", null);

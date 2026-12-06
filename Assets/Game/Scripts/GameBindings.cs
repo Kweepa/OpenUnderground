@@ -200,6 +200,7 @@ public static class GameBindings
         KeyEntry(k.MessagesBack, EBindKind.Press, "Messages back");
         KeyEntry(k.MessagesForward, EBindKind.Press, "Messages forward");
         KeyEntry(k.Controls, EBindKind.Press, "Controls");
+        KeyEntry(k.PixelArt, EBindKind.Press, "Pixel art");
         KeyEntry(k.TurnLeft, EBindKind.Held, "Turn left");
         KeyEntry(k.TurnRight, EBindKind.Held, "Turn right");
         KeyEntry(k.WalkSlowly, EBindKind.Held, "Move forward quietly");

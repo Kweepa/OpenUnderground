@@ -235,13 +235,25 @@ public static class UiScale
     /// </summary>
     public static Texture Sharp(Texture texture, float width, float height)
     {
-        if (!(texture is Texture2D source) || Factor <= 1f || source.filterMode != FilterMode.Point || !source.isReadable)
+        if (!(texture is Texture2D picture) || Factor <= 1f || picture.filterMode != FilterMode.Point || PixelArt == EPixelArt.Sharp)
         {
             return texture;
         }
 
-        int kx = RepeatCount(width / source.width, source.width);
-        int ky = RepeatCount(height / source.height, source.height);
+        // a picture imported without Read/Write, the stats panel's wood among them, through a copy that can be read: it
+        // was drawn cut sharp above 1080p whatever the setting
+        Texture2D source = Readable(picture);
+        if (!source.isReadable)
+        {
+            return texture;
+        }
+
+        return PrescaledCopy(source, RepeatCount(width / source.width, source.width), RepeatCount(height / source.height, source.height));
+    }
+
+    /// <summary>The source with each texel repeated kx times across and ky down, bilinear filtered: made once, kept while the source is unchanged.</summary>
+    private static Texture2D PrescaledCopy(Texture2D source, int kx, int ky)
+    {
         int key = kx * (MaxPrescale + 1) + ky;
 
         Dictionary<int, Prescaled> byFactor = prescaled.GetOrCreateValue(source);
@@ -330,6 +342,45 @@ public static class UiScale
 
     // --- The original's art softened: the spell icons and the panels ---------------------------------
     //
+    // How much of it is softened is the player's choice, the setting Pixel art (mod 2100, Medium unless changed): Smooth all of what follows;
+    // Medium the panels' rows blended without the soft outline, and the spell icons without it; Sharp nothing softened
+    // anywhere, Sharp()'s edges above 1920x1080 included.
+
+    /// <summary>The setting Pixel art, a place in <see cref="PixelArtNames"/>.</summary>
+    public const string PixelArtKey = "Options_PixelArt";
+
+    public enum EPixelArt
+    {
+        Smooth,
+        Medium,
+        Sharp
+    }
+
+    public static readonly string[] PixelArtNames = { "Smooth", "Medium", "Sharp" };
+
+    /// <summary>The rows blended, the outlines cut sharp: the user's choice of 6 December 2026, in play.</summary>
+    public const EPixelArt DefaultPixelArt = EPixelArt.Medium;
+
+    // read hundreds of times a frame, as Factor is: read once, and kept in step by GameOptions.Apply()
+    private static int pixelArt = -1;
+
+    /// <summary>How much of the original's art is softened (see above). Setting it changes the copy kept, not the preference.</summary>
+    public static EPixelArt PixelArt
+    {
+        get
+        {
+            if (pixelArt < 0)
+            {
+                pixelArt = Mathf.Clamp(PlayerPrefs.GetInt(PixelArtKey, (int)DefaultPixelArt), 0, PixelArtNames.Length - 1);
+            }
+            return (EPixelArt)pixelArt;
+        }
+        set
+        {
+            pixelArt = Mathf.Clamp((int)value, 0, PixelArtNames.Length - 1);
+        }
+    }
+    //
     // The spell icons are drawn at whole scales with a soft edge (Magic.DrawIcon()). The panels draw the original's
     // pictures 3 reference pixels across and 3.6 down for each of their pixels: the original's pixel, 1.2 times as
     // tall as wide (320 x 200 on a 4:3 screen). A row cannot be 3.6 screen pixels, so drawn cut sharp the rows came
@@ -341,7 +392,7 @@ public static class UiScale
     /// </summary>
     public const int SoftEdge = 1;
 
-    /// <summary>The soft copies made so far, by scale and then by the picture they come from.</summary>
+    /// <summary>The soft copies made so far, by scale and edge (64 x scale + edge) and then by the picture they come from.</summary>
     private static readonly Dictionary<int, Dictionary<Texture2D, Texture2D>> softCopies = new();
 
     /// <summary>
@@ -355,15 +406,26 @@ public static class UiScale
     /// </summary>
     public static Texture2D SoftCopy(Texture2D picture, int scale)
     {
-        if (picture == null || !picture.isReadable || scale < 1)
+        return SoftCopy(picture, scale, SoftEdge);
+    }
+
+    /// <summary>
+    /// The same with the edge softened over edge pixels. At 0 the copy is the picture enlarged and nothing more: each
+    /// pixel keeps its own alpha, and a clear pixel beside the picture takes its colour, still clear, so the filtering
+    /// draws no dark fringe round it (the setting Pixel art at Medium).
+    /// </summary>
+    public static Texture2D SoftCopy(Texture2D picture, int scale, int edge)
+    {
+        if (picture == null || !picture.isReadable || scale < 1 || edge < 0 || edge > 63)
         {
             return null;
         }
 
-        if (!softCopies.TryGetValue(scale, out Dictionary<Texture2D, Texture2D> byPicture))
+        int key = 64 * scale + edge;
+        if (!softCopies.TryGetValue(key, out Dictionary<Texture2D, Texture2D> byPicture))
         {
             byPicture = new Dictionary<Texture2D, Texture2D>();
-            softCopies[scale] = byPicture;
+            softCopies[key] = byPicture;
         }
 
         if (byPicture.TryGetValue(picture, out Texture2D made))
@@ -374,13 +436,13 @@ public static class UiScale
         Color32[] source = picture.GetPixels32();
         int sourceWidth = picture.width;
         int width = picture.width * scale, height = picture.height * scale;
-        int outWidth = width + 2 * SoftEdge, outHeight = height + 2 * SoftEdge;
+        int outWidth = width + 2 * edge, outHeight = height + 2 * edge;
 
         // the enlarged icon, -1 where it is transparent, else the index of its source pixel
         int SourceAt(int x, int y)
         {
-            x -= SoftEdge;
-            y -= SoftEdge;
+            x -= edge;
+            y -= edge;
             if (x < 0 || y < 0 || x >= width || y >= height)
             {
                 return -1;
@@ -390,22 +452,28 @@ public static class UiScale
             return source[i].a > 0 ? i : -1;
         }
 
-        int square = (2 * SoftEdge + 1) * (2 * SoftEdge + 1);
+        // the alpha is counted in the square of edge round a pixel, the colour of one outside the picture taken from
+        // the square of at least one
+        int reach = Mathf.Max(edge, 1);
+        int square = (2 * edge + 1) * (2 * edge + 1);
         Color32[] pixels = new Color32[outWidth * outHeight];
         for (int y = 0; y < outHeight; ++y)
         {
             for (int x = 0; x < outWidth; ++x)
             {
                 int count = 0, alpha = 0, r = 0, g = 0, b = 0;
-                for (int dy = -SoftEdge; dy <= SoftEdge; ++dy)
+                for (int dy = -reach; dy <= reach; ++dy)
                 {
-                    for (int dx = -SoftEdge; dx <= SoftEdge; ++dx)
+                    for (int dx = -reach; dx <= reach; ++dx)
                     {
                         int i = SourceAt(x + dx, y + dy);
                         if (i >= 0)
                         {
                             ++count;
-                            alpha += source[i].a;
+                            if (Mathf.Abs(dx) <= edge && Mathf.Abs(dy) <= edge)
+                            {
+                                alpha += source[i].a;
+                            }
                             r += source[i].r;
                             g += source[i].g;
                             b += source[i].b;
@@ -420,7 +488,7 @@ public static class UiScale
                     : new Color32(0, 0, 0, 0);
                 // the mean of the alpha round it: the share of the icon there, for an icon whole or clear; a picture
                 // partly see-through, as the inventory's stone of the weight in hand with its shadow, keeps its own
-                colour.a = (byte)(alpha / square);
+                colour.a = edge > 0 ? (byte)(alpha / square) : colour.a;
                 pixels[y * outWidth + x] = colour;
             }
         }
@@ -493,17 +561,18 @@ public static class UiScale
         }
 
         int copyScale = Mathf.Max(1, Mathf.FloorToInt(Mathf.Min(scaleX, scaleY) + 0.001f));
-        // some fields hold a Texture, the cursors' for one; a Texture2D in fact
-        Texture2D soft = tex is Texture2D art ? SoftCopy(Readable(art), copyScale) : null;
+        // Smooth softens the outline, Medium only blends; some fields hold a Texture, the cursors' for one; a Texture2D in fact
+        int edge = PixelArt == EPixelArt.Smooth ? SoftEdge : 0;
+        Texture2D soft = tex is Texture2D art && PixelArt != EPixelArt.Sharp ? SoftCopy(Readable(art), copyScale, edge) : null;
         if (soft == null)
         {
             DrawTexture(R(x, y, scaleX * tex.width, scaleY * tex.height), tex);
             return;
         }
 
-        // the copy is SoftEdge larger on every side, and stretched by what the whole scale left
+        // the copy is edge larger on every side, and stretched by what the whole scale left
         float stretchX = scaleX / copyScale, stretchY = scaleY / copyScale;
-        Rect r = R(x - SoftEdge * stretchX, y - SoftEdge * stretchY,
+        Rect r = R(x - edge * stretchX, y - edge * stretchY,
             soft.width * stretchX, soft.height * stretchY);
         r.x = Mathf.Round(r.x);
         GUI.DrawTexture(r, soft);
@@ -546,5 +615,99 @@ public static class UiScale
         }
 
         return copy != null ? copy : tex;
+    }
+
+    // --- The original's art drawn on the whole screen, scaled from 320 x 200 on each axis (mod 2100, fix 726) ----------
+    //
+    // The map, the title screens and character creation scale the original's 320 x 200 screen by the window's width and
+    // height apart: at 1920 x 1080 6 across and 5.4 down, so drawn cut sharp their rows come out 6 and 5 tall in turn.
+    // At Medium and Smooth they are drawn through a copy enlarged by the whole part of the scale on each axis, the rest
+    // stretched and filtered, as DrawArt() does the panels: each row looks the same height. At Sharp, cut sharp.
+
+    /// <summary>
+    /// A place that draws a picture as large as the screen, the map's page or the title's, with the texture it draws
+    /// it through: the picture enlarged by whole steps on the graphics card, made again when the picture or its frame
+    /// changes. One for each place, so a picture of 64 frames, the title's, costs one texture and not 64.
+    /// </summary>
+    public sealed class PixelArtCanvas
+    {
+        private RenderTexture target;
+        private Texture drawn;
+        private uint drawnUpdate;
+
+        internal Texture Enlarged(Texture2D source, int kx, int ky)
+        {
+            int w = source.width * kx, h = source.height * ky;
+            if (target == null || target.width != w || target.height != h)
+            {
+                if (target != null)
+                {
+                    target.Release();
+                    Object.Destroy(target);
+                }
+                target = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32)
+                {
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                drawn = null;
+            }
+
+            if (drawn != source || drawnUpdate != source.updateCount || !target.IsCreated())
+            {
+                // the source is point filtered, so a whole number of steps copies each texel into a block
+                RenderTexture previous = RenderTexture.active;
+                Graphics.Blit(source, target);
+                RenderTexture.active = previous;
+                drawn = source;
+                drawnUpdate = source.updateCount;
+            }
+
+            return target;
+        }
+    }
+
+    // a canvas may be larger than the copies kept in memory: the title at 4K is 320 x 12 across
+    private const int MaxCanvasScale = 16;
+
+    /// <summary>
+    /// The texture to draw a picture of the original's art with, drawn width x height screen pixels whole (for
+    /// coordinates that show a part of it, the whole picture's size at that scale), at the setting Pixel art: at Sharp,
+    /// or where both scales are whole, the picture itself, cut sharp; at Medium and Smooth a copy enlarged by the whole
+    /// part of each scale and filtered, through canvas for a picture as large as the screen, else kept in memory. A
+    /// picture that is not point filtered is drawn as it is.
+    /// </summary>
+    public static Texture PixelArtTexture(Texture texture, float width, float height, PixelArtCanvas canvas = null)
+    {
+        if (PixelArt == EPixelArt.Sharp || !(texture is Texture2D source) || source.filterMode != FilterMode.Point
+            || source.width <= 0 || source.height <= 0)
+        {
+            return texture;
+        }
+
+        float sx = width / source.width, sy = height / source.height;
+        int kx = Mathf.Max(1, Mathf.FloorToInt(sx + 0.001f));
+        int ky = Mathf.Max(1, Mathf.FloorToInt(sy + 0.001f));
+        if (Mathf.Abs(sx - kx) < 0.001f && Mathf.Abs(sy - ky) < 0.001f)
+        {
+            return texture;
+        }
+
+        if (canvas != null)
+        {
+            return canvas.Enlarged(source, Mathf.Min(kx, MaxCanvasScale), Mathf.Min(ky, MaxCanvasScale));
+        }
+
+        kx = Mathf.Min(kx, MaxPrescale);
+        ky = Mathf.Min(ky, MaxPrescale);
+        while (kx > 1 && source.width * kx > MaxPrescaledSize)
+        {
+            --kx;
+        }
+        while (ky > 1 && source.height * ky > MaxPrescaledSize)
+        {
+            --ky;
+        }
+        return PrescaledCopy(Readable(source), kx, ky);
     }
 }
