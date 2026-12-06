@@ -120,11 +120,13 @@ public class AutomapView
     /// <param name="eyeY">The eye in 1/256 tile.</param>
     /// <param name="heading">A turn is 0x10000, 0 looking to +y, 0x4000 to +x.</param>
     /// <param name="lightLevel">The original's light level, 0 to 7.</param>
-    public void Draw(int[] tileTypes, int eyeX, int eyeY, int heading, int lightLevel, bool[] drawn, List<int> newlyDrawn)
+    /// <param name="withheld">A tile the view would draw but the caller keeps off the map, or null.</param>
+    public void Draw(int[] tileTypes, int eyeX, int eyeY, int heading, int lightLevel, bool[] drawn, List<int> newlyDrawn,
+        Predicate<int> withheld = null)
     {
         SetUp(tileTypes, eyeX, eyeY, heading, lightLevel);
         Build();
-        DrawTiles(drawn, newlyDrawn);
+        DrawTiles(drawn, newlyDrawn, withheld);
     }
 
     // 0x2e136: the eye's tile, the quadrant, the fine position and the heading in the quadrant's frame.
@@ -168,24 +170,34 @@ public class AutomapView
                 tab[i] = 15;
                 continue;
             }
-            int v = ISqrt(2 * (8 * i) * (8 * i));
+            int v = CSqRt(2 * (8 * i) * (8 * i));
             tab[i] = Math.Min(14, Math.Max(0, (v * w1 >> 6) + w3) + w2);
         }
         for (int r = 0; r < Rows; ++r)
         {
             for (int c = 0; c < Columns; ++c)
             {
-                int d = ISqrt((16 - c) * (16 - c) + r * r);
+                int d = CSqRt((16 - c) * (16 - c) + r * r);
                 shade[r, c] = d > radius ? 15 : tab[d];
             }
         }
     }
 
-    private static int ISqrt(int n)
+    // The original's square root (cSqRt, lsqrt in IMATH.ASM): five rounds of Newton's method from 4, or
+    // from 64 above 255, so not the floor root: 8 gives 3, and the cells two ahead and two aside lie at
+    // distance 3, outside the detail radius of Night Vision and Daylight. Enough for the 16-bit values
+    // used here.
+    private static int CSqRt(int n)
     {
-        int r = (int)Math.Sqrt(n);
-        while (r * r > n) --r;
-        while ((r + 1) * (r + 1) <= n) ++r;
+        if (n <= 0)
+        {
+            return 0;
+        }
+        int r = n < 256 ? 4 : 64;
+        for (int i = 0; i < 5; ++i)
+        {
+            r = (r + n / r) >> 1;
+        }
         return r;
     }
 
@@ -483,7 +495,7 @@ public class AutomapView
     }
 
     // 0x21626 with 0x21ebc per cell: a cell of the span (bit 7 of its code) whose shade is below 8 is drawn.
-    private void DrawTiles(bool[] drawn, List<int> newlyDrawn)
+    private void DrawTiles(bool[] drawn, List<int> newlyDrawn, Predicate<int> withheld)
     {
         for (int row = Math.Min(depth, Rows - 1); row >= 0; --row)
         {
@@ -492,7 +504,7 @@ public class AutomapView
             {
                 int idx = rowBase + (ci - 16) * lateral;
                 if (idx < 0 || idx >= 4096) continue;
-                if ((code[row, ci] & 0x80) != 0 && shade[row, ci] < 8 && !drawn[idx])
+                if ((code[row, ci] & 0x80) != 0 && shade[row, ci] < 8 && !drawn[idx] && (withheld == null || !withheld(idx)))
                 {
                     drawn[idx] = true;
                     newlyDrawn.Add(idx);

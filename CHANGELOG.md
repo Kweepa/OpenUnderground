@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The map no longer draws what lies behind a closed door: pressed against a cell door, the cell behind it was drawn, as in the original. It now shows the edge of the ground just past the tiles it draws, as the original's map does, and with Night Vision or Daylight it no longer draws the tiles two ahead and two aside, which the original does not draw either.
+
 - A Pixel art setting among the display options, which F2 also steps through in play: Medium, the default, the pixels all alike, on the panels, the map, the title screens, character creation and the cutscenes, and their outlines cut sharp; Smooth, the outlines softened by a pixel as well; Sharp, every pixel of the panels and the spell icons cut sharp at any screen size.
 
 - The pixels of the inventory, the rune bag, the conversation's boxes and trade trays, the how many box, the flute and the anvil's repair box, whose rows came out a screen pixel taller and shorter in turn, now all look the same height, and the outlines of their pictures are softened by a pixel, as the spell icons are.
