@@ -168,6 +168,7 @@ public class CreateCharacter : MonoBehaviour
         PlayerData.sData.strength = 0;
         PlayerData.sData.dexterity = 0;
         PlayerData.sData.knownMantras = new bool[20];
+        PlayerData.sData.carryCeiling = true;
         StatsHelp.ForgetAnnouncements();
         PlayerData.sData.intellect = 0;
         PlayerData.sData.vitality = 0;

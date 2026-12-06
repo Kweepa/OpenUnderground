@@ -1097,6 +1097,55 @@ public class PlayerObject : MonoBehaviour
         return Mathf.Max(staminaRecoverTime - 0.5f * staminaRecoverTime * Skills.GetSkill(ESkill.Acrobat) / 30.0f, 5.0f);
     }
 
+    /// <summary>A frame of the sprint's drain on the stamina; empty, it waits staminaDepletedRecoverDelay before refilling.</summary>
+    private void DrainStamina()
+    {
+        stamina -= Time.deltaTime / SprintDrainTime();
+        if (stamina <= 0f)
+        {
+            stamina = 0f;
+            staminaRecoverDelayRemaining = staminaDepletedRecoverDelay;
+        }
+    }
+
+    /// <summary>A frame of the stamina's refill, after the delay that follows emptying it.</summary>
+    private void RecoverStamina()
+    {
+        if (staminaRecoverDelayRemaining > 0f)
+            staminaRecoverDelayRemaining -= Time.deltaTime;
+        if (staminaRecoverDelayRemaining <= 0f)
+        {
+            stamina += Time.deltaTime / SprintRecoverTime();
+            stamina = Mathf.Min(stamina, 1.0f);
+            if (stamina >= 1f)
+                staminaRecoverDelayRemaining = 0f;
+        }
+    }
+
+    /// <summary>
+    /// Overloaded (ours, mod 160): the walk keeps its pace while the sprint's stamina lasts, draining it at the
+    /// sprint's rate, and drops to encumberedSpeed when it is empty; it refills only while the player stands still on
+    /// a footing, not treading water, where it holds, and any stamina gives the walk back at once, so a long bar, from a
+    /// high Acrobat, is never a longer wait. The
+    /// original slows only the start and the stop under a load (newFPS, UW.EXE 0x1d3dc, PHYSICS.C), and never lets
+    /// the load pass the capacity (EncumCheck, UW.EXE 0x79ee4); the remake lets it pass, up to CarryCeilingHundredths,
+    /// and slows the walk instead.
+    /// </summary>
+    private void UpdateOverloadStamina(bool moving)
+    {
+        if (!moving)
+        {
+            if (!isInWater)
+            {
+                RecoverStamina();
+            }
+        }
+        else if (stamina > 0f)
+        {
+            DrainStamina();
+        }
+    }
+
     private const float gravity = 9.81f;
 
     private void NormalMovement()
@@ -1111,7 +1160,8 @@ public class PlayerObject : MonoBehaviour
         // Track velocity before checking for landing
         previousYVelocity = yVelocity;
 
-        float moveSpeed = remainingCarryWeight < 0
+        // Overloaded, the crawl once the stamina is spent (UpdateOverloadStamina())
+        float moveSpeed = overloaded && stamina <= 0f
             ? encumberedSpeed
             : IsWeaponBlockingSprint() ? combatSpeed : groundSpeed;
 
@@ -1137,6 +1187,7 @@ public class PlayerObject : MonoBehaviour
         bool slowWalk = usingKeyboardMove && (GameActions.KeysWorld.WalkQuietly.IsPressed() || PlayerInput.WalkSlowlyHeld());
 
         bool wantsSprint = PlayerInput.Sprint
+                          && !overloaded
                           && sprintModifierHeld
                           && !slowWalk
                           && moveControl.y > sprintForwardThreshold
@@ -1145,28 +1196,19 @@ public class PlayerObject : MonoBehaviour
                           && !isInWater
                           && !Music.IsInCombat()
                           && !IsWeaponBlockingSprint();
-        if (wantsSprint)
+        if (overloaded)
+        {
+            UpdateOverloadStamina(moveControl.sqrMagnitude > 0.0001f);
+        }
+        else if (wantsSprint)
         {
             moveSpeed *= SprintMultiplier();
-            stamina -= Time.deltaTime / SprintDrainTime();
-            if (stamina <= 0f)
-            {
-                stamina = 0f;
-                staminaRecoverDelayRemaining = staminaDepletedRecoverDelay;
-            }
+            DrainStamina();
         }
         else if (!sprintModifierHeld)
         {
             // Recover only when left stick is released, and after delay countdown if stamina had just hit 0
-            if (staminaRecoverDelayRemaining > 0f)
-                staminaRecoverDelayRemaining -= Time.deltaTime;
-            if (staminaRecoverDelayRemaining <= 0f)
-            {
-                stamina += Time.deltaTime / SprintRecoverTime();
-                stamina = Mathf.Min(stamina, 1.0f);
-                if (stamina >= 1f)
-                    staminaRecoverDelayRemaining = 0f;
-            }
+            RecoverStamina();
         }
         
         if (cachedCharacterController.isGrounded)
@@ -1324,7 +1366,8 @@ public class PlayerObject : MonoBehaviour
             bool jumped = false;
             // still on the ground a frame after a standing long jump (a ceiling): it is over
             longJumpStarting = false;
-            if (allowMove && !isInWater)
+            // Overloaded, no jump of any kind, the standing long jump and the automatic one included (mod 160)
+            if (allowMove && !isInWater && !overloaded)
             {
                 // The jump goes off when the key goes down, whatever the auto jump setting says.
                 // Waiting for the release was how a held key could still mean "jump at the edge
@@ -1351,7 +1394,7 @@ public class PlayerObject : MonoBehaviour
             if (jumped)
             {
                 yVelocity = jumpVelocity;
-                if (Magic.sMagic.IsSpellActive(Magic.ESpell.Leap) && remainingCarryWeight >= 0)
+                if (Magic.sMagic.IsSpellActive(Magic.ESpell.Leap) && !overloaded)
                 {
                     float speed = cachedMoveDirection.magnitude;
                     bool foundCalculatedSpeed = false;
@@ -1703,7 +1746,13 @@ public class PlayerObject : MonoBehaviour
         
         if (PlayerData.sData != null)
         {
-            remainingCarryWeight = 2 * PlayerData.sData.strength - (int)Inventory.sInv.GetInventoryWeight();
+            int carried = Inventory.sInv.GetCarriedWeightHundredths();
+            int left = CarryCapacityHundredths - carried;
+            // Past the capacity the player is overloaded; at it exactly he is not. What is left is rounded up to whole
+            // stones, so the panel shows 0 only at the capacity or past it, where the original rounds it down (displayEnc,
+            // UW.EXE 0x7b7c7, INVPANEL.C) and shows 0 with a tenth still free.
+            overloaded = left < 0;
+            remainingCarryWeight = left > 0 ? (left + 99) / 100 : left / 100;
 
             // The poison: see PoisonClock.
             if (PlayerData.sData.poison > 0)
@@ -1789,7 +1838,7 @@ public class PlayerObject : MonoBehaviour
             timeToNextSwimCheck -= Time.deltaTime;
             if (timeToNextSwimCheck <= 0.0f)
             {
-                timeToNextSwimCheck = Mathf.Max(timeToNextSwimCheck + WorldTickSeconds, 0.0f);
+                timeToNextSwimCheck = Mathf.Max(timeToNextSwimCheck + SwimCheckSeconds(), 0.0f);
                 if (swimCount > SwimCountSinking)
                 {
                     Sink();
@@ -1805,7 +1854,7 @@ public class PlayerObject : MonoBehaviour
         if (cachedCharacterController != null)
         {
             bool flying = Magic.sMagic.IsSpellActive(Magic.ESpell.Fly) || Magic.sMagic.IsSpellActive(Magic.ESpell.Levitate);
-            if (flying && remainingCarryWeight >= 0)
+            if (flying && !overloaded)
             {
                 // NormalMovement() doesn't run, so water flags stay stale; force dry camera while airborne.
                 isInWater = false;
@@ -1819,7 +1868,8 @@ public class PlayerObject : MonoBehaviour
             }
 
             UpdateSwimCount();
-            UpdateNoise(flying && remainingCarryWeight >= 0);
+            SinkWhenSpent();
+            UpdateNoise(flying && !overloaded);
 
             GameObject cam = gameObject.transform.GetChild(0).gameObject;
 
@@ -1906,7 +1956,42 @@ public class PlayerObject : MonoBehaviour
         LevelLoader.GetLevel().pvs.CacheVisibilityFrom(new Vector2Int(Tile.GetTileX(cameraPos.x), Tile.GetTileY(cameraPos.z)));
     }
 
+    /// <summary>What the player can still carry, in whole stones rounded up; 0 at the capacity, less past it, which the panel shows as a red 0.</summary>
     public int remainingCarryWeight;
+
+    /// <summary>More than the capacity carried, the object in hand included: the crawl, no jump, no flight.</summary>
+    public bool overloaded;
+
+    /// <summary>
+    /// What the player carries before he is overloaded, in hundredths of a stone: twice his strength in stones, the
+    /// original's max_weight (STR * 20 tenths, player_compute, SKILLS.C).
+    /// </summary>
+    public static int CarryCapacityHundredths => 200 * PlayerData.sData.strength;
+
+    /// <summary>
+    /// The most the player can pick up to, in hundredths of a stone: one and a half times the capacity. Between the
+    /// two he is overloaded; past this a pick-up is refused, as the original refuses one past the capacity itself
+    /// (EncumCheck, UW.EXE 0x79ee4, INVDATA.C, from player_3dget, INTERACT.C; ours, mod 160).
+    /// </summary>
+    public static int CarryCeilingHundredths => 300 * PlayerData.sData.strength;
+
+    /// <summary>
+    /// True, with block 1 #95 "That is too heavy for you to pick up." in the scroll, when taking a load of that many
+    /// hundredths of a stone would pass CarryCeilingHundredths. Never for a character made before mod 160
+    /// (PlayerData.carryCeiling), whose bags may already weigh more than the ceiling.
+    /// </summary>
+    public static bool RefuseTooHeavy(int hundredths)
+    {
+        if (!PlayerData.sData.carryCeiling
+            || Inventory.sInv.GetCarriedWeightHundredths() + hundredths <= CarryCeilingHundredths)
+        {
+            return false;
+        }
+
+        Messages.Add(1, 95);
+        return true;
+    }
+
     private readonly PoisonClock poisonClock = new PoisonClock();
     private float timeToDecrementDrunkenness;
 
@@ -2043,6 +2128,38 @@ public class PlayerObject : MonoBehaviour
 
         breathLost = Mathf.Max(0.0f, breathLost - Time.deltaTime * (SwimCountCap - SwimCountEntry) / BreathRecoverySeconds);
     }
+
+    /// <summary>
+    /// Overloaded in the water with the stamina spent (ours, mod 160): the player goes down at once to the counter's cap,
+    /// the deepest, and the first drowning roll comes then, the next five seconds later (SwimCheckSeconds()). The
+    /// breath comes back only out of the water, as it always does.
+    /// </summary>
+    private void SinkWhenSpent()
+    {
+        if (isInWater && overloaded && stamina <= 0f && swimCount > 0 && swimCount < SwimCountCap && !PlayerData.sData.dead)
+        {
+            swimCount = SwimCountCap;
+            if (sinkingSound != null)
+            {
+                Utils.PlayClip2d(sinkingSound);
+            }
+
+            Sink();
+            timeToNextSwimCheck = SwimCheckSeconds();
+        }
+    }
+
+    /// <summary>
+    /// The time to the next drowning roll: the world tick, or OverloadedSwimCheckSeconds overloaded in the water with the
+    /// stamina spent, so such a player drowns about four times as fast (ours, mod 160).
+    /// </summary>
+    private float SwimCheckSeconds()
+    {
+        return isInWater && overloaded && stamina <= 0f ? OverloadedSwimCheckSeconds : WorldTickSeconds;
+    }
+
+    /// <summary>Ours: the drowning rolls' interval overloaded in the water with the stamina spent (SwimCheckSeconds()).</summary>
+    private const float OverloadedSwimCheckSeconds = 5.0f;
 
     /// <summary>Ours: how long it takes out of the water to get back the breath of a player sunk to the counter's cap.</summary>
     private const float BreathRecoverySeconds = 30.0f;
@@ -2314,6 +2431,7 @@ public class PlayerObject : MonoBehaviour
             : GameActions.PadWorld.Sprint.IsPressed();
 
         bool wantsSprint = sprintModifierHeld
+                          && !overloaded
                           && moveControl.y > sprintForwardThreshold
                           && stamina > 0f
                           && cachedCharacterController.isGrounded

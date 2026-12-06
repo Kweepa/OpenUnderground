@@ -49,7 +49,10 @@ public class FishingPole : UUObject
                 {
                     Messages.Add(1, 102);
                 }
-                else
+                // A fish too heavy to carry is not caught: the original lets it go when the load and the fish would
+                // reach the capacity (go_fish, UW.EXE 0x73f34, WORLDEV.C, with block 1 #102); here at the ceiling of
+                // a pick-up, with its message (mod 160)
+                else if (!PlayerObject.RefuseTooHeavy(10 * (DataLoader.sDataLoader.comObjProps[(int)EObjectType.Fish].massStuff >> 4)))
                 {
                     // generate a lovely fish and drop it at the player's feet
                     UUObject fish = LevelLoader.CreateObjectOfType(EObjectType.Fish);

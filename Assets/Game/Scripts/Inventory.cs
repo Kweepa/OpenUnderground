@@ -118,7 +118,23 @@ public class Inventory : MonoBehaviour
     public const float InvSlide = PlayerPanelState.PanelMargin + 3 * 83;
 
     private int ix = 15;
-    private int iy = PanelTop + 270;
+    // 75 rows of the panel down, the top of the first row of slots, and the four rows the panel is lengthened by above it
+    private int iy = PanelTop + 284;
+
+    // The panel is four of its rows longer than the original's (mod 160): the rows 62-74, the leather between the
+    // grey stones and the first row of slots, are drawn seventeen rows high, so the open container's picture above the
+    // slots stands clear of the stone of the weight in hand. Everything below them moves down by PanelExtra.
+    private const int PanelStretchFirst = 62;
+    private const int PanelStretchRows = 13;
+    private const int PanelExtraRows = 4;
+    private const float PanelExtra = 3.6f * PanelExtraRows;
+
+    /// <summary>Rows of the panel's picture, counted from its top, drawn at y as drawnRows rows of 3.6 pixels.</summary>
+    private static void DrawPanelRows(Texture2D tex, float x, float y, int firstRow, int rows, float drawnRows)
+    {
+        UiScale.DrawTextureWithTexCoords(UiScale.R(x, y, 3 * tex.width, 3.6f * drawnRows), tex,
+            new Rect(0, (float)(tex.height - firstRow - rows) / tex.height, 1, (float)rows / tex.height));
+    }
     private int dx = 57;
     private int dy = 66;
 
@@ -347,6 +363,20 @@ public class Inventory : MonoBehaviour
 
     private const string CarryWeightLegend = "carry weight left";
 
+    // The carry weight's 0 in red while the player is overloaded, past the capacity (mod 160); at it exactly the 0 stays as it is.
+    private GUIStyle overloadedCarryStyle;
+
+    private GUIStyle OverloadedCarryStyle()
+    {
+        if (overloadedCarryStyle == null)
+        {
+            overloadedCarryStyle = new GUIStyle(carryStyle);
+            overloadedCarryStyle.normal.textColor = new Color(0.86f, 0.12f, 0.08f);
+        }
+
+        return overloadedCarryStyle;
+    }
+
     // The grey circle the carry weight number is drawn in: panel pixels 62-74 across and 50-59
     // down, scaled 3 and 3.6 as the panel is.
     private static Rect CarryWeightRect(float panelLeft)
@@ -374,9 +404,110 @@ public class Inventory : MonoBehaviour
     // At the top of the panel, where the name of a paperdoll item goes.
     private void DrawCarryWeightLegend(float invPosition)
     {
+        DrawStoneLegend(CarryWeightLegend, invPosition);
+    }
+
+    private void DrawStoneLegend(string legend, float invPosition)
+    {
         descriptionStyle.alignment = TextAnchor.LowerLeft;
-        Utils.DropShadowText(CarryWeightLegend, UiScale.Width - invPosition + ix, PanelTop - 20, 240, 40, descriptionStyle);
+        Utils.DropShadowText(legend, UiScale.Width - invPosition + ix, PanelTop - 20, 240, 40, descriptionStyle);
         descriptionStyle.alignment = TextAnchor.UpperLeft;
+    }
+
+    // The weight in hand (ours, mod 160): a second grey stone where the panel is bare, level with the carry weight's
+    // and as far from the left edge as that one is from the right, so the pad and the pointer can learn what an item
+    // weighs by taking it up. The original has no such number; it shows an item's weight only as the change of the
+    // carry weight when it leaves or enters the pack.
+    private const string HeldWeightLegend = "weight in hand";
+
+    // The carry weight's stone with its shadow is panel pixels 62-75 across and 50-59 down; its copy goes 54 pixels
+    // to the left, so the stone itself, 62-74, mirrors to 8-20.
+    private const int HeldStoneShift = 3 * 54;
+
+    private static Rect HeldWeightRect(float panelLeft)
+    {
+        Rect r = CarryWeightRect(panelLeft);
+        r.x -= HeldStoneShift;
+        return r;
+    }
+
+    private static Rect HeldWeightCursorRect(float panelLeft)
+    {
+        Rect r = CarryWeightCursorRect(panelLeft);
+        r.x -= HeldStoneShift;
+        return r;
+    }
+
+    private void DrawHeldWeightLegend(float invPosition)
+    {
+        DrawStoneLegend(HeldWeightLegend, invPosition);
+    }
+
+    private Texture2D heldStoneTex;
+
+    /// <summary>
+    /// The stone of the weight in hand: the carry weight's own pixels, panel pixels 62-75 by 50-59, not mirrored,
+    /// since the panel's light falls from the upper left on both. The grey stone and its black rim are copied; the
+    /// leather around it is left out, and the darker leather of its socket becomes a shadow over whatever leather lies
+    /// under the copy, as dark against the leather of the right side as the socket is there.
+    /// </summary>
+    private Texture2D HeldStoneTexture()
+    {
+        if (heldStoneTex != null)
+        {
+            return heldStoneTex;
+        }
+
+        Texture2D panel = DataLoader.sDataLoader.panelsTex[0];
+        const int x0 = 62, y0 = 50, w = 14, h = 10;
+        // the right side's leather by the stone, 0x64380c
+        const float leather = (0x64 + 0x38 + 0x0c) / (3f * 255f);
+        heldStoneTex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        heldStoneTex.filterMode = FilterMode.Point;
+        heldStoneTex.wrapMode = TextureWrapMode.Clamp;
+        for (int y = 0; y < h; ++y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                // the panel's rows run bottom up, as GraphicsLoader flips them
+                Color c = panel.GetPixel(x0 + x, panel.height - 1 - (y0 + y));
+                Color o;
+                if (Mathf.Abs(c.r - c.g) < 0.03f && Mathf.Abs(c.g - c.b) < 0.03f)
+                {
+                    o = new Color(c.r, c.g, c.b, 1f);
+                }
+                else
+                {
+                    float shade = 1f - (c.r + c.g + c.b) / 3f / leather;
+                    o = new Color(0f, 0f, 0f, shade < 0.12f ? 0f : shade);
+                }
+
+                heldStoneTex.SetPixel(x, h - 1 - y, o);
+            }
+        }
+
+        heldStoneTex.Apply();
+        return heldStoneTex;
+    }
+
+    /// <summary>
+    /// The weight in hand as its stone shows it, never more than two digits: in tenths of a stone below ten stones,
+    /// rounded to the nearest, so a key or a few coins read 0.0; in whole stones from ten; 0 with nothing in hand.
+    /// </summary>
+    private static string HeldWeightText(UUObject held, int hundredths)
+    {
+        if (held == null)
+        {
+            return "0";
+        }
+
+        int tenths = (hundredths + 5) / 10;
+        if (tenths < 100)
+        {
+            return (tenths / 10) + "." + (tenths % 10);
+        }
+
+        return ((hundredths + 50) / 100).ToString();
     }
 
     private static Rect PaperdollSlotHitRect(float panelLeft, int slotIndex)
@@ -1088,7 +1219,7 @@ public class Inventory : MonoBehaviour
             Texture2D upArrow = DataLoader.sDataLoader.buttonsTex[27];
             if (upArrow != null)
             {
-                Rect r = new Rect(scrollIndicatorX, PanelTop + 226, 3 * upArrow.width, 3.6f * upArrow.height);
+                Rect r = new Rect(scrollIndicatorX, PanelTop + 226 + PanelExtra, 3 * upArrow.width, 3.6f * upArrow.height);
                 if (r.Contains(guiMouse))
                 {
                     return TryApplyStuffViewScroll(-1, itemsToDisplayCount);
@@ -1102,7 +1233,7 @@ public class Inventory : MonoBehaviour
             Texture2D downArrow = DataLoader.sDataLoader.buttonsTex[28];
             if (downArrow != null)
             {
-                Rect r = new Rect(scrollIndicatorX + downArrow.width * 3 + 6, PanelTop + 226, 3 * downArrow.width, 3.6f * downArrow.height);
+                Rect r = new Rect(scrollIndicatorX + downArrow.width * 3 + 6, PanelTop + 226 + PanelExtra, 3 * downArrow.width, 3.6f * downArrow.height);
                 if (r.Contains(guiMouse))
                 {
                     return TryApplyStuffViewScroll(1, itemsToDisplayCount);
@@ -1377,7 +1508,7 @@ public class Inventory : MonoBehaviour
             return default;
         float panelLeft = UiScale.Width - invPosition;
         float w = 3f * tex.width;
-        float h = Mathf.Min(UiScale.Height - PanelTop, 3.6f * tex.height + 3.6f * 50f);
+        float h = Mathf.Min(UiScale.Height - PanelTop, 3.6f * tex.height + 3.6f * 50f + PanelExtra);
         return new Rect(panelLeft, PanelTop, w, h);
     }
 
@@ -2086,6 +2217,16 @@ public class Inventory : MonoBehaviour
                 AddRecursive(obj); // Recursive call
                 return;
             }
+
+            // Too heavy for the bag or one that holds it (ContainerTooFull()): the parent's list, as for one too big.
+            UUObject full = ContainerTooFull(bag, obj, obj.carryWeightWithContents);
+            if (full != null)
+            {
+                Messages.Add($"The {full.singularName} is too full.");
+                BackOutOfContainer();
+                AddRecursive(obj);
+                return;
+            }
         }
 
         if (bag != null)
@@ -2588,7 +2729,9 @@ public class Inventory : MonoBehaviour
         Trading,
         // The carry weight number. It can be selected so that the pad can show what it means, as
         // the pointer does; nothing is done with it.
-        CarryWeight
+        CarryWeight,
+        // The weight in hand, the same on the other side (mod 160).
+        HeldWeight
     }
 
     private EInventoryArea currentArea;
@@ -2759,7 +2902,14 @@ public class Inventory : MonoBehaviour
     {
         if (ShouldInventoryMoveRepeat(ref invMoveNextFireLeft, InvMoveLeftHeld(), InvMoveLeftPressedThisFrame()))
         {
-            if (invSlots[equipSlot].goLeft != -1)
+            // The weight in hand sits just left of the right ring, as the carry weight sits right of the left one,
+            // and is reached from it the same ways, left and down.
+            if (equipSlot == (int)EInvSlot.RightFinger)
+            {
+                Utils.PlayClip2d(moveCursor);
+                currentArea = EInventoryArea.HeldWeight;
+            }
+            else if (invSlots[equipSlot].goLeft != -1)
             {
                 Utils.PlayClip2d(moveCursor);
                 equipSlot = invSlots[equipSlot].goLeft;
@@ -2797,6 +2947,11 @@ public class Inventory : MonoBehaviour
                 Utils.PlayClip2d(moveCursor);
                 currentArea = EInventoryArea.CarryWeight;
             }
+            else if (equipSlot == (int)EInvSlot.RightFinger)
+            {
+                Utils.PlayClip2d(moveCursor);
+                currentArea = EInventoryArea.HeldWeight;
+            }
             else if (invSlots[equipSlot].goDown != -1)
             {
                 Utils.PlayClip2d(moveCursor);
@@ -2831,6 +2986,28 @@ public class Inventory : MonoBehaviour
             || ShouldInventoryMoveRepeat(ref invMoveNextFireUp, InvMoveUpHeld(), InvMoveUpPressedThisFrame()))
         {
             slot = (int)EInvSlot.LeftFinger;
+        }
+        else if (ShouldInventoryMoveRepeat(ref invMoveNextFireDown, InvMoveDownHeld(), InvMoveDownPressedThisFrame()))
+        {
+            slot = (int)EInvSlot.Feet;
+        }
+
+        if (slot >= 0)
+        {
+            Utils.PlayClip2d(moveCursor);
+            currentArea = EInventoryArea.Paperdoll;
+            equipSlot = slot;
+        }
+    }
+
+    /// <summary>The weight in hand, like the carry weight, is selected only to show its legend.</summary>
+    private void UpdateHeldWeight()
+    {
+        int slot = -1;
+        if (ShouldInventoryMoveRepeat(ref invMoveNextFireRight, InvMoveRightHeld(), InvMoveRightPressedThisFrame())
+            || ShouldInventoryMoveRepeat(ref invMoveNextFireUp, InvMoveUpHeld(), InvMoveUpPressedThisFrame()))
+        {
+            slot = (int)EInvSlot.RightFinger;
         }
         else if (ShouldInventoryMoveRepeat(ref invMoveNextFireDown, InvMoveDownHeld(), InvMoveDownPressedThisFrame()))
         {
@@ -3099,7 +3276,20 @@ public class Inventory : MonoBehaviour
             // all of it, or of a pile picked up with A on the pad the how many's part (PadHeldPart())
             int padPart = PadHeldPart(usingItem);
             int howMany = padPart > 0 ? padPart : usingItem.quantity;
-            if (CanJoinStack(currentList[index], usingItem, howMany))
+            UUObject openBag = GetCurrentContainerInternal();
+            UUObject full = openBag != null ? ContainerTooFull(openBag, usingItem, usingItem.carryWeight * howMany) : null;
+            if (full != null)
+            {
+                Messages.Add($"The {full.singularName} is too full.");
+                Utils.PlayClip2d(fail);
+                if (FindObjectInInventory(usingItem) == null)
+                {
+                    mouseCursorCarriedPortable = usingItem;
+                }
+
+                usingItem = null;
+            }
+            else if (CanJoinStack(currentList[index], usingItem, howMany))
             {
                 Utils.PlayClip2d(combine);
                 JoinStack(currentList[index], usingItem, howMany);
@@ -3311,6 +3501,18 @@ public class Inventory : MonoBehaviour
             if (playFeedback)
             {
                 Messages.Add(1, 248); // that item does not fit
+                Utils.PlayClip2d(fail);
+            }
+            return false;
+        }
+
+        // the original's words when a bag is past its own capacity (ItemFitsSlot, INVPANEL.C)
+        UUObject full = ContainerTooFull(targetContainer, item, MovingLoad(item));
+        if (full != null)
+        {
+            if (playFeedback)
+            {
+                Messages.Add($"The {full.singularName} is too full.");
                 Utils.PlayClip2d(fail);
             }
             return false;
@@ -4523,6 +4725,9 @@ public class Inventory : MonoBehaviour
                     case EInventoryArea.CarryWeight:
                         UpdateCarryWeight();
                         break;
+                    case EInventoryArea.HeldWeight:
+                        UpdateHeldWeight();
+                        break;
                     }
                 }
 
@@ -4962,34 +5167,177 @@ public class Inventory : MonoBehaviour
         return Mathf.Sqrt(Mathf.Max(ShortestThrowReach, reach) * g);
     }
 
-    private int GetInventoryWeightRecursive(List<UUObject> contents, int weight)
+    /// <summary>
+    /// The object in the player's hand: on the mouse pointer, or picked up with A on the pad. Null when there is none.
+    /// </summary>
+    public UUObject HeldObject => mouseCursorCarriedPortable ?? usingItem;
+
+    /// <summary>
+    /// The load an item would move, in hundredths of a stone: all of it with its contents, but of a stack still in its
+    /// list, picked up with A on the pad, only the part the how many chose, the part that goes when it is put down.
+    /// </summary>
+    private int MovingLoad(UUObject item)
     {
-        int newWeight = weight;
-        if (contents != null)
+        int part = PadHeldPart(item);
+        return part > 0 ? item.carryWeight * part : item.carryWeightWithContents;
+    }
+
+    /// <summary>The load in hand, in hundredths of a stone, as the stone of the weight in hand shows it; 0 with none.</summary>
+    public int GetHeldWeightHundredths()
+    {
+        UUObject held = HeldObject;
+        return held != null ? MovingLoad(held) : 0;
+    }
+
+    private static UUObject FindContainerOfRecursive(List<UUObject> list, UUObject target)
+    {
+        if (list == null)
         {
-            foreach (var obj in contents)
+            return null;
+        }
+
+        foreach (UUObject obj in list)
+        {
+            if (obj == null || obj.contents == null)
             {
-                newWeight += obj.totalWeight;
-                newWeight = GetInventoryWeightRecursive(obj.contents, newWeight);
+                continue;
+            }
+
+            if (obj.contents.Contains(target))
+            {
+                return obj;
+            }
+
+            UUObject inner = FindContainerOfRecursive(obj.contents, target);
+            if (inner != null)
+            {
+                return inner;
             }
         }
 
-        return newWeight;
+        return null;
     }
 
-    public float GetInventoryWeight()
+    /// <summary>The carried container whose list holds the object; null in the pack's own list, worn, or not carried.</summary>
+    private UUObject FindContainerOf(UUObject target)
+    {
+        UUObject found = FindContainerOfRecursive(inventory, target);
+        if (found != null)
+        {
+            return found;
+        }
+
+        foreach (UUObject worn in invSlotContents)
+        {
+            if (worn == null || worn.contents == null)
+            {
+                continue;
+            }
+
+            if (worn.contents.Contains(target))
+            {
+                return worn;
+            }
+
+            found = FindContainerOfRecursive(worn.contents, target);
+            if (found != null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The most a bag holds, in hundredths of a stone (ours, mod 160): twice its own capacity in OBJECTS.DAT, which the
+    /// original holds it to (ItemFitsSlot, INVPANEL.C: a pack 25 stones, a sack, a box or a gold coffer 12.5, the urn 20,
+    /// the bowl 5, the map case 3, the pouch 2, the quiver and the rune bag no limit), so a pack takes 50 stones; and
+    /// never so much that the bag with what it holds weighs more than the player can lift, the ceiling of a pick-up
+    /// (PlayerObject.CarryCeilingHundredths), so a full bag put down can always be picked up again with empty hands.
+    /// Twice, because players are used to bags with no limit at all.
+    /// </summary>
+    private static int ContainerCapacityHundredths(UUObject bag)
+    {
+        int capacity = PlayerObject.CarryCeilingHundredths - bag.carryWeight * bag.quantity;
+        int row = (int)bag.type - (int)EObjectType.Sack;
+        if (row >= 0 && row < 16)
+        {
+            int own = 2 * 10 * DataLoader.sDataLoader.objectsData.containerStats[row].capacity;
+            if (own > 0)
+            {
+                capacity = Mathf.Min(capacity, own);
+            }
+        }
+
+        return capacity;
+    }
+
+    /// <summary>
+    /// The first of the container and the containers holding it that the load would fill past its capacity
+    /// (ContainerCapacityHundredths()), or null, as the original checks every open bag down to the one the item goes
+    /// into (ItemFitsSlot, INVPANEL.C). Only what goes in is checked: a bag fuller than that, from a save made before
+    /// the limit, gives up what it holds and takes nothing more until it is back under it. An item moved within a
+    /// container adds nothing to it.
+    /// </summary>
+    private UUObject ContainerTooFull(UUObject container, UUObject item, int load)
+    {
+        for (UUObject bag = container; bag != null; bag = FindContainerOf(bag))
+        {
+            if (FindObjectInInventoryRecursive(bag.contents, item) != null)
+            {
+                return null;
+            }
+
+            int inside = bag.carryWeightWithContents - bag.carryWeight * bag.quantity;
+            if (inside + load > ContainerCapacityHundredths(bag))
+            {
+                return bag;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The load the player carries, in hundredths of a stone: the pack, the paperdoll with what its items hold, and
+    /// the object in hand. The original leaves out the object on the cursor (AddToInventory and invRemoveObject, UW.EXE
+    /// 0x790c7 and 0x79655, INVDATA.C) and counts it only when it is picked up (EncumCheck, UW.EXE 0x79ee4); here it
+    /// counts all the time, so that a load too heavy cannot be walked about in hand (ours, mod 160). An object picked up
+    /// with A on the pad is still in its list and counts once.
+    /// </summary>
+    public int GetCarriedWeightHundredths()
     {
         int weight = 0;
-        weight = GetInventoryWeightRecursive(inventory, weight);
-        foreach (var obj in invSlotContents)
+        foreach (UUObject obj in inventory)
         {
             if (obj != null)
             {
-                weight += obj.totalWeight;
+                weight += obj.carryWeightWithContents;
             }
         }
 
-        return 0.1f * weight;
+        foreach (UUObject obj in invSlotContents)
+        {
+            if (obj != null)
+            {
+                weight += obj.carryWeightWithContents;
+            }
+        }
+
+        UUObject held = HeldObject;
+        if (held != null && !Carries(held))
+        {
+            weight += held.carryWeightWithContents;
+        }
+
+        return weight;
+    }
+
+    /// <summary>The load the player carries, in stones (GetCarriedWeightHundredths()).</summary>
+    public float GetInventoryWeight()
+    {
+        return 0.01f * GetCarriedWeightHundredths();
     }
 
     /// <summary>
@@ -6304,14 +6652,20 @@ public class Inventory : MonoBehaviour
             // panel
             {
                 Texture2D tex = DataLoader.sDataLoader.panelsTex[0];
-                UiScale.DrawTexture(UiScale.R(UiScale.Width - invPosition, PanelTop, 3 * tex.width, 3.6f * tex.height), tex);
+                float panelX = UiScale.Width - invPosition;
+                const int belowStretch = PanelStretchFirst + PanelStretchRows;
+                DrawPanelRows(tex, panelX, PanelTop, 0, PanelStretchFirst, PanelStretchFirst);
+                DrawPanelRows(tex, panelX, PanelTop + 3.6f * PanelStretchFirst, PanelStretchFirst, PanelStretchRows,
+                    PanelStretchRows + PanelExtraRows);
+                DrawPanelRows(tex, panelX, PanelTop + 3.6f * belowStretch + PanelExtra, belowStretch, tex.height - belowStretch,
+                    tex.height - belowStretch);
                 // now draw a section at the bottom to extend the panel by two rows
                 UiScale.DrawTextureWithTexCoords(
-                    UiScale.R(UiScale.Width - invPosition, PanelTop + 3.6f * (tex.height - 4), 3 * tex.width, 3.6f * 40),
+                    UiScale.R(UiScale.Width - invPosition, PanelTop + 3.6f * (tex.height - 4) + PanelExtra, 3 * tex.width, 3.6f * 40),
                     tex,
                     new Rect(0, 0, 1, 40.0f / 114));
                 // finally draw the patch to cover the crack
-                UiScale.DrawTexture(UiScale.R(UiScale.Width - invPosition + 9, PanelTop + 3.6f * (tex.height - crackPatchHeight), 3 * crackPatch.width, 3.6f * crackPatch.height), crackPatch);
+                UiScale.DrawTexture(UiScale.R(UiScale.Width - invPosition + 9, PanelTop + 3.6f * (tex.height - crackPatchHeight) + PanelExtra, 3 * crackPatch.width, 3.6f * crackPatch.height), crackPatch);
             }
             // woman
             {
@@ -6320,7 +6674,17 @@ public class Inventory : MonoBehaviour
             }
             // carry weight remaining
             int remainingCarryWeight = Mathf.Max(0, PlayerObject.Player.remainingCarryWeight);
-            GUI.Label(UiScale.R(UiScale.Width - invPosition + 196, PanelTop + 189, 20, 20), remainingCarryWeight.ToString(), UiScale.Style(carryStyle));
+            GUI.Label(UiScale.R(UiScale.Width - invPosition + 196, PanelTop + 189, 20, 20), remainingCarryWeight.ToString(),
+                UiScale.Style(PlayerObject.Player.overloaded ? OverloadedCarryStyle() : carryStyle));
+            // weight in hand, on its own stone (mod 160)
+            {
+                Texture2D stone = HeldStoneTexture();
+                float stoneX = UiScale.Width - invPosition + 3 * 62 - HeldStoneShift;
+                UiScale.DrawTexture(UiScale.R(stoneX, PanelTop + 3.6f * 50, 3 * stone.width, 3.6f * stone.height), stone);
+                Rect held = HeldWeightRect(UiScale.Width - invPosition);
+                GUI.Label(UiScale.R(held.x, PanelTop + 189, held.width, 20), HeldWeightText(HeldObject, GetHeldWeightHundredths()),
+                    UiScale.Style(carryStyle));
+            }
 
             // scroll indicators
             List<UUObject> itemsToDisplay = GetCurrentListInternal();
@@ -6332,7 +6696,7 @@ public class Inventory : MonoBehaviour
                 Texture2D upArrow = DataLoader.sDataLoader.buttonsTex[27];
                 if (upArrow != null)
                 {
-                    UiScale.DrawTexture(UiScale.R(scrollIndicatorX, PanelTop + 226, 3 * upArrow.width, 3.6f * upArrow.height), upArrow);
+                    UiScale.DrawTexture(UiScale.R(scrollIndicatorX, PanelTop + 226 + PanelExtra, 3 * upArrow.width, 3.6f * upArrow.height), upArrow);
                 }
             }
             
@@ -6342,7 +6706,7 @@ public class Inventory : MonoBehaviour
                 Texture2D downArrow = DataLoader.sDataLoader.buttonsTex[28];
                 if (downArrow != null)
                 {
-                    UiScale.DrawTexture(UiScale.R(scrollIndicatorX + downArrow.width * 3 + 6, PanelTop + 226, 3 * downArrow.width, 3.6f * downArrow.height), downArrow);
+                    UiScale.DrawTexture(UiScale.R(scrollIndicatorX + downArrow.width * 3 + 6, PanelTop + 226 + PanelExtra, 3 * downArrow.width, 3.6f * downArrow.height), downArrow);
                 }
             }
 
@@ -6495,6 +6859,10 @@ public class Inventory : MonoBehaviour
                         // the frame that goes with the legend the hover shows
                         UiScale.DrawTexture(UiScale.R(CarryWeightCursorRect(panelLeftForCursor)), cursor);
                     }
+                    else if (HeldWeightRect(panelLeftForCursor).Contains(guiMouse))
+                    {
+                        UiScale.DrawTexture(UiScale.R(HeldWeightCursorRect(panelLeftForCursor)), cursor);
+                    }
                     else if (mouseCursorCarriedPortable != null
                              && inventoryInsertCursor != null
                              && TryGetStuffListInsertPreviewCenter(guiMouse, panelLeftForCursor, out Vector2 insertCtr))
@@ -6543,6 +6911,9 @@ public class Inventory : MonoBehaviour
                 case EInventoryArea.CarryWeight:
                     UiScale.DrawTexture(UiScale.R(CarryWeightCursorRect(UiScale.Width - invPosition)), cursor);
                     break;
+                case EInventoryArea.HeldWeight:
+                    UiScale.DrawTexture(UiScale.R(HeldWeightCursorRect(UiScale.Width - invPosition)), cursor);
+                    break;
                 case EInventoryArea.Stuff:
                     if (index != -1)
                     {
@@ -6589,6 +6960,7 @@ public class Inventory : MonoBehaviour
             // there either way, and an empty hand still fights with the fist.
             int hoverHandSlot = -1;
             bool hoverCarryWeight = false;
+            bool hoverHeldWeight = false;
 
             Vector2 guiMouseDesc = Mouse.current != null
                 ? UiScale.ToRef(GuiInput.ScreenToGuiMouse(Mouse.current.position.ReadValue()))
@@ -6626,6 +6998,10 @@ public class Inventory : MonoBehaviour
                     else if (CarryWeightRect(panelLeftDesc).Contains(guiMouseDesc))
                     {
                         hoverCarryWeight = true;
+                    }
+                    else if (HeldWeightRect(panelLeftDesc).Contains(guiMouseDesc))
+                    {
+                        hoverHeldWeight = true;
                     }
                     else if (TryGetStuffGridCellListIndex(guiMouseDesc, panelLeftDesc, out int cellIdx)
                              && cellIdx >= 0 && cellIdx < itemsToDisplay.Count)
@@ -6669,6 +7045,10 @@ public class Inventory : MonoBehaviour
                 {
                     DrawCarryWeightLegend(invPosition);
                 }
+                else if (hoverHeldWeight)
+                {
+                    DrawHeldWeightLegend(invPosition);
+                }
             }
 
             switch (currentArea)
@@ -6682,7 +7062,7 @@ public class Inventory : MonoBehaviour
 
                 {
                     float x = UiScale.Width - invPosition + 20;
-                    float y = PanelTop + 560;
+                    float y = PanelTop + 560 + PanelExtra;
                     if (holdTime > 1.8f && mouseInventoryUi && inventoryPointerHover && hoverDesc != null
                         && Conversations.runningConversation == null)
                     {
@@ -6864,7 +7244,7 @@ public class Inventory : MonoBehaviour
                     if (holdTime > 1.8f)
                     {
                         float x = UiScale.Width - invPosition + 20;
-                        float y = PanelTop + 560;
+                        float y = PanelTop + 560 + PanelExtra;
                         UUObject pdObj = invSlotContents[equipSlot];
                         if (PadSpellTakesAnItem())
                         {
@@ -6895,7 +7275,7 @@ public class Inventory : MonoBehaviour
                     && Conversations.runningConversation == null)
                 {
                     float px = UiScale.Width - invPosition + 20;
-                    float py = PanelTop + 560;
+                    float py = PanelTop + 560 + PanelExtra;
                     UUObject carried = mouseCursorCarriedPortable;
                     string lookMovePaper = null;
                     bool showLmbHint = false;
@@ -6947,6 +7327,13 @@ public class Inventory : MonoBehaviour
                 if (!mouseInventoryUi)
                 {
                     DrawCarryWeightLegend(invPosition);
+                }
+                break;
+
+            case EInventoryArea.HeldWeight:
+                if (!mouseInventoryUi)
+                {
+                    DrawHeldWeightLegend(invPosition);
                 }
                 break;
 

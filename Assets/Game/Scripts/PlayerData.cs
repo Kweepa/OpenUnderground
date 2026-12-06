@@ -158,6 +158,10 @@ public class PlayerData : MonoBehaviour
     public int booksRead;
     // The skills' own mantras the player has read, heard or chanted, which the stats panel's scroll names (mod 1930).
     public bool[] knownMantras = new bool[20];
+    // A character made with mod 160 or later: a pick-up past one and a half times the capacity is refused
+    // (PlayerObject.RefuseTooHeavy()). False for an older one, whose bags may already be heavier than that and
+    // would lie on the floor for good.
+    public bool carryCeiling;
     public bool[] dreamDreamt = new bool[10];
     public int mapTilesRevealed;
     public bool atePopcorn;

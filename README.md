@@ -22,6 +22,7 @@ This project is a wrapper for the well-known 1992 dungeon crawler by Blue Sky Pr
   - autosave at the beginning of each Abyss level and five quicksave slots, rolling in BG3 style
   - achievements
   - sprinting, bound to the Acrobat skill
+  - a second stone on the inventory panel shows what the item in your hand weighs, and coins, keys and gems weigh next to nothing
   - four ratings on the inventory panel: attack and damage by the weapon hand, defence and armour by the shield hand
   - clearer attack feedback: the charge cursor stays dark until a release would actually land a swing, then lights up and fills
   - every few seconds the Search skill looks for you, and points out possible secrets and trapped objects in front of you

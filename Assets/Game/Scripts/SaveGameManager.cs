@@ -1484,6 +1484,7 @@ public class SaveGameManager : MonoBehaviour
         data.lastConversationHandle = playerData.lastConversationHandle;
         data.booksRead = playerData.booksRead;
         data.knownMantras = playerData.knownMantras != null ? (bool[])playerData.knownMantras.Clone() : null;
+        data.carryCeiling = playerData.carryCeiling;
         data.mapTilesRevealed = playerData.mapTilesRevealed;
         data.gateTravelDistance = playerData.gateTravelDistance;
         data.waterWalkSteps = playerData.waterWalkSteps;
@@ -1678,6 +1679,7 @@ public class SaveGameManager : MonoBehaviour
         playerData.lastConversationHandle = data.lastConversationHandle;
         playerData.booksRead = data.booksRead;
         playerData.knownMantras = data.knownMantras;
+        playerData.carryCeiling = data.carryCeiling;
         StatsHelp.EnsureKnownMantras(playerData);
         StatsHelp.ForgetAnnouncements();
         playerData.mapTilesRevealed = data.mapTilesRevealed;
