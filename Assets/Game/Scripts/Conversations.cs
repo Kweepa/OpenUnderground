@@ -2163,10 +2163,10 @@ public class Conversations : MonoBehaviour
         }
     }
 
-    /// <summary>Draws tex with its top left at x, y in reference pixels (UiScale).</summary>
+    /// <summary>Draws tex with its top left at x, y in reference pixels (UiScale), 3.6 / aspect across and 3.6 down a pixel.</summary>
     private void DrawTexture(Texture2D tex, float x, float y, float aspect)
     {
-        UiScale.DrawTexture(UiScale.R(x, y, 3.6f / aspect * tex.width, 3.6f * tex.height), tex);
+        UiScale.DrawArt(x, y, tex, 3.6f / aspect, 3.6f);
     }
 
     private static readonly Color32 textColor = new Color32(50, 29, 18, 255);

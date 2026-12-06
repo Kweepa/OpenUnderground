@@ -129,14 +129,80 @@ public class Inventory : MonoBehaviour
     private const int PanelExtraRows = 4;
     private const float PanelExtra = 3.6f * PanelExtraRows;
 
-    /// <summary>Rows of the panel's picture, counted from its top, drawn at y as drawnRows rows of 3.6 pixels.</summary>
-    private static void DrawPanelRows(Texture2D tex, float x, float y, int firstRow, int rows, float drawnRows)
+    // At its foot the panel is lengthened again by its own last 40 rows drawn over its last 4 (rows 74-113 at 110),
+    // which makes room for two more rows of slots: 154 rows in all.
+    private const int PanelArtRows = 114;
+    private const int PanelFootFirst = 74;
+    private const int PanelFootAt = PanelArtRows - 4;
+    private const int LongPanelRows = PanelFootAt + PanelExtraRows + PanelArtRows - PanelFootFirst;
+
+    private Texture2D longPanelTex;
+    private Texture2D longPanelSource;
+
+    /// <summary>
+    /// The panel's picture as it is drawn, 154 rows, made once so that it is drawn as one picture (UiScale.DrawArt()):
+    /// rows 0-61; the 13 rows 62-74 drawn as 17, four of them twice; rows 75-109; then rows 74-113, the foot. Null if
+    /// the panel's picture cannot be read.
+    /// </summary>
+    private Texture2D LongPanelTexture(Texture2D panel)
     {
-        UiScale.DrawTextureWithTexCoords(UiScale.R(x, y, 3 * tex.width, 3.6f * drawnRows), tex,
-            new Rect(0, (float)(tex.height - firstRow - rows) / tex.height, 1, (float)rows / tex.height));
+        if (longPanelTex != null && longPanelSource == panel)
+        {
+            return longPanelTex;
+        }
+
+        if (panel == null || !panel.isReadable || panel.height != PanelArtRows)
+        {
+            return null;
+        }
+
+        Color32[] source = panel.GetPixels32();
+        int w = panel.width;
+        Color32[] pixels = new Color32[w * LongPanelRows];
+        const int stretchEnd = PanelStretchFirst + PanelStretchRows + PanelExtraRows;
+        const int footStart = PanelFootAt + PanelExtraRows;
+        for (int row = 0; row < LongPanelRows; ++row)
+        {
+            int from = row < PanelStretchFirst ? row
+                : row < stretchEnd ? PanelStretchFirst + (row - PanelStretchFirst) * PanelStretchRows / (PanelStretchRows + PanelExtraRows)
+                : row < footStart ? row - PanelExtraRows
+                : PanelFootFirst + row - footStart;
+            // the rows of a texture run bottom up, as GraphicsLoader flips them
+            System.Array.Copy(source, (PanelArtRows - 1 - from) * w, pixels, (LongPanelRows - 1 - row) * w, w);
+        }
+
+        longPanelTex = new Texture2D(w, LongPanelRows, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        longPanelTex.SetPixels32(pixels);
+        longPanelTex.Apply();
+        longPanelSource = panel;
+        return longPanelTex;
     }
+
+    /// <summary>A picture of the original's art on the panel, 3 x 3.6 a pixel (UiScale.DrawArt()).</summary>
+    private static void DrawArt(float x, float y, Texture tex)
+    {
+        UiScale.DrawArt(x, y, tex, 3, 3.6f);
+    }
+
+    /// <summary>The cursor's frame on a cell-sized rectangle.</summary>
+    private void DrawCursorAt(Rect cell)
+    {
+        DrawArt(cell.x, cell.y, cursor);
+    }
+
+    /// <summary>An item taken up with the pad, small beside the cursor of the cell or slot at x, y.</summary>
+    private static void DrawHeldPicture(float x, float y, Texture2D tex)
+    {
+        UiScale.DrawArt(x + 32, y - 1, tex, 2, 2.4f);
+    }
+
     private int dx = 57;
-    private int dy = 66;
+    // the rows of slots 18 rows of the panel apart, as its art has them (66 put the fourth a row low)
+    private float dy = 18 * 3.6f;
 
     // the small-window warning too, modal: its press does not reach the pack (SmallWindowWarning.BlocksInput)
     // and the sleep, which in the original is one call that takes no input (UW.EXE 0x81f8f, player_sleep, SKILLS.C)
@@ -6625,7 +6691,7 @@ public class Inventory : MonoBehaviour
                 {
                     Texture2D tex = tradeObj.GetInventoryTex();
 
-                    UiScale.DrawTexture(UiScale.R(x, y, 3 * tex.width, 3.6f * tex.height), tex);
+                    DrawArt(x, y, tex);
 
                     if (tradeSlotSelected[i])
                     {
@@ -6635,7 +6701,7 @@ public class Inventory : MonoBehaviour
                 }
                 if (lerpIn > 0.001f && currentArea == EInventoryArea.Trading && i == tradeSlot)
                 {
-                    UiScale.DrawTexture(UiScale.R(x, y, 48, 58), cursor);
+                    DrawArt(x, y, cursor);
                 }
                 if (tradeObj != null && tradeObj.quantity > 1)
                 {
@@ -6653,24 +6719,16 @@ public class Inventory : MonoBehaviour
             {
                 Texture2D tex = DataLoader.sDataLoader.panelsTex[0];
                 float panelX = UiScale.Width - invPosition;
-                const int belowStretch = PanelStretchFirst + PanelStretchRows;
-                DrawPanelRows(tex, panelX, PanelTop, 0, PanelStretchFirst, PanelStretchFirst);
-                DrawPanelRows(tex, panelX, PanelTop + 3.6f * PanelStretchFirst, PanelStretchFirst, PanelStretchRows,
-                    PanelStretchRows + PanelExtraRows);
-                DrawPanelRows(tex, panelX, PanelTop + 3.6f * belowStretch + PanelExtra, belowStretch, tex.height - belowStretch,
-                    tex.height - belowStretch);
-                // now draw a section at the bottom to extend the panel by two rows
-                UiScale.DrawTextureWithTexCoords(
-                    UiScale.R(UiScale.Width - invPosition, PanelTop + 3.6f * (tex.height - 4) + PanelExtra, 3 * tex.width, 3.6f * 40),
-                    tex,
-                    new Rect(0, 0, 1, 40.0f / 114));
+                // the panel's own picture, short, only if it cannot be read
+                Texture2D longPanel = LongPanelTexture(tex);
+                DrawArt(panelX, PanelTop, longPanel != null ? longPanel : tex);
                 // finally draw the patch to cover the crack
-                UiScale.DrawTexture(UiScale.R(UiScale.Width - invPosition + 9, PanelTop + 3.6f * (tex.height - crackPatchHeight) + PanelExtra, 3 * crackPatch.width, 3.6f * crackPatch.height), crackPatch);
+                DrawArt(panelX + 9, PanelTop + 3.6f * (tex.height - crackPatchHeight) + PanelExtra, crackPatch);
             }
             // woman
             {
                 Texture2D tex = DataLoader.sDataLoader.bodiesTex[(PlayerData.sData.female ? 5 : 0) + PlayerData.sData.portrait];
-                UiScale.DrawTexture(UiScale.R(UiScale.Width - invPosition + 72, PanelTop + 15, 3 * tex.width, 3.6f * tex.height), tex);
+                DrawArt(UiScale.Width - invPosition + 72, PanelTop + 15, tex);
             }
             // carry weight remaining
             int remainingCarryWeight = Mathf.Max(0, PlayerObject.Player.remainingCarryWeight);
@@ -6680,7 +6738,7 @@ public class Inventory : MonoBehaviour
             {
                 Texture2D stone = HeldStoneTexture();
                 float stoneX = UiScale.Width - invPosition + 3 * 62 - HeldStoneShift;
-                UiScale.DrawTexture(UiScale.R(stoneX, PanelTop + 3.6f * 50, 3 * stone.width, 3.6f * stone.height), stone);
+                DrawArt(stoneX, PanelTop + 3.6f * 50, stone);
                 Rect held = HeldWeightRect(UiScale.Width - invPosition);
                 GUI.Label(UiScale.R(held.x, PanelTop + 189, held.width, 20), HeldWeightText(HeldObject, GetHeldWeightHundredths()),
                     UiScale.Style(carryStyle));
@@ -6696,7 +6754,7 @@ public class Inventory : MonoBehaviour
                 Texture2D upArrow = DataLoader.sDataLoader.buttonsTex[27];
                 if (upArrow != null)
                 {
-                    UiScale.DrawTexture(UiScale.R(scrollIndicatorX, PanelTop + 226 + PanelExtra, 3 * upArrow.width, 3.6f * upArrow.height), upArrow);
+                    DrawArt(scrollIndicatorX, PanelTop + 226 + PanelExtra, upArrow);
                 }
             }
             
@@ -6706,7 +6764,7 @@ public class Inventory : MonoBehaviour
                 Texture2D downArrow = DataLoader.sDataLoader.buttonsTex[28];
                 if (downArrow != null)
                 {
-                    UiScale.DrawTexture(UiScale.R(scrollIndicatorX + downArrow.width * 3 + 6, PanelTop + 226 + PanelExtra, 3 * downArrow.width, 3.6f * downArrow.height), downArrow);
+                    DrawArt(scrollIndicatorX + downArrow.width * 3 + 6, PanelTop + 226 + PanelExtra, downArrow);
                 }
             }
 
@@ -6716,7 +6774,7 @@ public class Inventory : MonoBehaviour
                 int texIndex = (int)stackObj.type;
                 if (stackObj.type <= EObjectType.GoldCoffer) ++texIndex; // open icon, for everything except the urn, quiver, bowl, and runebag
                 Texture2D tex = DataLoader.sDataLoader.objTex[texIndex];
-                UiScale.DrawTexture(UiScale.R(UiScale.Width - invPosition + ix, iy - 64, 48, 58), tex);
+                DrawArt(UiScale.Width - invPosition + ix, iy - 64, tex);
                 
                 // TODO: find the "internals" box and draw it stretched out
             }
@@ -6732,7 +6790,7 @@ public class Inventory : MonoBehaviour
                     int p = i - firstIndex;
                     float cx = UiScale.Width - invPosition + ix + dx * (p % 4);
                     float cy = iy + dy * (p / 4);
-                    UiScale.DrawTexture(UiScale.R(cx, cy, 48, 58), tex);
+                    DrawArt(cx, cy, tex);
                 }
             }
 
@@ -6766,14 +6824,14 @@ public class Inventory : MonoBehaviour
 
                         float x = UiScale.Width - invPosition + 3 * invSlots[i].ax;
                         float y = PanelTop + 3.6f * invSlots[i].ay;
-                        UiScale.DrawTexture(UiScale.R(x, y, 3 * tex.width, 3.6f * tex.height), tex);
+                        DrawArt(x, y, tex);
                     }
                     else
                     {
                         Texture2D tex = obj.GetInventoryTex();
                         float x = UiScale.Width - invPosition + 3 * invSlots[i].cx;
                         float y = PanelTop + 3.6f * invSlots[i].cy;
-                        UiScale.DrawTexture(UiScale.R(x, y, 3 * tex.width, 3.6f * tex.height), tex);
+                        DrawArt(x, y, tex);
                     }
                 }
             }
@@ -6829,7 +6887,7 @@ public class Inventory : MonoBehaviour
                     && IsPlayerTradeSlotIndex(tradeHoverSlot))
                 {
                     Rect tr = GetTradeSlotCellRect(tradeHoverSlot);
-                    UiScale.DrawTexture(UiScale.R(tr), cursor);
+                    DrawCursorAt(tr);
                 }
                 else if (IsGuiMouseOverInventoryPanel(guiMouse, invPosition))
                 {
@@ -6851,17 +6909,17 @@ public class Inventory : MonoBehaviour
                             float py = PanelTop + 3.6f * invSlots[pdSlot].cy;
                             if (handsSecond)
                                 px += 72;
-                            UiScale.DrawTexture(UiScale.R(px, py, 48, 58), cursor);
+                            DrawArt(px, py, cursor);
                         }
                     }
                     else if (CarryWeightRect(panelLeftForCursor).Contains(guiMouse))
                     {
                         // the frame that goes with the legend the hover shows
-                        UiScale.DrawTexture(UiScale.R(CarryWeightCursorRect(panelLeftForCursor)), cursor);
+                        DrawCursorAt(CarryWeightCursorRect(panelLeftForCursor));
                     }
                     else if (HeldWeightRect(panelLeftForCursor).Contains(guiMouse))
                     {
-                        UiScale.DrawTexture(UiScale.R(HeldWeightCursorRect(panelLeftForCursor)), cursor);
+                        DrawCursorAt(HeldWeightCursorRect(panelLeftForCursor));
                     }
                     else if (mouseCursorCarriedPortable != null
                              && inventoryInsertCursor != null
@@ -6869,7 +6927,7 @@ public class Inventory : MonoBehaviour
                     {
                         float iw = 3f * inventoryInsertCursor.width;
                         float ih = 3.6f * inventoryInsertCursor.height;
-                        UiScale.DrawTexture(UiScale.R(insertCtr.x - iw * 0.5f, insertCtr.y - ih * 0.5f, iw, ih), inventoryInsertCursor);
+                        DrawArt(insertCtr.x - iw * 0.5f, insertCtr.y - ih * 0.5f, inventoryInsertCursor);
                     }
                     else if (TryHitStuffGridForWorldPickup(guiMouse, panelLeftForCursor, out int listIndex))
                     {
@@ -6878,7 +6936,7 @@ public class Inventory : MonoBehaviour
                         {
                             float x = UiScale.Width - invPosition + ix + dx * (p % 4);
                             float y = iy + dy * (p / 4);
-                            UiScale.DrawTexture(UiScale.R(x, y, 48, 58), cursor);
+                            DrawArt(x, y, cursor);
                         }
                     }
                 }
@@ -6888,43 +6946,39 @@ public class Inventory : MonoBehaviour
                 switch (currentArea)
                 {
                 case EInventoryArea.Paperdoll:
-                    UiScale.DrawTexture(
-                        UiScale.R(UiScale.Width - invPosition + 3 * invSlots[equipSlot].cx,
-                            PanelTop + 3.6f * invSlots[equipSlot].cy, 48, 58), cursor);
+                    DrawArt(UiScale.Width - invPosition + 3 * invSlots[equipSlot].cx, PanelTop + 3.6f * invSlots[equipSlot].cy,
+                        cursor);
                     if (equipSlot == (int)EInvSlot.Hands)
                     {
-                        UiScale.DrawTexture(
-                            UiScale.R(UiScale.Width - invPosition + 3 * invSlots[equipSlot].cx + 72,
-                                PanelTop + 3.6f * invSlots[equipSlot].cy, 48, 58), cursor);
+                        DrawArt(UiScale.Width - invPosition + 3 * invSlots[equipSlot].cx + 72,
+                            PanelTop + 3.6f * invSlots[equipSlot].cy, cursor);
                     }
 
                     // An item picked up with A in the list stays picked up here, so its picture
                     // stays beside the cursor, as in the list.
                     if (usingItem != null && mouseCursorCarriedPortable == null)
                     {
-                        Texture2D tex = usingItem.GetInventoryTex();
                         float x = UiScale.Width - invPosition + 3 * invSlots[equipSlot].cx;
                         float y = PanelTop + 3.6f * invSlots[equipSlot].cy;
-                        UiScale.DrawTexture(UiScale.R(x + 32, y - 1, 2 * tex.width, 2.4f * tex.height), tex);
+                        DrawHeldPicture(x, y, usingItem.GetInventoryTex());
                     }
                     break;
                 case EInventoryArea.CarryWeight:
-                    UiScale.DrawTexture(UiScale.R(CarryWeightCursorRect(UiScale.Width - invPosition)), cursor);
+                    DrawCursorAt(CarryWeightCursorRect(UiScale.Width - invPosition));
                     break;
                 case EInventoryArea.HeldWeight:
-                    UiScale.DrawTexture(UiScale.R(HeldWeightCursorRect(UiScale.Width - invPosition)), cursor);
+                    DrawCursorAt(HeldWeightCursorRect(UiScale.Width - invPosition));
                     break;
                 case EInventoryArea.Stuff:
                     if (index != -1)
                     {
                         float x = UiScale.Width - invPosition + ix + dx * (index % 4);
                         float y = iy + dy * ((index - viewIndex) / 4);
-                        UiScale.DrawTexture(UiScale.R(x, y, 48, 58), cursor);
+                        DrawArt(x, y, cursor);
 
                         if (usingItem != null && mouseCursorCarriedPortable == null)
                         {
-                            Texture2D tex = usingItem.GetInventoryTex();
-                            UiScale.DrawTexture(UiScale.R(x + 32, y - 1, 2 * tex.width, 2.4f * tex.height), tex);
+                            DrawHeldPicture(x, y, usingItem.GetInventoryTex());
                         }
                     }
                     break;

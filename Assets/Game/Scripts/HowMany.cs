@@ -495,9 +495,9 @@ public class HowMany : MonoBehaviour
             Texture2D tex = DataLoader.sDataLoader.invTex[6];
             Rect r = new Rect((UiScale.Width - 3 * tex.width) / 2, (UiScale.Height - 3.6f * tex.height) / 2, 3 * tex.width, 3.6f * tex.height);
             GuiInput.RegisterBlockingRect(UiScale.R(r));
-            UiScale.DrawTexture(UiScale.R(r), tex);
+            UiScale.DrawArt(r.x, r.y, tex, 3, 3.6f);
             Texture2D itemTex = howManyItem.GetInventoryTex();
-            UiScale.DrawTexture(UiScale.R(r.x + 20, r.y + 20, 3 * itemTex.width, 3.6f * itemTex.height), itemTex);
+            UiScale.DrawArt(r.x + 20, r.y + 20, itemTex, 3, 3.6f);
             howManyStyle.alignment = TextAnchor.UpperCenter;
             howManyStyle.fontSize = 20;
             GUI.Label(UiScale.R(r.x, r.y + 20, r.width, r.height), "How many?", UiScale.Style(howManyStyle));

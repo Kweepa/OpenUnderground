@@ -313,14 +313,14 @@ public class RepairDialog : MonoBehaviour
             Texture2D itemTex = itemToRepair.GetInventoryTex();
             if (itemTex != null)
             {
-                UiScale.DrawTexture(UiScale.R(r.x + 30, r.y + 20, 3 * itemTex.width, 3.6f * itemTex.height), itemTex);
+                UiScale.DrawArt(r.x + 30, r.y + 20, itemTex, 3, 3.6f);
             }
 
             // Anvil sprite on the right
             Texture2D anvilTex = DataLoader.sDataLoader.objTex[(int)EObjectType.Anvil];
             if (anvilTex != null)
             {
-                UiScale.DrawTexture(UiScale.R(r.x + w - 40 - 3 * anvilTex.width, r.y + 20, 3 * anvilTex.width, 3.6f * anvilTex.height), anvilTex);
+                UiScale.DrawArt(r.x + w - 40 - 3 * anvilTex.width, r.y + 20, anvilTex, 3, 3.6f);
             }
 
             // Title: "Repair?"

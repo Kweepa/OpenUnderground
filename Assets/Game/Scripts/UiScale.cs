@@ -327,4 +327,224 @@ public static class UiScale
         return new RectOffset(Mathf.RoundToInt(o.left * f), Mathf.RoundToInt(o.right * f),
             Mathf.RoundToInt(o.top * f), Mathf.RoundToInt(o.bottom * f));
     }
+
+    // --- The original's art softened: the spell icons and the panels ---------------------------------
+    //
+    // The spell icons are drawn at whole scales with a soft edge (Magic.DrawIcon()). The panels draw the original's
+    // pictures 3 reference pixels across and 3.6 down for each of their pixels: the original's pixel, 1.2 times as
+    // tall as wide (320 x 200 on a 4:3 screen). A row cannot be 3.6 screen pixels, so drawn cut sharp the rows came
+    // out 4 and 3 tall in turn; DrawArt() draws them as the icons are, then stretched (mod 2080).
+
+    /// <summary>
+    /// How far the edge of a softened picture is softened, in pixels of the screen at an interface scale of 1: the
+    /// alpha of every pixel is the mean of the picture's within this distance of it, in a square. See <see cref="SoftCopy"/>.
+    /// </summary>
+    public const int SoftEdge = 1;
+
+    /// <summary>The soft copies made so far, by scale and then by the picture they come from.</summary>
+    private static readonly Dictionary<int, Dictionary<Texture2D, Texture2D>> softCopies = new();
+
+    /// <summary>
+    /// A picture - a frame of a spell icon, a panel - enlarged scale times, each of its pixels a square of scale pixels, with its
+    /// edge softened so it blends into the view behind it instead of standing out cut sharp: the alpha
+    /// of each pixel is the mean of the enlarged icon's in the square of SoftEdge round it, so the
+    /// outermost pixel of the icon is partly transparent and one more pixel all round, taking the
+    /// colour of the icon beside it, faintly shows. The copy is SoftEdge pixels larger on every side
+    /// than the icon at that scale, and drawn one texel to a pixel. Made the first time a picture is
+    /// drawn at a scale, then kept. Null for a picture that cannot be read.
+    /// </summary>
+    public static Texture2D SoftCopy(Texture2D picture, int scale)
+    {
+        if (picture == null || !picture.isReadable || scale < 1)
+        {
+            return null;
+        }
+
+        if (!softCopies.TryGetValue(scale, out Dictionary<Texture2D, Texture2D> byPicture))
+        {
+            byPicture = new Dictionary<Texture2D, Texture2D>();
+            softCopies[scale] = byPicture;
+        }
+
+        if (byPicture.TryGetValue(picture, out Texture2D made))
+        {
+            return made;
+        }
+
+        Color32[] source = picture.GetPixels32();
+        int sourceWidth = picture.width;
+        int width = picture.width * scale, height = picture.height * scale;
+        int outWidth = width + 2 * SoftEdge, outHeight = height + 2 * SoftEdge;
+
+        // the enlarged icon, -1 where it is transparent, else the index of its source pixel
+        int SourceAt(int x, int y)
+        {
+            x -= SoftEdge;
+            y -= SoftEdge;
+            if (x < 0 || y < 0 || x >= width || y >= height)
+            {
+                return -1;
+            }
+
+            int i = (y / scale) * sourceWidth + x / scale;
+            return source[i].a > 0 ? i : -1;
+        }
+
+        int square = (2 * SoftEdge + 1) * (2 * SoftEdge + 1);
+        Color32[] pixels = new Color32[outWidth * outHeight];
+        for (int y = 0; y < outHeight; ++y)
+        {
+            for (int x = 0; x < outWidth; ++x)
+            {
+                int count = 0, alpha = 0, r = 0, g = 0, b = 0;
+                for (int dy = -SoftEdge; dy <= SoftEdge; ++dy)
+                {
+                    for (int dx = -SoftEdge; dx <= SoftEdge; ++dx)
+                    {
+                        int i = SourceAt(x + dx, y + dy);
+                        if (i >= 0)
+                        {
+                            ++count;
+                            alpha += source[i].a;
+                            r += source[i].r;
+                            g += source[i].g;
+                            b += source[i].b;
+                        }
+                    }
+                }
+
+                // a pixel of the icon keeps its colour; one outside takes that of the icon beside it
+                int own = SourceAt(x, y);
+                Color32 colour = own >= 0 ? source[own]
+                    : count > 0 ? new Color32((byte)(r / count), (byte)(g / count), (byte)(b / count), 0)
+                    : new Color32(0, 0, 0, 0);
+                // the mean of the alpha round it: the share of the icon there, for an icon whole or clear; a picture
+                // partly see-through, as the inventory's stone of the weight in hand with its shadow, keeps its own
+                colour.a = (byte)(alpha / square);
+                pixels[y * outWidth + x] = colour;
+            }
+        }
+
+        // Bilinear: one texel to a pixel at a scale of the interface of 1 it draws them as they are,
+        // and at any other scale it blends the pixels instead of cutting some wider than others.
+        made = new Texture2D(outWidth, outHeight, TextureFormat.RGBA32, mipChain: false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp
+        };
+        made.SetPixels32(pixels);
+        made.Apply();
+        byPicture[picture] = made;
+        return made;
+    }
+
+    /// <summary>
+    /// The pixels of a texture, whether or not the import settings left it readable.
+    /// </summary>
+    /// <remarks>
+    /// A texture imported with Read/Write off keeps no copy in memory, so GetPixels throws. The
+    /// way round it that needs nothing new shipped is to draw it once into a render target and
+    /// read that back, which is a copy and not a conversion: no shader, no material, no asset.
+    /// It happens once per texture in a session. The read back needs no particular moment in the
+    /// frame: what has to wait for the end of one is reading the screen, and this reads a render
+    /// target of its own, made and made active two lines above.
+    /// </remarks>
+    public static Color[] ReadPixels(Texture2D source)
+    {
+        if (source.isReadable)
+        {
+            return source.GetPixels();
+        }
+
+        RenderTexture target = RenderTexture.GetTemporary(
+            source.width, source.height, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+        RenderTexture previous = RenderTexture.active;
+        try
+        {
+            Graphics.Blit(source, target);
+            RenderTexture.active = target;
+            Texture2D copy = new Texture2D(source.width, source.height, TextureFormat.RGBA32, mipChain: false);
+            copy.ReadPixels(new Rect(0.0f, 0.0f, source.width, source.height), 0, 0);
+            copy.Apply();
+            Color[] pixels = copy.GetPixels();
+            Object.Destroy(copy);
+            return pixels;
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            RenderTexture.ReleaseTemporary(target);
+        }
+    }
+
+    /// <summary>
+    /// A picture of the original's art with its top left at x, y, scaleX reference pixels across and scaleY down for
+    /// each of its pixels, drawn as the spell icons are: a copy enlarged by the whole part of the smaller scale, its
+    /// outline softened by a pixel (SoftCopy()), stretched by what is left and filtered bilinear, its left on a
+    /// whole screen pixel. At 3 x 3.6 and a scale of 1 the columns are whole and each row of the art is 3 screen rows of
+    /// its own colour and one blended with the next, so the rows look alike; at any other scale the pixels blend the
+    /// same way instead of coming out of uneven sizes. A picture that cannot be read is drawn as before.
+    /// </summary>
+    public static void DrawArt(float x, float y, Texture tex, float scaleX, float scaleY)
+    {
+        if (tex == null)
+        {
+            return;
+        }
+
+        int copyScale = Mathf.Max(1, Mathf.FloorToInt(Mathf.Min(scaleX, scaleY) + 0.001f));
+        // some fields hold a Texture, the cursors' for one; a Texture2D in fact
+        Texture2D soft = tex is Texture2D art ? SoftCopy(Readable(art), copyScale) : null;
+        if (soft == null)
+        {
+            DrawTexture(R(x, y, scaleX * tex.width, scaleY * tex.height), tex);
+            return;
+        }
+
+        // the copy is SoftEdge larger on every side, and stretched by what the whole scale left
+        float stretchX = scaleX / copyScale, stretchY = scaleY / copyScale;
+        Rect r = R(x - SoftEdge * stretchX, y - SoftEdge * stretchY,
+            soft.width * stretchX, soft.height * stretchY);
+        r.x = Mathf.Round(r.x);
+        GUI.DrawTexture(r, soft);
+    }
+
+    private static readonly Dictionary<Texture2D, Texture2D> readableCopies = new Dictionary<Texture2D, Texture2D>();
+
+    /// <summary>
+    /// The texture itself if it can be read, else a copy that can, made once (ReadPixels()): the cursors and the
+    /// inventory's crack patch are imported without Read/Write, and SoftCopy() reads its source.
+    /// </summary>
+    private static Texture2D Readable(Texture2D tex)
+    {
+        if (tex.isReadable)
+        {
+            return tex;
+        }
+
+        if (!readableCopies.TryGetValue(tex, out Texture2D copy))
+        {
+            copy = null;
+            try
+            {
+                Color[] pixels = ReadPixels(tex);
+                copy = new Texture2D(tex.width, tex.height, TextureFormat.RGBA32, mipChain: false)
+                {
+                    name = tex.name + " (readable)",
+                    filterMode = tex.filterMode,
+                    wrapMode = tex.wrapMode
+                };
+                copy.SetPixels(pixels);
+                copy.Apply();
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning($"[UiScale] {tex.name} cannot be read, drawn as it is: {e.Message}");
+            }
+
+            readableCopies[tex] = copy;
+        }
+
+        return copy != null ? copy : tex;
+    }
 }
