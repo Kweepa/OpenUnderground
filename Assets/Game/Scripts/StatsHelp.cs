@@ -105,9 +105,10 @@ public static class StatsHelp
         "Knack of making friends. This skill increases your chances of obtaining a good deal when bartering.",
         "The ability to use lock-picking tools. This skill increases your chances of using a lockpick to open a locked door or "
             + "chest.",
-        // Acrobat: the last sentence is ours; the sprint is this version's own (PlayerObject.SprintDrainTime()).
-        "The ability to move with grace. This skill reduces damage taken from falls and collisions. It also lets you sprint "
-            + "longer, and recover sooner.",
+        // Acrobat: "with walls" and the last sentence are ours: a creature's blow is not a collision, walls are
+        // (PlayerObject.StrikeWall()); the sprint is this version's own (PlayerObject.SprintDrainTime()).
+        "The ability to move with grace. This skill reduces damage taken from falls and collisions with walls. It also lets "
+            + "you sprint longer, and recover sooner.",
         // Appraise: p. 30, 25.
         "Training in perceiving the value of goods. This skill aids you in correctly evaluating a deal offered you in barter. To "
             + "avoid making bad offers, or getting a really bad deal, you may wish to evaluate the relative values of the items "
