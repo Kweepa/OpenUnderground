@@ -8855,16 +8855,12 @@ public class Critter : UUObject
         return quality & 0x3f;
     }
 
-    // Not the original's: it leaves every piece of food at the 40 it is made with (0x31a9e). Kept by
-    // choice, for food from any slot, so that not every enemy carries food of the best quality.
+    // The food slot's item. Not the original's: it leaves that piece of food at the 40 it is made with
+    // (UW.EXE 0x837bb, generate_food, TREASURE.C; 0x31a9e, CreateObj, MAPADDR.C). Kept by the user's
+    // choice of 29 September 2026, so that not every enemy carries food of the same quality.
     private int RollFoodQuality()
     {
         return Random.Range(20, 41);
-    }
-
-    private bool IsFood(EObjectType lootType)
-    {
-        return UUObject.GetClass(lootType) == UUObject.EClass.Comestibles;
     }
 
     private void SpawnSlotLoot(List<UUObject> made)
@@ -8882,7 +8878,9 @@ public class Critter : UUObject
                 Debug.Log("Loot type 0", this);
             }
             UUObject lootObj = LevelLoader.CreateObjectOfType(slot.type);
-            lootObj.quality = IsFood(slot.type) ? RollFoodQuality() : RollSlotQuality(LootLevel);
+            // food too: the original gives every item of these slots the same roll (UW.EXE 0x83942,
+            // generate_equipment, TREASURE.C), so a lizardman's meat or fish may be rotten (fix 98)
+            lootObj.quality = RollSlotQuality(LootLevel);
 
             // UW.EXE 0x83821: ammunition in an equipment slot - a missile whose third byte is 0xC0,
             // types 16-19 - comes as 4-11. From a chance word it is a single piece in the original too.

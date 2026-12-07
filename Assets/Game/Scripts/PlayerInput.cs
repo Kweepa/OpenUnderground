@@ -132,6 +132,16 @@ public static class PlayerInput
     public const string CreatureEquipmentKey = "Options_CreatureEquipment";
 
     /// <summary>
+    /// Whether food the player has seen goes stale (Food.CurrentQuality): 8 points of quality a day of game time from the
+    /// moment it was first seen, so the age words the data already has - day-old, stale, rotten - come true. Ours: the
+    /// original never ages food. On unless the player turns it off, by the user's choice (7 December 2026): it makes the
+    /// game more interesting, and until the food is spoiled only its word and its taste change.
+    /// </summary>
+    public static bool FoodGoingStale => PlayerPrefs.GetInt(FoodGoingStaleKey, 1) == 1;
+
+    public const string FoodGoingStaleKey = "Options_FoodGoingStale";
+
+    /// <summary>
     /// Whether Flameproof and Poison Resistance let a third of their damage through, and the
     /// poison hurts one point at a time over the minute. Off, the two stop their damage outright
     /// and the poison hurts once a minute, which is what the original does. On unless the player

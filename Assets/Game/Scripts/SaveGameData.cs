@@ -119,6 +119,10 @@ public class PlayerSaveData
     public int hunger;
     public int fatigue;
     public int drunkenness;
+    // What the next meal heals (PlayerData.foodHeal); an older save has no such field and reads false, and the
+    // counter starts full, at the creation's 64. No initializer: a missing field must read false.
+    public int foodHeal;
+    public bool foodHealSaved;
     // The mushroom's trip, which the original saves as its hallucination counter: the stage it is
     // at and the seconds spent in that stage. 0 is no trip, and an older save reads as that.
     public int tripStage;
@@ -171,6 +175,8 @@ public class PlayerSaveData
     public float timeToNextFatigue;
     public float timeToNextHungerDamage;
     public float timeToNextFatigueDamage;
+    // the eight minutes to the next point of PlayerData.foodHeal (PlayerObject.SaveClocks())
+    public float timeToNextFoodHeal;
     public PoisonClockData poisonClock;
     // The drowning counter and the time to the next world tick (mod 13): a save in water keeps the breath it had.
     public int swimCount;

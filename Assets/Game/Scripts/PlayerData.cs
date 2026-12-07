@@ -78,6 +78,9 @@ public class PlayerData : MonoBehaviour
 
     public int poison;
     public int hunger = 64;
+    // The original's food_heal (P1[0x3b]): one more every 8 minutes awake, up to 255, and 64 at creation. A meal
+    // heals an eighth of it, at most 8, and empties it (Food.EatSolid(); UW.EXE 0x82377, player_eat, SKILLS.C).
+    public int foodHeal = 64;
     public int fatigue;
     public int drunkenness;
 

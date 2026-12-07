@@ -198,6 +198,9 @@ public class Interaction : MonoBehaviour
             objectHit = default;
         }
 
+        // food under the crosshair is food seen, from which it ages (Food.NoticeSeen())
+        (centeredObject as Food)?.NoticeSeen();
+
         cachedHasMaterialHit = hasMaterialHit;
         cachedObjectHit = objectHit;
     }

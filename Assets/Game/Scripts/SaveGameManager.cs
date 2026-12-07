@@ -1408,6 +1408,8 @@ public class SaveGameManager : MonoBehaviour
         data.hunger = playerData.hunger;
         data.fatigue = playerData.fatigue;
         data.drunkenness = playerData.drunkenness;
+        data.foodHeal = playerData.foodHeal;
+        data.foodHealSaved = true;
         PlayerEffectsController effects = PlayerObject.Player?.GetComponent<PlayerEffectsController>();
         data.tripStage = effects != null ? effects.TripStage : 0;
         data.tripTimer = effects != null ? effects.TripTimer : 0f;
@@ -1591,6 +1593,7 @@ public class SaveGameManager : MonoBehaviour
         playerData.hunger = data.hunger;
         playerData.fatigue = data.fatigue;
         playerData.drunkenness = data.drunkenness;
+        playerData.foodHeal = data.foodHealSaved ? Mathf.Clamp(data.foodHeal, 0, 255) : 64;
         
         // Restore skills
         System.Array.Copy(data.skill, playerData.skill, Mathf.Min(data.skill.Length, playerData.skill.Length));

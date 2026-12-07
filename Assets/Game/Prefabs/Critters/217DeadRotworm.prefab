@@ -137,7 +137,6 @@ MonoBehaviour:
   inventoryTex: {fileID: 0}
   eat: {fileID: 8300000, guid: 365e4e327df045c43b25cc9c90ac2839, type: 3}
   cook: {fileID: 0}
-  foodValue: 20
 --- !u!64 &2300726838010536117
 MeshCollider:
   m_ObjectHideFlags: 0

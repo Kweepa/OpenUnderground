@@ -2,6 +2,12 @@
 
 ## Next release
 
+- Eating follows the original: a meal heals more the longer you have gone without one, up to 8 hit points, whatever the food, and the taste of a meal is the original's, so a day-old loaf is bland or pretty good, never great. The plain plant is nourishing and the dead rotworm much less so, a candle or the leeches put on your head can be eaten, and a lizardman's meat or fish may already be rotten: rotten or moldy food poisons you, and worm-infested or mold-covered food tastes putrid and poisons you like a toadstool.
+
+- A Food going stale setting, on by default: food loses quality from the day you first see it, from day-old to stale or smelly, and its taste with it, until after three days it is moldy or rotten and poisons you, and after five worm-infested or mold-covered. Cooking an ear of corn takes the age away.
+
+- The leeches draw out the poison whether or not you are poisoned, and their bite, up to 16 hit points, can kill.
+
 - Falls follow the original's rule, as a share of your hit points: nothing below about 3.5 m, then an eighth, a fifth above 7.6 m, at any level, with Acrobat lessening the blow instead of cancelling it; a running jump into a wall can hurt too. Water breaks a fall even under Water Walk, and Slow Fall lets you down slowly and straight, even cast in the middle of a fall.
 
 - The map no longer draws what lies behind a closed door: pressed against a cell door, the cell behind it was drawn, as in the original. It now shows the edge of the ground just past the tiles it draws, as the original's map does, and with Night Vision or Daylight it no longer draws the tiles two ahead and two aside, which the original does not draw either.
