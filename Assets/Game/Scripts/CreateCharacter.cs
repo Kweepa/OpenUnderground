@@ -200,6 +200,8 @@ public class CreateCharacter : MonoBehaviour
         }
 
         PlayerData.sData.hunger = 64;
+        // UW.EXE 0x6c830 (init_char, CHARGEN.C): food_heal 0x40, so the first meal heals the full 8
+        PlayerData.sData.foodHeal = 64;
         PlayerData.sData.fatigue = 0;
         PlayerData.sData.drunkenness = 0;
 

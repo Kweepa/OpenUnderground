@@ -1030,9 +1030,11 @@ public class Inventory : MonoBehaviour
         }
 
         bool slotMatchesEquip = PaperdollSlotAcceptsFloatingEquip(usingItem, slotIndex);
-        // Food / potions have no equip slot; dropping on head/torso runs Equip() (eat / quaff).
+        // Food / potions have no equip slot; dropping on head/torso runs Equip() (eat / quaff). The candle and the
+        // leeches are eaten that way too, and only that way (Food.EatOddity()).
+        bool oddity = Food.IsEatenOnlyFromHead(usingItem);
         bool tryConsumeOnFigure = !slotMatchesEquip
-            && (usingItem is Food || usingItem is Potion)
+            && (usingItem is Food || usingItem is Potion || oddity)
             && IsEatOrQuaffPaperdollSlot(slotIndex);
 
         if (!slotMatchesEquip && !tryConsumeOnFigure)
@@ -1044,7 +1046,7 @@ public class Inventory : MonoBehaviour
         }
 
         UUObject obj = usingItem;
-        switch (obj.Equip())
+        switch (tryConsumeOnFigure && oddity ? Food.EatOddity(obj) : obj.Equip())
         {
         case EEquipAction.Consume:
             if (obj.quantity > 1)
@@ -1964,6 +1966,7 @@ public class Inventory : MonoBehaviour
             return;
         }
 
+        (obj as Food)?.NoticeSeen();
         mouseCursorCarriedPortable = obj;
         usingItem = null;
         StatsPanel.sStatsPanel?.Hide();
@@ -2179,6 +2182,7 @@ public class Inventory : MonoBehaviour
     
     public static void Add(UUObject obj)
     {
+        (obj as Food)?.NoticeSeen();
         ApplyItemGrantSideEffects(obj);
         sInv.AddRecursive(obj);
     }
@@ -3102,7 +3106,9 @@ public class Inventory : MonoBehaviour
         // UW.EXE 0x7b14f (AddTogether, INVPANEL.C): sling stones, bolts and arrows join at any quality, anything
         // else within one band of 16 qualities (quality / 16), and a quality 0 only with another 0
         bool missile = a.type is >= EObjectType.SlingStone and <= EObjectType.Arrow;
-        if (!missile && (a.quality >> 4 != b.quality >> 4 || (a.quality == 0) != (b.quality == 0)))
+        int qa = StackQuality(a);
+        int qb = StackQuality(b);
+        if (!missile && (qa >> 4 != qb >> 4 || (qa == 0) != (qb == 0)))
         {
             return false;
         }
@@ -3137,8 +3143,21 @@ public class Inventory : MonoBehaviour
     private static void JoinStack(UUObject onto, UUObject obj, int howMany)
     {
         int total = onto.quantity + howMany;
-        onto.quality = (onto.quality * onto.quantity + obj.quality * howMany + total / 2) / total;
+        if (onto is Food food && obj is Food other)
+        {
+            food.JoinPile(other, howMany);
+        }
+        else
+        {
+            onto.quality = (onto.quality * onto.quantity + obj.quality * howMany + total / 2) / total;
+        }
         onto.quantity = total;
+    }
+
+    /// <summary>The quality two piles are compared by: a food's as it is now, stale or not (Food.CurrentQuality).</summary>
+    private static int StackQuality(UUObject obj)
+    {
+        return obj is Food food ? food.CurrentQuality : obj.quality;
     }
 
     /// <summary>
@@ -3167,6 +3186,10 @@ public class Inventory : MonoBehaviour
     public static void CopyPeeledStackProperties(UUObject source, UUObject peeled)
     {
         peeled.quality = source.quality;
+        if (source is Food sourceFood && peeled is Food peeledFood)
+        {
+            peeledFood.CopyAgeFrom(sourceFood);
+        }
         peeled.flags = source.flags;
         peeled.ownerIndex = source.ownerIndex;
         // the level a key belongs to, which its name prints, "(level N)" (fix 579)

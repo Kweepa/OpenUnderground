@@ -2046,6 +2046,15 @@ public class PlayerObject : MonoBehaviour
                 }
             }
 
+            // What the next meal heals grows by one every 24 world ticks awake, eight minutes, up to 255
+            // (UW.EXE 0x2acbd, duration_check, PLAYTIME.C); a sleep skips the hours without it.
+            timeToNextFoodHeal -= Time.deltaTime;
+            if (timeToNextFoodHeal < 0.0f)
+            {
+                timeToNextFoodHeal += FoodHealSeconds;
+                PlayerData.sData.foodHeal = Mathf.Min(PlayerData.sData.foodHeal + 1, 255);
+            }
+
             timeToNextFatigue -= Time.deltaTime;
             if (timeToNextFatigue < 0.0f)
             {
@@ -2253,6 +2262,8 @@ public class PlayerObject : MonoBehaviour
     private float timeToNextFatigue = FatigueSeconds;
     private float timeToNextHungerDamage;
     private float timeToNextFatigueDamage;
+    private const float FoodHealSeconds = 24 * WorldTickSeconds;
+    private float timeToNextFoodHeal = FoodHealSeconds;
 
     /// <summary>The clocks of hunger, fatigue, their damage and the poison, into a save (fixes 507, 525).</summary>
     public void SaveClocks(PlayerSaveData data)
@@ -2262,6 +2273,7 @@ public class PlayerObject : MonoBehaviour
         data.timeToNextFatigue = timeToNextFatigue;
         data.timeToNextHungerDamage = timeToNextHungerDamage;
         data.timeToNextFatigueDamage = timeToNextFatigueDamage;
+        data.timeToNextFoodHeal = timeToNextFoodHeal;
         data.poisonClock = poisonClock.Save();
         data.swimCount = swimCount;
         data.timeToNextSwimCheck = timeToNextSwimCheck;
@@ -2281,6 +2293,8 @@ public class PlayerObject : MonoBehaviour
             timeToNextFatigue = Mathf.Clamp(data.timeToNextFatigue, 0.0f, FatigueSeconds);
             timeToNextHungerDamage = Mathf.Clamp(data.timeToNextHungerDamage, 0.0f, HungerDamageSeconds);
             timeToNextFatigueDamage = Mathf.Clamp(data.timeToNextFatigueDamage, 0.0f, FatigueDamageSeconds);
+            // 0 in a save of a build without it: one point is due at once, which is nothing to speak of
+            timeToNextFoodHeal = Mathf.Clamp(data.timeToNextFoodHeal, 0.0f, FoodHealSeconds);
             if (data.poisonClock != null)
             {
                 poisonClock.Load(data.poisonClock);
@@ -2297,6 +2311,7 @@ public class PlayerObject : MonoBehaviour
             timeToNextFatigue = FatigueSeconds;
             timeToNextHungerDamage = HungerDamageSeconds;
             timeToNextFatigueDamage = FatigueDamageSeconds;
+            timeToNextFoodHeal = FoodHealSeconds;
             poisonClock.Reset();
             swimCount = 0;
             timeToNextSwimCheck = WorldTickSeconds;

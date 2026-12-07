@@ -1,10 +1,143 @@
+using System;
 using UnityEngine;
+
+[Serializable]
+public class FoodSaveData : UUObjectSaveData
+{
+    // When the player first saw this piece of food (Food.NoticeSeen()). No initializers: an older save reads false, and
+    // the food is seen afresh.
+    public bool seen;
+    public double firstSeenTime;
+}
 
 public class Food : UUObject
 {
     public AudioClip eat;
     public AudioClip cook;
 
+    // Food going stale is ours, by the user's choice (7 December 2026): the original never ages food, though its data
+    // names the ages - day-old, stale, rotten - and food that spoils makes what the player carries matter. Whether the
+    // player has seen this piece, and the game time (PlayerData.gameTime) when it was first seen, are kept whether or
+    // not the option is on, so that turning it on ages the food as if it had always been on. The stored quality is
+    // never rewritten: CurrentQuality works the age out each time.
+    private bool seen;
+    private double firstSeenTime;
+
+    private const double SecondsPerDay = 24 * 60 * 60;
+    // Two bands of the age words a day: food found at 40, day-old, is at 0 after five days.
+    private const int StaleQualityPerDay = 8;
+
+    /// <summary>
+    /// Whether this food has an age: the eight whose taste goes by their quality, the seven with an age word in their
+    /// name (meat, the two loaves, cheese, apple, corn, fish) and the popcorn. The rest - mushrooms, plants, the dead
+    /// rotworm, the stew - have a message of their own, and the drinks are not food that rots.
+    /// </summary>
+    private bool HasAge => type is >= EObjectType.PieceOfMeat and <= EObjectType.Popcorn;
+
+    /// <summary>
+    /// The player has this piece in sight: the crosshair is on it, its name is shown, it comes into the pack, or it is
+    /// eaten. The first time, it takes the day and hour (the user's design for mod 980, 7 December 2026); food in a
+    /// creature's pack or on the floor that is never seen does not age.
+    /// </summary>
+    public void NoticeSeen()
+    {
+        if (!seen && HasAge && PlayerData.sData != null)
+        {
+            seen = true;
+            firstSeenTime = PlayerData.sData.gameTime;
+        }
+    }
+
+    /// <summary>The quality aged from the first sight, whatever the option: one point every three hours, floor 0.</summary>
+    private int AgedQuality
+    {
+        get
+        {
+            if (!seen)
+            {
+                return quality;
+            }
+
+            double days = Math.Max(0.0, PlayerData.sData.gameTime - firstSeenTime) / SecondsPerDay;
+            return Mathf.Max(0, quality - (int)Math.Floor(StaleQualityPerDay * days));
+        }
+    }
+
+    /// <summary>
+    /// The quality the player meets - in the age word and the taste - and by which piles join: aged with the stale food
+    /// option (PlayerInput.FoodGoingStale), the stored quality without it, as in the original, which ages no food.
+    /// </summary>
+    public int CurrentQuality => PlayerInput.FoodGoingStale ? AgedQuality : quality;
+
+    public override int GetQualityIndex()
+    {
+        int current = CurrentQuality;
+        return current > 0 ? 1 + current / 16 : 0;
+    }
+
+    public override string GetLookName()
+    {
+        NoticeSeen();
+        return base.GetLookName();
+    }
+
+    /// <summary>A piece peeled off a pile is as old as the pile (Inventory.CopyPeeledStackProperties()).</summary>
+    public void CopyAgeFrom(Food source)
+    {
+        seen = source.seen;
+        firstSeenTime = source.firstSeenTime;
+    }
+
+    /// <summary>
+    /// <paramref name="howMany"/> of <paramref name="other"/> join this pile, whose quantity is not yet raised. Both
+    /// qualities are averaged by the counts, rounded (Inventory.JoinStack()): the stored one, which is what the pile is
+    /// with the option off, and the aged one. Averaging the aged one is a choice of the user's (7 December 2026), to be
+    /// kind to the player: the worse part comes out a little better, where keeping the worse age would spoil the whole
+    /// pile. The first sight is then put back so that the aged average falls out of the stored one.
+    /// </summary>
+    public void JoinPile(Food other, int howMany)
+    {
+        int total = quantity + howMany;
+        int stored = (quality * quantity + other.quality * howMany + total / 2) / total;
+        if (seen || other.seen)
+        {
+            int aged = (AgedQuality * quantity + other.AgedQuality * howMany + total / 2) / total;
+            seen = true;
+            // half a point more of age, so that the floor in AgedQuality cannot come out one short
+            firstSeenTime = PlayerData.sData.gameTime - (stored - aged + 0.5) * SecondsPerDay / StaleQualityPerDay;
+        }
+
+        quality = stored;
+    }
+
+    /// <summary>
+    /// The two things the original lets the player eat that are not food: an unlit candle and the leeches, put down on
+    /// the head (UW.EXE 0x374ee, UseFood, USEITEMS.C, from the head slot of INVPANEL.C). From the pack they are a light
+    /// and a cure.
+    /// </summary>
+    public static bool IsEatenOnlyFromHead(UUObject obj)
+    {
+        return obj != null && obj.type is EObjectType.Candle or EObjectType.Leeches;
+    }
+
+    /// <summary>
+    /// Eats the candle or the leeches: a line, 230 or 229, and nothing else. Their nutrition is the original's
+    /// "not food", so they are eaten even when full, heal nothing and empty nothing, and the leeches eaten cure no
+    /// poison.
+    /// </summary>
+    public static EEquipAction EatOddity(UUObject obj)
+    {
+        Messages.Add(1, obj.type == EObjectType.Candle ? 230 : 229);
+        return EEquipAction.Consume;
+    }
+
+    /// <summary>
+    /// Eats a solid food of <paramref name="foodValue"/> nutrition, as the original's player_eat (UW.EXE 0x82377,
+    /// SKILLS.C): refused when it would fill the stomach past full, message 126; otherwise it heals what fasting has
+    /// earned, an eighth of PlayerData.foodHeal and at most 8, and empties that, whatever the food and its quality.
+    /// A food of no nutrition, the mushroom, is not a meal: it neither heals nor empties the count (UW.EXE 0x374ee,
+    /// UseFood, USEITEMS.C).
+    /// </summary>
     protected EEquipAction EatSolid(int foodValue)
     {
         if (PlayerData.sData.hunger < foodValue)
@@ -13,7 +146,17 @@ public class Food : UUObject
             return EEquipAction.Nothing;
         }
 
-        PlayerObject.Player.RestoreHealth(foodValue * GetQualityIndex() / 40);
+        if (foodValue > 0)
+        {
+            int heal = Mathf.Min(8, PlayerData.sData.foodHeal / 8);
+            if (heal > 0)
+            {
+                PlayerObject.Player.RestoreHealth(heal);
+            }
+
+            PlayerData.sData.foodHeal = 0;
+        }
+
         PlayerData.sData.hunger = Mathf.Max(0, PlayerData.sData.hunger - foodValue);
         Utils.PlayClip2d(eat);
 
@@ -84,13 +227,19 @@ public class Food : UUObject
     
     public override EEquipAction Equip() // consume/eat
     {
+        NoticeSeen();
+
         // Cook corn into popcorn when looking at campfire or lava
         if (type == EObjectType.EarOfCorn && (IsLookingAtCampfire() || IsLookingAtLava()))
         {
             UUObject popcorn = LevelLoader.CreateObjectOfType(EObjectType.Popcorn);
             if (popcorn != null)
             {
-                popcorn.quality = quality; // Preserve quality from corn
+                // Cooking takes the age away, by the user's choice (7 December 2026), since cooking kills what
+                // spoiled the corn: the popcorn has the quality the corn was found with, as before, and its own
+                // age from today.
+                popcorn.quality = quality;
+                (popcorn as Food)?.NoticeSeen();
                 popcorn.PostLoadInitialize(); // Initialize name properties so popcorn has proper name
                 Inventory.Add(popcorn);
                 Messages.Add($"You cook the {singularName} into {popcorn.singularName}.");
@@ -108,9 +257,15 @@ public class Food : UUObject
         // actual food - restore some health & reduce hunger, depending on various factors :|
         int foodValue = DataLoader.sDataLoader.objectsData.nutritionStats[(int)type & 15].FoodValue;
 
-        if (type is EObjectType.PlantB or EObjectType.PlantC)
+        // The two plants are outside the food table, and the original writes their nutrition in the
+        // eating code (UW.EXE 0x374ee, UseFood, USEITEMS.C): 4 for the thorny one, 23 for the plain one.
+        if (type == EObjectType.PlantB)
         {
-            foodValue = 5;
+            foodValue = 4;
+        }
+        else if (type == EObjectType.PlantC)
+        {
+            foodValue = 23;
         }
 
         if (foodValue > 127)
@@ -203,25 +358,117 @@ public class Food : UUObject
                 break;
             }
             case EObjectType.PlantB:
-            case EObjectType.PlantC:
                 Messages.Add(1, 236); // eat around thorny flowers
+                defaultMessage = false;
+                break;
+            case EObjectType.PlantC:
+                Messages.Add(1, 233); // plain tasting but nourishing
                 defaultMessage = false;
                 break;
             }
 
             if (defaultMessage)
             {
-                int tasteIndex = Mathf.Clamp(GetQualityIndex() + Random.Range(-1, 2), 0, 4);
-                Messages.Add($"That {singularName}{StringLoader.GetString(1, 172 + tasteIndex)}");
-                if (tasteIndex == 0)
+                // The original's taste, text only: (quality + rand() * 20 / 32768) >> 4, at most 4, strings
+                // 172-176 from putrid to great (UW.EXE 0x374ee, UseFood, USEITEMS.C). Food at 40 is bland or
+                // pretty good, and a great taste needs 45.
+                // Ours, by the user's choice (7 December 2026): at 0, worm-infested or mold-covered, always putrid,
+                // so the worst food never tastes merely rancid. Its poison: PoisonFromSpoiledFood().
+                int current = CurrentQuality;
+                int taste = current == 0 ? 0 : Mathf.Min(4, (current + UnityEngine.Random.Range(0, 20)) >> 4);
+                Messages.Add($"That {singularName}{StringLoader.GetString(1, 172 + taste)}");
+                if (current < 16)
                 {
-                    // rotten
-                    PlayerObject.AddPoison(Random.Range(1, 4));
+                    PoisonFromSpoiledFood(current);
                 }
             }
 
             return action;
         }
+    }
+
+    /// <summary>
+    /// Ours, by the user's choice (7 December 2026; the original's spoiled food never poisons): food below 16 - rotten
+    /// or moldy, whatever its taste says - poisons, 1 to 3 points, or one more when the player is already poisoned; at
+    /// 0, worm-infested or mold-covered, it poisons as the toadstool does (UW.EXE 0x374ee, UseFood, USEITEMS.C): up to
+    /// 4, two more from 4 to 12, nothing from 13. The reasons: spoiled food should be a danger, and a fair one, since
+    /// the word in its name warns before it is eaten; and the worst of it is as bad as the one food the original lets
+    /// poison. A putrid meal of 1-3 points costs 1, 3 or 6 hit points over a few minutes, the toadstool's 4 costs 10.
+    /// Poison Resistance stops both, as any poisoning, when it is whole (Resistance.PlayerResistsPoisoning()); with
+    /// Partial resistances it lets the poison in and cuts its damage to a third.
+    /// </summary>
+    private static void PoisonFromSpoiledFood(int current)
+    {
+        if (Resistance.PlayerResistsPoisoning())
+        {
+            return;
+        }
+
+        int poison = PlayerData.sData.poison;
+        if (current == 0)
+        {
+            if (poison <= 12)
+            {
+                PlayerObject.PoisonAtLeast(poison < 4 ? 4 : poison + 2);
+            }
+        }
+        else
+        {
+            PlayerObject.AddPoison(poison > 0 ? 1 : UnityEngine.Random.Range(1, 4));
+        }
+    }
+
+    protected override void PopulateSaveData(LevelObjectSaveData data)
+    {
+        base.PopulateSaveData(data);
+
+        if (data is FoodSaveData foodData)
+        {
+            foodData.seen = seen;
+            foodData.firstSeenTime = firstSeenTime;
+        }
+    }
+
+    protected override void RestoreFromSaveData(LevelObjectSaveData data)
+    {
+        base.RestoreFromSaveData(data);
+
+        if (data is FoodSaveData foodData)
+        {
+            seen = foodData.seen;
+            firstSeenTime = foodData.firstSeenTime;
+        }
+    }
+
+    public override ObjectSaveData SaveToData()
+    {
+        FoodSaveData data = new FoodSaveData();
+        PopulateSaveData(data);
+
+        return new ObjectSaveData
+        {
+            objectName = name,
+            objectTypeName = GetType().Name,
+            objectType = (int)type,
+            objectIndex = objectIndex,
+            level = levelIndex,
+            originalLevel = originalLevel,
+            jsonData = JsonUtility.ToJson(data)
+        };
+    }
+
+    public override void LoadFromData(ObjectSaveData objData)
+    {
+        if (objData == null || string.IsNullOrEmpty(objData.jsonData))
+            return;
+
+        FoodSaveData data = JsonUtility.FromJson<FoodSaveData>(objData.jsonData);
+        if (data == null)
+        {
+            Debug.LogError($"Failed to deserialize JSON for food objectIndex={objData.objectIndex}, jsonData={objData.jsonData}");
+            return;
+        }
+        RestoreFromSaveData(data);
     }
 
     protected override int GetQualityOffset()
