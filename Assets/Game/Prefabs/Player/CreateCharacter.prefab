@@ -397,7 +397,7 @@ MonoBehaviour:
   - The ability to use lock-picking tools. This skill increases your chances of using
     a lockpick to open a locked door or chest.
   - The ability to move with grace. This skill reduces damage taken from falls and
-    collisions.
+    collisions with walls.
   - Training in perceiving the value of goods. This skill aids you in correctly evaluating
     a deal offered you in barter.
   - Training in endurance swimming. This skill postpones drowning.

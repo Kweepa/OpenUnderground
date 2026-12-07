@@ -109,6 +109,29 @@ public class PlayerObject : MonoBehaviour
     // The speed of the last frame on the ground, held in the air (fix 290).
     private float airMoveSpeed;
 
+    // What is left of that speed after Slow Fall has caught the fall or a wall has been struck in
+    // the air: 1 on the ground (fixes 734 and 735).
+    private float airSpeedScale = 1.0f;
+
+    // How long the player has been off the ground, for Slow Fall's hold (fix 735).
+    private float airTime;
+
+    // The downward speed the player left the ground with: the push that keeps him on a slope when he walks
+    // off an edge, none from a jump. A fall is measured without it, as in the original, which starts a fall
+    // from rest (fix 54).
+    private float fallStartDownSpeed;
+
+    // The horizontal velocity the last move made, and its frame: what the player brings to a wall (fix 734).
+    private Vector3 lastHorizontalVelocity;
+    private int lastHorizontalVelocityFrame = -1;
+
+    // The flattened normal of the wall the move ran into, the most head-on of its contacts, or zero (fix 734).
+    private Vector3 wallHitNormal;
+
+    // A wall already struck since the player left the ground: the original bounces him off it, here he stays
+    // against it, and one impact a jump is the original's (fix 734).
+    private bool wallStruckInAir;
+
     public static PlayerObject Player { get; private set; }
 
     public class ClassData
@@ -802,6 +825,30 @@ public class PlayerObject : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// A landing on water, swimming or held up by Water Walk: the splash, as the original's landing on water.
+    /// It is the sound of sinking lower in the water (sinkingSound): from 3 m as loud as sinking, and twice as
+    /// loud for every 3 m more, half for every 3 m less (the user's choice, 7 December 2026), up to
+    /// <see cref="SplashMaxGain"/>.
+    /// </summary>
+    private void PlaySplash(float fallHeight)
+    {
+        if (sinkingSound == null)
+        {
+            PlayFootstep(1.0f);
+            return;
+        }
+
+        float gain = Mathf.Min(SplashMaxGain, Mathf.Pow(2.0f, (fallHeight - SplashDoublingMetres) / SplashDoublingMetres));
+        Utils.PlayClip2dWithGain(sinkingSound, gain);
+    }
+
+    /// <summary>The fall that doubles the splash's volume, and the one at which it is as loud as sinking.</summary>
+    private const float SplashDoublingMetres = 3.0f;
+
+    /// <summary>Ours: four times the sinking sound, a fall of 12 m, the height of a level.</summary>
+    private const float SplashMaxGain = 4.0f;
+
     private void PlayLandingSound(float impactVelocity)
     {
         // Fall back to footstep if landing sounds aren't available
@@ -1148,14 +1195,183 @@ public class PlayerObject : MonoBehaviour
 
     private const float gravity = 9.81f;
 
+    /// <summary>
+    /// The original's gravity in m/s2: 4 units of vertical speed every 1/256 s, a unit being 3/256 m/s
+    /// (UW.EXE 0x1d290, do_player_input, PHYSICS.C; the jump's 611 is 76.4 z units of 3/32 m a second).
+    /// </summary>
+    private const float OriginalGravity = 12.0f;
+
+    /// <summary>
+    /// The original's vertical speed, in its units, for one m/s of ours: the speed of a fall from the same
+    /// height under each gravity, so a fall costs what a fall of that height costs in the original.
+    /// </summary>
+    private static readonly float OriginalVzPerMetrePerSecond = Mathf.Sqrt(OriginalGravity / gravity) * 256.0f / 3.0f;
+
+    /// <summary>The player's bounce, 0 dead to 15 elastic (UW.EXE 0x1cbb3, set_player_phys_params, PHYSICS.C).</summary>
+    private const int PlayerBounce = 5;
+
+    /// <summary>The original's walk with the key, 28/32 of the top speed 940, in its units: ours is groundSpeed.</summary>
+    private const int OriginalWalkSpeed = 822;
+
+    /// <summary>
+    /// The original's top speed on foot: the player's speed is clamped to it (UW.EXE 0x1cbb3, set_player_phys_params,
+    /// PHYSICS.C).
+    /// </summary>
+    private const int OriginalTopSpeed = 940;
+
+    /// <summary>
+    /// Under Slow Fall the fall is held at a speed it never passes, as in the original (UW.EXE 0x1c60d,
+    /// parse_player_terr, PHYSICS.C, run after every move of the player). The original's is 94 units, 1.1 m/s, eleven
+    /// seconds down the height of a level; ours is 3 m/s (the user's choice, 7 December 2026), still far below a fall
+    /// that hurts (about 8 m/s).
+    /// </summary>
+    private const float SlowFallSpeed = 3.0f;
+
+    /// <summary>
+    /// Ours: how long the player is off the ground before Slow Fall holds the fall. The controller loses the
+    /// ground for a frame or two walking down a slope, and the hold would stop the walk there.
+    /// </summary>
+    private const float SlowFallGrace = 0.1f;
+
+    /// <summary>
+    /// While Slow Fall holds the fall, the original halves the speed every time it runs, once a frame, and stops it
+    /// below 21 (UW.EXE 0x1c60d, parse_player_terr, PHYSICS.C): here twenty times a second, so a run dies away within a
+    /// quarter second.
+    /// </summary>
+    private const float SlowFallHalvingsPerSecond = 20.0f;
+
+    /// <summary>
+    /// On the ground, a wall within 22.5 degrees of square to the motion is run into head-on (UW.EXE 0x2cfd7, rehead,
+    /// MOTION.C).
+    /// </summary>
+    private static readonly float HeadOnCos = Mathf.Cos(22.5f * Mathf.Deg2Rad);
+
+    /// <summary>
+    /// The impact of a landing at the vertical speed <paramref name="vz"/>, in the original's units: the floor sends
+    /// back a fifteenth of it, and the player, bounce 5, keeps a third of that and loses the rest, so the impact is
+    /// 10/15 of it; <c>impact &gt;&gt; 8</c> is doubled when the landing still leaves a vertical speed, which the
+    /// original zeroes below 141 (UW.EXE 0x1cedd, phys_affect_player, PHYSICS.C; UW.EXE 0x2d223, do_zbounce, MOTION.C).
+    /// Nothing below 390; 2 from 435, a thud; 4 from 780, a fall of 3.5 m; 6 from 1155, 7.6 m, the most a fall inside a
+    /// level reaches in the original.
+    /// </summary>
+    public static int LandingImpact(int vz)
+    {
+        int rebound = vz / 15;
+        int impact = (rebound * (15 - PlayerBounce)) >> 8;
+        return rebound * PlayerBounce >= 141 ? impact << 1 : impact;
+    }
+
+    /// <summary>
+    /// The impact of running into a wall at <paramref name="speed"/>, in the original's units (UW.EXE 0x2cfd7, rehead,
+    /// MOTION.C, then phys_affect_player). On the ground the player is stopped and the whole speed is the impact: the
+    /// run is 3, a thud and no harm. In the air he bounces off, his speed cut to a third, and two thirds of it are the
+    /// impact, doubled since he is falling or rising: a running jump into a wall is 4.
+    /// </summary>
+    public static int WallImpact(int speed, bool onGround)
+    {
+        speed = Mathf.Clamp(speed, 0, OriginalTopSpeed);
+        return onGround ? speed >> 8 : (speed * (15 - PlayerBounce) / 15 >> 8) << 1;
+    }
+
+    /// <summary>
+    /// The hit points an impact of <paramref name="impact"/> takes from a player of
+    /// <paramref name="maxHitPoints"/>. The original takes the impact itself in hit points, the same 4 or 6
+    /// from a new character as from one with 120 (UW.EXE 0x25f0a, damage_item, DAMAGE.C, with type 0: no armour, no
+    /// halving on Easy). Ours, as lava's burn (RollLavaBurn()): the impact counted out of the 30 every character's hit
+    /// points start from, so a fall costs a new character about what the original takes, and anyone else the same
+    /// share: 13% for 4, 20% for 6.
+    /// </summary>
+    public static int ImpactDamage(int impact, int maxHitPoints)
+    {
+        return Mathf.Max(1, Mathf.RoundToInt(maxHitPoints * impact / 30.0f));
+    }
+
+    /// <summary>
+    /// A landing's or a wall's impact on the player, as phys_affect_player takes it: an Acrobat roll against
+    /// twice the impact, and on a success the impact cut to (30 - Acrobat) / 30 of itself, not to nothing; it
+    /// hurts only above 3, so a success spares anyone above Acrobat 7 a 4 and above Acrobat 14 a 6.
+    /// </summary>
+    /// <returns>What is left of the impact after the roll, which says whether it thuds.</returns>
+    private int TakeImpact(int impact)
+    {
+        if (impact <= 0)
+        {
+            return 0;
+        }
+
+        int acrobat = Skills.GetSkill(ESkill.Acrobat);
+        Skills.ESkillTestResult result = Skills.GetResult(acrobat, impact << 1);
+        if (result >= Skills.ESkillTestResult.Success)
+        {
+            impact = impact * (30 - acrobat) / 30;
+        }
+
+        if (impact > 3)
+        {
+            // the flash a little brighter on a critical failure, as before
+            Damage(result == Skills.ESkillTestResult.CriticalFailure ? Skills.ESkillTestResult.CriticalSuccess : Skills.ESkillTestResult.Success,
+                ImpactDamage(impact, PlayerData.sData.vitality), EDamageType.Direct);
+        }
+
+        return impact;
+    }
+
+    /// <summary>
+    /// The player has run into a wall (fix 734): the original turns it into an impact as it does a landing.
+    /// On the ground only a wall struck head-on counts, and only with the speed the player brought to it, so
+    /// walking on against it is nothing; in the air any wall the player was moving into, once until he lands,
+    /// and his speed drops to a third. It thuds when the impact left is above 1, and in the air on any impact.
+    /// </summary>
+    /// <remarks>
+    /// Ours: the impact is the speed into the wall, not the whole speed. The original's player in the air bounces
+    /// off any wall with the whole of it, so a wall brushed sideways hurt as much as one met head-on (the
+    /// user, 7 December 2026: a wall alongside should hurt less than one ahead). Head-on it is the same.
+    /// </remarks>
+    private void StrikeWall(Vector3 arrivingVelocity, bool onGround)
+    {
+        float speed = arrivingVelocity.magnitude;
+        if (speed < 0.01f || (!onGround && wallStruckInAir))
+        {
+            return;
+        }
+
+        float into = Vector3.Dot(arrivingVelocity / speed, -wallHitNormal);
+        if (onGround ? into < HeadOnCos : into <= 0.1f)
+        {
+            return;
+        }
+
+        int impact = WallImpact(Mathf.RoundToInt(speed * into / groundSpeed * OriginalWalkSpeed), onGround);
+        if (!onGround)
+        {
+            airSpeedScale *= PlayerBounce / 15.0f;
+            wallStruckInAir = true;
+        }
+
+        int left = TakeImpact(impact);
+        if (left > 1 || (!onGround && impact > 0))
+        {
+            // The original's thud is louder with the impact: one of the landing sounds, picked the same way
+            PlayLandingSound(4.0f + 2.0f * left);
+        }
+    }
+
     private void NormalMovement()
     {
-        float fallGravity = gravity;
-        if (yVelocity < 0.0f && Magic.sMagic.IsSpellActive(Magic.ESpell.SlowFall))
+        yVelocity -= gravity * Time.deltaTime;
+
+        // Slow Fall does not lower the gravity: it holds the fall at a speed it never passes, and the run dies
+        // away, as in the original (fix 735). Cast in the middle of a fall, it stops the fall at once.
+        airTime = cachedCharacterController.isGrounded ? 0.0f : airTime + Time.deltaTime;
+        if (Magic.sMagic.IsSpellActive(Magic.ESpell.SlowFall) && airTime >= SlowFallGrace && yVelocity <= -SlowFallSpeed)
         {
-            fallGravity = 2.5f;
+            yVelocity = -SlowFallSpeed;
+            airSpeedScale *= Mathf.Pow(0.5f, SlowFallHalvingsPerSecond * Time.deltaTime);
+            if (airSpeedScale * OriginalWalkSpeed < 21.0f)
+            {
+                airSpeedScale = 0.0f;
+            }
         }
-        yVelocity -= fallGravity * Time.deltaTime;
 
         // Track velocity before checking for landing
         previousYVelocity = yVelocity;
@@ -1218,6 +1434,8 @@ public class PlayerObject : MonoBehaviour
             // But not the sprint's: a sprint jump flies at the walk, as on main, or it went too far (the user,
             // 28 November 2026; the jump's length is fix 442's).
             airMoveSpeed = wantsSprint ? moveSpeed / SprintMultiplier() : moveSpeed;
+            airSpeedScale = 1.0f;
+            wallStruckInAir = false;
 
             // aside and back as a share of forward (fix 418)
             cachedMoveDirection = RatedDirection(AsideRate, BackRate, moveControl, transform.right, transform.forward);
@@ -1240,9 +1458,9 @@ public class PlayerObject : MonoBehaviour
         else
         {
             longJumpStarting = false;
-            moveSpeed = leapMoveSpeed > 0.0f
+            moveSpeed = (leapMoveSpeed > 0.0f
                 ? leapMoveSpeed * (Magic.sMagic.IsSpellActive(Magic.ESpell.Speed) ? 2.0f : 1.0f)
-                : airMoveSpeed;
+                : airMoveSpeed) * airSpeedScale;
         }
 
         // The speed asked for, against the walking speed of the ground, the water or the lava: what the noise
@@ -1254,8 +1472,21 @@ public class PlayerObject : MonoBehaviour
         Vector3 walk = KeepOutOfCreatures(cachedMoveDirection * (moveSpeed * Time.deltaTime), out float stepLimit);
         cachedCharacterController.stepOffset = Mathf.Min(stepOffset, stepLimit);
         walkSpeedForPush = new Vector3(walk.x, 0.0f, walk.z).magnitude / Mathf.Max(Time.deltaTime, 0.0001f);
+        bool groundedBeforeMove = cachedCharacterController.isGrounded;
+        Vector3 arrivingVelocity = lastHorizontalVelocityFrame == Time.frameCount - 1 ? lastHorizontalVelocity : Vector3.zero;
+        wallHitNormal = Vector3.zero;
         cachedCharacterController.Move(walk + (Time.deltaTime * yVelocity) * Vector3.up);
         cachedCharacterController.stepOffset = stepOffset;
+        if (Time.deltaTime > 0.0f)
+        {
+            Vector3 moved = cachedCharacterController.velocity;
+            lastHorizontalVelocity = new Vector3(moved.x, 0.0f, moved.z);
+            lastHorizontalVelocityFrame = Time.frameCount;
+            if (wallHitNormal != Vector3.zero)
+            {
+                StrikeWall(arrivingVelocity, groundedBeforeMove);
+            }
+        }
 
         Tile t = LevelLoader.GetTile((int)(transform.position.x / Tile.xzScale),
             (int)(transform.position.z / Tile.xzScale));
@@ -1304,6 +1535,11 @@ public class PlayerObject : MonoBehaviour
         
         // Only check for landing when time is running to prevent false landing sounds after pause
         bool currentGrounded = cachedCharacterController.isGrounded;
+        if (Time.timeScale > 0.0f && !currentGrounded && wasGrounded)
+        {
+            // off the ground this frame: what it carried before this frame's gravity
+            fallStartDownSpeed = Mathf.Max(0.0f, -(yVelocity + gravity * Time.deltaTime));
+        }
         if (Time.timeScale > 0.0f && currentGrounded)
         {
             if (!wasGrounded)
@@ -1314,11 +1550,18 @@ public class PlayerObject : MonoBehaviour
                 float impactVelocity = yVelocity;
                 float impactSpeed = Mathf.Abs(impactVelocity);
                 
+                // The fall, measured without the push that keeps the player on a slope (fallStartDownSpeed)
+                float fallSpeed = Mathf.Sqrt(Mathf.Max(0.0f, yVelocity * yVelocity - fallStartDownSpeed * fallStartDownSpeed));
+
                 // don't play landed sound when starting the game
                 if (PlayerData.sData.playTime > 1.0)
                 {
-                    // Only play landing sound if not in water (water walking is OK)
-                    if (!isInWater)
+                    // Only play landing sound if not in water: on it, under Water Walk, the splash
+                    if (touchingWater && !isInWater)
+                    {
+                        PlaySplash(fallSpeed * fallSpeed / (2.0f * gravity));
+                    }
+                    else if (!isInWater)
                     {
                         // Below threshold speed, use normal footstep instead of landing sound
                         const float landingSoundThreshold = 6.0f;
@@ -1333,32 +1576,20 @@ public class PlayerObject : MonoBehaviour
                     }
                     else
                     {
-                        // In water, let splash sounds handle it
-                        PlayFootstep(1.0f);
+                        // In water, the splash, louder with the fall
+                        PlaySplash(fallSpeed * fallSpeed / (2.0f * gravity));
                     }
                 }
                 timeBetweenSteps = 0.0f;
 
                 leapMoveSpeed = 0.0f;
 
-                if (shouldBeBurned)
+                // The fall's damage, as the original works it out (fix 54). Water stops a fall before any
+                // impact, with the splash, whether Water Walk holds the player up or not (fix 676); lava does
+                // not, and burns on its own clock above.
+                if (!touchingWater && yVelocity < 0.0f)
                 {
-                    Damage(Skills.ESkillTestResult.Success, Random.Range(2, 4), EDamageType.Lava, Resistance.Fire);
-                }
-                else
-                {
-                    // try landing damage
-                    if (!isInWater && yVelocity < -10.0f)
-                    {
-                        int speed = (int) -yVelocity - 10;
-                        Skills.ESkillTestResult result = Skills.GetResult(Skills.GetSkill(ESkill.Acrobat), 3 * speed);
-                        if (result < Skills.ESkillTestResult.Success)
-                        {
-                            // flip the result for the damage
-                            Skills.ESkillTestResult damageResult = (Skills.ESkillTestResult)(3 - (int)result);
-                            Player.Damage(damageResult, 2 * speed, EDamageType.Direct);
-                        }
-                    }
+                    TakeImpact(LandingImpact(Mathf.RoundToInt(fallSpeed * OriginalVzPerMetrePerSecond)));
                 }
             }
             // push into ground to keep isGrounded accurate when walking down a slope
@@ -2744,6 +2975,11 @@ public class PlayerObject : MonoBehaviour
         flightVelocity = Vector3.zero;
         leapMoveSpeed = 0.0f;
         airMoveSpeed = 0.0f;
+        airSpeedScale = 1.0f;
+        airTime = 0.0f;
+        fallStartDownSpeed = 0.0f;
+        wallStruckInAir = false;
+        lastHorizontalVelocityFrame = -1;
         timeToNextLavaDamage = 0.0f;
         poisonClock.Reset();
         NoiseLevel = 0;
@@ -2778,6 +3014,8 @@ public class PlayerObject : MonoBehaviour
         yVelocity = 0.0f;
         previousYVelocity = 0.0f;
         wasGrounded = true;
+        fallStartDownSpeed = 0.0f;
+        lastHorizontalVelocityFrame = -1;
     }
 
     public void TeleportTo(Vector3 pos, Quaternion rot)
@@ -2867,6 +3105,20 @@ public class PlayerObject : MonoBehaviour
     private void OnControllerColliderHit(ControllerColliderHit hit)
     {
         hasGoodContact |= hit.normal.y > 0.8f;
+
+        // A wall of the level, not an object: the original's rehead() is for the walls, objects have do_objhit().
+        // The most head-on contact of the move is kept (StrikeWall()).
+        if (Mathf.Abs(hit.normal.y) < 0.3f && (LayerMasks.EnvironmentOnly & (1 << hit.gameObject.layer)) != 0
+            && hit.collider.GetComponentInParent<UUObject>() == null)
+        {
+            Vector3 normal = new Vector3(hit.normal.x, 0.0f, hit.normal.z).normalized;
+            Vector3 moving = lastHorizontalVelocity;
+            if (wallHitNormal == Vector3.zero || Vector3.Dot(moving, -normal) > Vector3.Dot(moving, -wallHitNormal))
+            {
+                wallHitNormal = normal;
+            }
+        }
+
         UUObject.PushOnContact(hit, walkSpeedForPush, this);
     }
 
