@@ -2840,6 +2840,15 @@ public class Critter : UUObject
         {
             advancingAfterMiss = false;
         }
+        // A run for cover is a wander; whatever else the creature turns to ends it.
+        if (newState is not (EState.TurnToWander or EState.Wander))
+        {
+            coverRun = ECoverRun.None;
+        }
+        if (newState is not (EState.Idle or EState.Fidget))
+        {
+            inCover = false;
+        }
         state = newState;
         stateStartTime = Time.time;
         frameTime = 0.0f;
@@ -2881,7 +2890,7 @@ public class Critter : UUObject
                 drunkYaw = transform.eulerAngles.y;
                 ChangeAnimation("Walk");
             }
-            else if (returningHome)
+            else if (returningHome || coverRun != ECoverRun.None)
             {
                 ChangeAnimation("Run");
             }
@@ -3777,6 +3786,31 @@ public class Critter : UUObject
     // eight (UW.EXE 0x18441, bit 6 of byte@0x18). The user's choice is the original's, 10 October 2026.
     private bool chaseBlocked;
 
+    // A blocked chase in the player's sight (MoveWhileBlocked()): the creature runs out of it, to a tile
+    // he cannot see, or, struck with nowhere to hide, from tile to tile until its next retry. Ours, the
+    // user's request of 4 October 2026 and his rules of 7 December 2026: the original's creature mills
+    // about where it is, a target for missiles.
+    private enum ECoverRun { None, Hide, Dodge }
+    private ECoverRun coverRun;
+
+    // At the end of a run to cover, and still there: it waits out of sight for the retry.
+    private bool inCover;
+
+    // The search for cover was made in this blocked chase and found none: not again until the retry.
+    private bool noCoverFound;
+
+    // Struck by the player since the last retry: with no cover it runs rather than mills.
+    private bool dodgeAfterBlow;
+
+    // Where the last dodge went, so the next goes another way.
+    private Vector3 lastDodgeHeading;
+
+    // How far, in steps from tile to tile, a creature looks for cover or a place to shoot from (the
+    // user's 8 tiles, 7 December 2026), and for a place to dodge to.
+    private const int PlaceSearchSteps = 8;
+    private const int DodgeMinSteps = 2;
+    private const int DodgeMaxSteps = 4;
+
     // The heading an alerted creature turns to, one octant toward the player (UW.EXE 0x1abca).
     private float? alertTurnYaw;
 
@@ -3840,6 +3874,7 @@ public class Critter : UUObject
         provokedFromRange = false;
         cornered = false;
         chaseBlocked = false;
+        EndCover();
         alertTurnYaw = null;
         investigatingPlayer = false;
         hasStartedAlertMusicForCurrentDetection = false;
@@ -3875,10 +3910,20 @@ public class Critter : UUObject
         alertedByPlayer = false;
         provokedFromRange = false;
         chaseBlocked = false;
+        EndCover();
         alertTurnYaw = null;
         investigatingPlayer = false;
         hasPlayedAlertForCurrentDetection = false;
         hasStartedAlertMusicForCurrentDetection = false;
+    }
+
+    /// <summary>Ends whatever a blocked chase was doing about the player's sight (MoveWhileBlocked()).</summary>
+    private void EndCover()
+    {
+        coverRun = ECoverRun.None;
+        inCover = false;
+        noCoverFound = false;
+        dodgeAfterBlow = false;
     }
 
     /// <summary>
@@ -4002,6 +4047,7 @@ public class Critter : UUObject
 
         returningHome = false;
         chaseBlocked = false;
+        EndCover();
         awareOfPlayer = true;
         SetState(EState.Idle);
         return true;
@@ -4148,8 +4194,7 @@ public class Critter : UUObject
     /// </summary>
     private bool SeesPlayerFromEyes()
     {
-        Vector3 eye = transform.TransformPoint(cachedCharacterController.center)
-                      + 0.4f * cachedCharacterController.height * Vector3.up;
+        Vector3 eye = EyePosition();
         Vector3 playerEye = PlayerObject.Player.mainCamera!.transform.position;
         Vector3 ray = playerEye - eye;
         return !Physics.Raycast(eye, ray, ray.magnitude, LayerMasks.EnvironmentAndCeiling);
@@ -4488,13 +4533,76 @@ public class Critter : UUObject
     /// Whether a path that does not reach the player ends within a melee reach of him. The original's
     /// failed search mills about (UW.EXE 0x18441); one that can strike from the end of its way comes
     /// and strikes instead, ours, the user's choice of 11 October 2026: lurkers milled about in the
-    /// water while the player stood on the shore beside them.
+    /// water while the player stood on the shore beside them. Measured on the ground alone, a player on
+    /// a high ledge above the end of the way drew the creature to its foot, where it stood and never
+    /// landed a blow (mod 2140, 7 December 2026): see CouldStrikePlayerFrom().
     /// </summary>
     private bool PathEndsWithinReach()
     {
-        Vector3 toTarget = GetTargetFootPos() - path[^1];
-        toTarget.y = 0.0f;
-        return toTarget.magnitude < meleeAttackRange;
+        return CouldStrikePlayerFrom(path[^1]);
+    }
+
+    /// <summary>
+    /// Whether this creature, standing at <paramref name="at"/>, could strike the player: within the
+    /// reach the Approach state strikes from (GetDistanceToTarget()), and with one of its swings meeting
+    /// his body in height, as TryDamageTarget() asks of a blow (SwingCouldMeetPlayer()). A walker stands
+    /// on the floor there, which a creature still falling from a ledge has not reached; a swimmer keeps
+    /// its height above the floor. A player in the air, jumping, falling or flying, is taken as within
+    /// reach, so a jump does not turn a fight into a search for cover. Ours (mod 2140, 7 December 2026).
+    /// </summary>
+    private bool CouldStrikePlayerFrom(Vector3 at)
+    {
+        if (IsAirborne() || !PlayerObject.Player.wasGrounded)
+        {
+            return true;
+        }
+
+        Tile there = LevelLoader.GetTile(Tile.GetTileX(at.x), Tile.GetTileY(at.z));
+        Tile here = LevelLoader.GetTile(GetTileX(), GetTileY());
+        if (there == null || here == null)
+        {
+            return true;
+        }
+
+        float ownFeet = GetFeetY();
+        Vector3 p = transform.position;
+        float aboveFloor = movementType == EMovementType.Swimming ? ownFeet - here.GetStandingFloorY(p.x, p.z) : 0.0f;
+        float feet = there.GetStandingFloorY(at.x, at.z) + aboveFloor;
+        Vector3 standing = new(at.x, feet + (p.y - ownFeet), at.z);
+        return (GetTargetPos() - standing).magnitude < meleeAttackRange && SwingCouldMeetPlayer(feet);
+    }
+
+    /// <summary>The height of this creature's feet (GetBody()).</summary>
+    private float GetFeetY()
+    {
+        GetBody(out float feet, out _);
+        return feet;
+    }
+
+    /// <summary>
+    /// Whether any of this creature's three swings (GetSwingBase()), its feet at
+    /// <paramref name="feet"/>, would meet the player's body in height, as TryDamageTarget() asks of
+    /// a blow (Utils.SwingReaches()). A flyer comes down to him, so for it always; and a player in the
+    /// air is taken as met, as in CouldStrikePlayerFrom().
+    /// </summary>
+    private bool SwingCouldMeetPlayer(float feet)
+    {
+        if (IsAirborne() || !PlayerObject.Player.wasGrounded)
+        {
+            return true;
+        }
+
+        GetBody(out float ownFeet, out float ownTop);
+        PlayerObject.Player.GetBody(out float playerFeet, out float playerTop);
+        for (int band = 0; band < 3; ++band)
+        {
+            if (Utils.SwingReaches(feet + (ownTop - ownFeet) * band / 3.0f, playerFeet, playerTop))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -4512,6 +4620,318 @@ public class Critter : UUObject
         int dx = end.x - xhome;
         int dy = end.y - yhome;
         return dx * dx + dy * dy >= (pathRange - 1) * (pathRange - 1);
+    }
+
+    /// <summary>
+    /// What a hostile creature does between the retries of a chase that cannot reach the player
+    /// (<see cref="chaseBlocked"/>), when it cannot shoot him either. The original's mills about where it
+    /// is (UW.EXE 0x18441, crit_head_for_loc, PATHFIND.C), a target for his missiles while he stands where
+    /// it cannot come. Here, ours, the user's request of 4 October 2026 and his rules of 7 December 2026:
+    /// in his sight it runs to the nearest tile he cannot see (FindCoverTile()) and waits there; with no
+    /// cover, struck since the last retry, it runs from place to place (FindDodgeTile()) until the retry;
+    /// otherwise it mills about, as there. The retry itself is the original's, in Update().
+    /// </summary>
+    private void MoveWhileBlocked()
+    {
+        if (!perceptionTick)
+        {
+            return;
+        }
+
+        if (!PlayerSeesCreature())
+        {
+            // Out of his sight: in cover it waits; elsewhere it mills about.
+            if (!inCover)
+            {
+                Mill();
+            }
+            return;
+        }
+
+        inCover = false;
+        if (!noCoverFound)
+        {
+            Tile cover = FindCoverTile();
+            if (cover != null && RunFor(cover, ECoverRun.Hide))
+            {
+                return;
+            }
+
+            // None: not looked for again until the retry or a blow.
+            noCoverFound = true;
+        }
+
+        if (dodgeAfterBlow)
+        {
+            Tile dodge = FindDodgeTile();
+            if (dodge != null && RunFor(dodge, ECoverRun.Dodge))
+            {
+                return;
+            }
+        }
+
+        Mill();
+    }
+
+    /// <summary>
+    /// A creature with a missile or a spell to throw that cannot reach the player, and has no shot from
+    /// where it stands, walks to the nearest place within <see cref="PlaceSearchSteps"/> steps that gives
+    /// it one (FindFiringTile()) and shoots from there, rather than take cover: the user's rule of 7
+    /// December 2026, after a mage 12.6 m from him, just out of its 12, hid instead of stepping closer.
+    /// The Approach state shoots on the way as soon as it can. False when there is no such place.
+    /// </summary>
+    private bool TakeFiringPosition()
+    {
+        if (!HasProjectileWeapon && !CastsFromRange)
+        {
+            return false;
+        }
+
+        Tile spot = FindFiringTile();
+        if (spot == null)
+        {
+            return false;
+        }
+
+        GetPath(out List<Vector3> way, transform.position, AdjustWanderPoint(spot), mayCrossLava: false);
+        if (way.Count == 0)
+        {
+            return false;
+        }
+
+        path = way;
+        SetState(EState.TurnToApproach);
+        return true;
+    }
+
+    /// <summary>
+    /// The nearest tile within <see cref="PlaceSearchSteps"/> steps from which this creature would have
+    /// its shot at the player as HasShotLine() asks it - within 12 m, here with a metre to spare for where
+    /// on the tile it stops, and a clear line from its launch point - and, for a spell, not on a tile
+    /// that forbids magic; null when there is none.
+    /// </summary>
+    private Tile FindFiringTile()
+    {
+        Tile here = LevelLoader.GetTile(GetTileX(), GetTileY());
+        if (here == null)
+        {
+            return null;
+        }
+
+        Vector3 p = transform.position;
+        Vector3 launchOffset = GetProjectileLaunchPosition(true) - p;
+        // A walker stands on the floor; a flyer or a swimmer keeps its height above it.
+        bool onGround = movementType is EMovementType.Walking or EMovementType.Creeping or EMovementType.Crawling;
+        float aboveFloor = onGround ? p.y - GetFeetY() : p.y - here.GetStandingFloorY(p.x, p.z);
+        Vector3 target = GetTargetPos();
+        int mask = LayerMasks.EnvironmentAndCeiling;
+        foreach (Tile tile in TilesWithinSteps(1, PlaceSearchSteps))
+        {
+            if (CastsSpellMissile && tile.NoMagic)
+            {
+                continue;
+            }
+
+            Vector3 standing = tile.GetCenter();
+            standing.y = tile.GetStandingFloorY(standing.x, standing.z) + aboveFloor;
+            if ((target - standing).magnitude >= 11.0f)
+            {
+                continue;
+            }
+
+            Vector3 launch = standing + launchOffset;
+            Vector3 toTarget = target - launch;
+            if (!Physics.Raycast(launch, toTarget, toTarget.magnitude, mask))
+            {
+                return tile;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The original's answer to a failed search: a short walk where the creature is (UW.EXE 0x18441).</summary>
+    private void Mill()
+    {
+        GetPath(out path, transform.position, AdjustWanderPoint(FindWanderPoint()), mayCrossLava: false);
+        if (path.Count > 0)
+        {
+            SetState(EState.TurnToWander);
+        }
+    }
+
+    /// <summary>Starts a run to <paramref name="tile"/>, for cover or as a dodge; false when there is no way.</summary>
+    private bool RunFor(Tile tile, ECoverRun kind)
+    {
+        GetPath(out List<Vector3> way, transform.position, AdjustWanderPoint(tile), mayCrossLava: false);
+        if (way.Count == 0)
+        {
+            return false;
+        }
+
+        path = way;
+        coverRun = kind;
+        SetState(EState.TurnToWander);
+        return true;
+    }
+
+    /// <summary>The top of the creature, where SeesPlayerFromEyes() looks from.</summary>
+    private Vector3 EyePosition()
+    {
+        return transform.TransformPoint(cachedCharacterController.center)
+               + 0.4f * cachedCharacterController.height * Vector3.up;
+    }
+
+    /// <summary>
+    /// Whether the player could see the creature now, whichever way he faces: the line of
+    /// SeesPlayerFromEyes() the other way, to its top and to either side of it.
+    /// </summary>
+    private bool PlayerSeesCreature()
+    {
+        return PlayerSeesTop(EyePosition());
+    }
+
+    /// <summary>
+    /// Whether the player's eye has a clear line to <paramref name="top"/> or to a point a body's radius
+    /// to either side of it, across the line: the level's geometry stops it, closed doors included, as
+    /// SeesPlayerFromEyes()'s does.
+    /// </summary>
+    private bool PlayerSeesTop(Vector3 top)
+    {
+        Vector3 playerEye = PlayerObject.Player.mainCamera!.transform.position;
+        Vector3 across = Vector3.Cross(top - playerEye, Vector3.up);
+        across.y = 0.0f;
+        across = across.sqrMagnitude > 0.0001f ? cachedCharacterController.radius * across.normalized : Vector3.zero;
+        int mask = LayerMasks.EnvironmentAndCeiling;
+        return !Physics.Linecast(playerEye, top, mask)
+               || !Physics.Linecast(playerEye, top + across, mask)
+               || !Physics.Linecast(playerEye, top - across, mask);
+    }
+
+    /// <summary>
+    /// The tiles the creature can walk to in <paramref name="minSteps"/> to <paramref name="maxSteps"/>
+    /// steps, by the rules of its paths (GetValidNeighbours(): within its range of home, no door it cannot
+    /// open, no lava), nearest first.
+    /// </summary>
+    private List<Tile> TilesWithinSteps(int minSteps, int maxSteps)
+    {
+        var found = new List<Tile>();
+        Tile start = LevelLoader.GetTile(GetTileX(), GetTileY());
+        Tile home = LevelLoader.GetTile(xhome, yhome);
+        if (start == null || home == null)
+        {
+            return found;
+        }
+
+        lavaCrossable = false;
+        var steps = new Dictionary<Tile, int> { { start, 0 } };
+        var queue = new Queue<Tile>();
+        queue.Enqueue(start);
+        while (queue.Count > 0)
+        {
+            Tile t = queue.Dequeue();
+            int d = steps[t];
+            if (d >= minSteps && !IsLavaToAvoid(t))
+            {
+                found.Add(t);
+            }
+
+            if (d == maxSteps)
+            {
+                continue;
+            }
+
+            foreach (Tile n in GetValidNeighbours(t, home, pathRange, null))
+            {
+                if (!steps.ContainsKey(n))
+                {
+                    steps[n] = d + 1;
+                    queue.Enqueue(n);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Whether a tile takes the creature no nearer the player than half a tile less than now.</summary>
+    private bool KeepsDistanceFromPlayer(Tile t)
+    {
+        Vector3 player = PlayerObject.Player.transform.position;
+        Vector3 now = transform.position - player;
+        Vector3 there = t.GetCenter() - player;
+        now.y = 0.0f;
+        there.y = 0.0f;
+        return there.magnitude >= now.magnitude - 0.5f * Tile.xzScale;
+    }
+
+    /// <summary>
+    /// The nearest tile, within <see cref="PlaceSearchSteps"/> steps, where the player could not see the
+    /// creature from where he stands now (PlayerSeesTop() at its own height above the floor), and that
+    /// takes it no nearer him; null when there is none. Ours: see MoveWhileBlocked().
+    /// </summary>
+    private Tile FindCoverTile()
+    {
+        // Its eye as high above the floor there as here: a walker's above its feet, so one still falling
+        // is measured as it will stand.
+        Vector3 eye = EyePosition();
+        Tile own = LevelLoader.GetTile(GetTileX(), GetTileY());
+        bool onGround = movementType is EMovementType.Walking or EMovementType.Creeping or EMovementType.Crawling;
+        float eyeAbove = onGround || own == null ? eye.y - GetFeetY() : eye.y - own.GetFloorY(eye.x, eye.z);
+        eyeAbove = Mathf.Max(eyeAbove, 0.3f);
+        foreach (Tile tile in TilesWithinSteps(1, PlaceSearchSteps))
+        {
+            if (!KeepsDistanceFromPlayer(tile))
+            {
+                continue;
+            }
+
+            Vector3 top = tile.GetCenter();
+            top.y = tile.GetFloorY(top.x, top.z) + eyeAbove;
+            if (!PlayerSeesTop(top))
+            {
+                return tile;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A tile <see cref="DodgeMinSteps"/> to <see cref="DodgeMaxSteps"/> steps off, no nearer the player,
+    /// picked at random among those that do not go the way of the last dodge, so the creature zigzags;
+    /// null when there is none. Ours: see MoveWhileBlocked().
+    /// </summary>
+    private Tile FindDodgeTile()
+    {
+        var anyWay = new List<Tile>();
+        var newWay = new List<Tile>();
+        foreach (Tile tile in TilesWithinSteps(DodgeMinSteps, DodgeMaxSteps))
+        {
+            if (!KeepsDistanceFromPlayer(tile))
+            {
+                continue;
+            }
+
+            anyWay.Add(tile);
+            Vector3 heading = tile.GetCenter() - transform.position;
+            heading.y = 0.0f;
+            if (lastDodgeHeading == Vector3.zero || Vector3.Angle(heading, lastDodgeHeading) > 60.0f)
+            {
+                newWay.Add(tile);
+            }
+        }
+
+        List<Tile> pick = newWay.Count > 0 ? newWay : anyWay;
+        if (pick.Count == 0)
+        {
+            return null;
+        }
+
+        Tile chosen = pick[Random.Range(0, pick.Count)];
+        lastDodgeHeading = chosen.GetCenter() - transform.position;
+        lastDodgeHeading.y = 0.0f;
+        return chosen;
     }
 
     /// <summary>
@@ -4899,14 +5319,25 @@ public class Critter : UUObject
 
             // A creature milling about after a failed search tries again one tick in eight, whatever
             // it is doing then (UW.EXE 0x18441): asked only while idle, the wander between almost
-            // never left it the chance.
+            // never left it the chance. A run to cover goes on to its end and the creature tries from
+            // there; a dodge ends here, as the user asked on 7 December 2026.
             if (chaseBlocked && perceptionTick && Random.Range(0, 8) == 0)
             {
                 chaseBlocked = false;
-                if (state is EState.Wander or EState.TurnToWander)
+                noCoverFound = false;
+                dodgeAfterBlow = false;
+                if (state is (EState.Wander or EState.TurnToWander) && coverRun != ECoverRun.Hide)
                 {
                     SetState(EState.Idle);
                 }
+            }
+            else if (chaseBlocked && ChaseGivesUp())
+            {
+                // And it may lose the player meanwhile, as any chase does: the original's failed search
+                // still asks on every attack tick (UW.EXE 0x19b0d, crit_offense_find_target, AI.C).
+                // Asked only in the fight's states, the blocked creature never forgot him (fix 593).
+                chaseBlocked = false;
+                EndCover();
             }
 
             // Halfway home it walks the rest, and perceives the player again.
@@ -5042,12 +5473,8 @@ public class Critter : UUObject
                 else if ((attitude == EAttitude.Hostile || goal == EGoal.AttackTarget5 || attackTarget != null)
                          && (toCombat = CheckIdleToCombat()) && attackTarget == null && chaseBlocked)
                 {
-                    // No way to the player: mill about until the retry in Update() (UW.EXE 0x18441).
-                    GetPath(out path, transform.position, AdjustWanderPoint(FindWanderPoint()), mayCrossLava: false);
-                    if (path.Count > 0)
-                    {
-                        SetState(EState.TurnToWander);
-                    }
+                    // No way to the player: out of his sight, or mill about, until the retry in Update().
+                    MoveWhileBlocked();
                 }
                 else if (toCombat)
                 {
@@ -5077,10 +5504,21 @@ public class Critter : UUObject
                     }
 
                     bool reaches = GetPath(out path, transform.position, GetTargetFootPos(), mayCrossLava: Time.time >= lavaCrossingBarredUntil);
+                    // A way to his tile is no way to him when he stands high above its end: a player at
+                    // the edge of a ledge, his centre over the tile at its foot (mod 2140).
+                    if (reaches && attackTarget == null && !CouldStrikePlayerFrom(path.Count > 0 ? path[^1] : transform.position))
+                    {
+                        reaches = false;
+                    }
                     if (!reaches)
                     {
                         // No way closer after a missed shot: it shoots from where it can again.
                         advancingAfterMiss = false;
+                    }
+                    else
+                    {
+                        // A way at last: the cover and the dodge are over.
+                        EndCover();
                     }
                     // GetTilePath() keeps every path within range tiles of home, so a leash on the path
                     // length would only reject reachable targets. A path that does not reach the player
@@ -5106,11 +5544,11 @@ public class Critter : UUObject
                             SetState(EState.TurnToApproach);
                         }
                         else if (path.Count == 0 && GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis
-                                 && IsViewToTargetClear())
+                                 && IsViewToTargetClear() && SwingCouldMeetPlayer(GetFeetY()))
                         {
                             SetState(EState.CombatIdle);
                         }
-                        else
+                        else if (!TakeFiringPosition())
                         {
                             chaseBlocked = true;
                         }
@@ -5208,7 +5646,7 @@ public class Critter : UUObject
                 break;
             case EState.TurnToWander:
                 AdvanceAnim(0.3f);
-                if (TurnTo(GetLookahead(0.5f), wanderTurnSpeed, 20.0f))
+                if (TurnTo(GetLookahead(0.5f), coverRun != ECoverRun.None ? approachTurnSpeed : wanderTurnSpeed, 20.0f))
                 {
                     SetState(EState.Wander);
                 }
@@ -5231,9 +5669,18 @@ public class Critter : UUObject
 
                 // Interrupt wander if hostile and can see player (confused critters keep wandering erratically).
                 // Player allies without a target yet should keep wandering instead of snapping to Idle.
-                // A creature milling about because it found no way to the player keeps wandering.
-                if (attitude == EAttitude.Hostile && !chaseBlocked && !returningHome
+                // A creature milling about because it found no way to the player keeps wandering, and
+                // one running for cover runs on.
+                if (attitude == EAttitude.Hostile && !chaseBlocked && !returningHome && coverRun == ECoverRun.None
                     && !(playerAlly && attackTarget == null) && IdleNoticesPlayer())
+                {
+                    SetState(EState.Idle);
+                    break;
+                }
+
+                // Milling about out of the player's sight, it comes into it: it stops to look for cover
+                // (MoveWhileBlocked()), unless it found none since the last retry.
+                if (chaseBlocked && coverRun == ECoverRun.None && !noCoverFound && perceptionTick && PlayerSeesCreature())
                 {
                     SetState(EState.Idle);
                     break;
@@ -5247,14 +5694,25 @@ public class Critter : UUObject
                     break;
                 }
 
-                AdvanceAnim(returningHome ? 0.5f : 0.3f);
-                TurnTo(GetLookahead(0.5f), returningHome ? approachTurnSpeed : wanderTurnSpeed, 20.0f);
-                if (MoveAlongPath(returningHome ? runSpeed : walkSpeed,
+                bool running = returningHome || coverRun != ECoverRun.None;
+                AdvanceAnim(running ? 0.5f : 0.3f);
+                TurnTo(GetLookahead(0.5f), running ? approachTurnSpeed : wanderTurnSpeed, 20.0f);
+                if (MoveAlongPath(running ? runSpeed : walkSpeed,
                         0.5f * cachedCharacterController.radius)
                     || wallRubTime > 1.0f)
                 {
                     // Home, or as near as the way allows: it may notice the player again.
                     returningHome = false;
+
+                    // At the end of a run for cover or a dodge: in cover it waits, after a dodge it looks
+                    // where to go next (MoveWhileBlocked()); neither stops to fidget.
+                    if (coverRun != ECoverRun.None)
+                    {
+                        bool hid = coverRun == ECoverRun.Hide;
+                        SetState(EState.Idle);
+                        inCover = hid;
+                        break;
+                    }
 
                     if (cachedAnimator != null
                         && cachedAnimator.HasState(0, Animator.StringToHash("Fidget"))
@@ -6166,15 +6624,18 @@ public class Critter : UUObject
                         float newG = cur.g + cur.HeuristicTo(t);
                         if (t.openTag != sTag)
                         {
+                            // Marked open here, so a tile met again keeps the cheaper of its two ways in
+                            // (fix 500: the mark was in the other branch, never taken, and the last way
+                            // in won).
                             t.g = newG;
                             t.h = t.HeuristicTo(target);
+                            t.openTag = sTag;
                             t.parent = cur;
                             openSet.Add(t);
                         }
                         else if (newG < t.g)
                         {
                             t.g = newG;
-                            t.openTag = sTag;
                             t.parent = cur;
                         }
                     }
@@ -6235,8 +6696,10 @@ public class Critter : UUObject
                 {
                     tiles = flyingTiles;
                     movementType = EMovementType.Flying;
-                    found = true;
                 }
+
+                // Both arrive: whichever was chosen reaches the end (fix 504: walking left it false).
+                found = true;
             }
             else if (flightFound)
             {
@@ -6986,10 +7449,14 @@ public class Critter : UUObject
                             Tile.EDirection dir1 = (nx > t.x) ? Tile.EDirection.East : Tile.EDirection.West;
                             Tile.EDirection dir2 = (ny > t.y) ? Tile.EDirection.North : Tile.EDirection.South;
 
+                            // Nor past a corner of ground it may not stand on: a walker cutting the corner
+                            // of a pool slid into the water (mod 2140, 7 December 2026). The original's
+                            // search steps only north, south, east and west, so it cuts no corner at all
+                            // (UW.EXE 0x16d5b (flood_path, PATHFIND.C), PathingOffset).
                             if (t1 == null || t2 == null
                                 || !CanStepBetweenTiles(t, t1, dir1)
                                 || !CanStepBetweenTiles(t, t2, dir2)
-                                || (movementType != EMovementType.Flying && (KeepsOutOf(t1) || KeepsOutOf(t2))))
+                                || (movementType != EMovementType.Flying && (!CanTraverseTerrain(t1) || !CanTraverseTerrain(t2))))
                             {
                                 continue;
                             }
@@ -7501,11 +7968,15 @@ public class Critter : UUObject
         TakeOffence(damage);
 
         // A blow tells where the player is (the seen bit, UW.EXE 0x1bc38). On its way home after a
-        // chase at the edge of its reach it does not turn (RunHome()).
+        // chase at the edge of its reach it does not turn (RunHome()). Out of his reach, it looks for
+        // cover again, and runs if it finds none (MoveWhileBlocked()).
         if (!returningHome)
         {
             awareOfPlayer = true;
             chaseBlocked = false;
+            inCover = false;
+            noCoverFound = false;
+            dodgeAfterBlow = true;
         }
 
         if (attitude == EAttitude.Hostile || goal == EGoal.AttackTarget5)

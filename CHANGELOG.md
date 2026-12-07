@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A creature that cannot reach you no longer waits across a chasm, water or below a ledge to be picked off: one with a sling or a spell steps to where it can shoot, the others run for cover out of your sight or, struck with nowhere to hide, keep on the move, and left alone out of sight they may lose track of you. Creatures going round a pool no longer slip into the water at its corners.
+
 - Eating follows the original: a meal heals more the longer you have gone without one, up to 8 hit points, whatever the food, and the taste of a meal is the original's, so a day-old loaf is bland or pretty good, never great. The plain plant is nourishing and the dead rotworm much less so, a candle or the leeches put on your head can be eaten, and a lizardman's meat or fish may already be rotten: rotten or moldy food poisons you, and worm-infested or mold-covered food tastes putrid and poisons you like a toadstool.
 
 - A Food going stale setting, on by default: food loses quality from the day you first see it, from day-old to stale or smelly, and its taste with it, until after three days it is moldy or rotten and poisons you, and after five worm-infested or mold-covered. Cooking an ear of corn takes the age away.
