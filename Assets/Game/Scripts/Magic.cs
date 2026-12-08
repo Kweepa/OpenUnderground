@@ -3015,6 +3015,29 @@ public class Magic : MonoBehaviour
     /// The player ends an active spell, as a left click on its symbol does in the original (manual,
     /// page 27): a click on its icon with a panel open, or A on it in the magic panel on the gamepad.
     /// </summary>
+    /// <summary>
+    /// The names the original prints for its active spells, block 6 from 384 (UW.EXE 0x78d09 (try_clear,
+    /// RUNES.C), through 0x7e23e (parse_aspells, PLAYDATA.C)). Speed is "Haste" there: the spell starts
+    /// the active spell of class 11, minor 2 (UW.EXE 0x359e5 (xt_spells, SPELLS.C)), which is string 397.
+    /// </summary>
+    private static readonly Dictionary<ESpell, int> ActiveSpellStrings = new()
+    {
+        { ESpell.Leap, 384 }, { ESpell.SlowFall, 385 }, { ESpell.Levitate, 386 }, { ESpell.WaterWalk, 387 },
+        { ESpell.Fly, 388 }, { ESpell.Curse, 389 }, { ESpell.Stealth, 390 }, { ESpell.Conceal, 391 },
+        { ESpell.Invisibility, 392 }, { ESpell.MissileProtection, 393 }, { ESpell.Flameproof, 394 },
+        { ESpell.FreezeTime, 395 }, { ESpell.RoamingSight, 396 }, { ESpell.Speed, 397 }, { ESpell.Telekinesis, 398 },
+        { ESpell.ResistBlows, 399 }, { ESpell.ThickSkin, 400 }, { ESpell.Light, 401 }, { ESpell.IronFlesh, 402 },
+        { ESpell.NightVision, 403 }, { ESpell.Daylight, 404 },
+    };
+
+    /// <summary>An active spell's name as a click on its icon prints it; one the original has no active spell for, Poison Resistance, by its own name.</summary>
+    private static string ActiveSpellName(int spell)
+    {
+        return ActiveSpellStrings.TryGetValue((ESpell)spell, out int index)
+            ? StringLoader.GetString(6, index)
+            : spells[spell].name;
+    }
+
     private void DispelSpell(int _index)
     {
         EndSpell(_index);
@@ -4963,7 +4986,7 @@ public class Magic : MonoBehaviour
             Rect todoClickRect = new Rect(invPosition + 7f, PanelTop + 373f, 54f, 85f);
             if (todoClickRect.Contains(m))
             {
-                Messages.Add($"{StringLoader.GetString(1, 90)}{PlayerData.sData.mana}/{PlayerData.sData.maxMana}.");
+                Messages.Add(HudInfo.Mana());
                 Event.current.Use();
                 return;
             }
@@ -5065,7 +5088,8 @@ public class Magic : MonoBehaviour
     /// Whether the HUD's rune shelf and active spells take a click: only while a panel is open, since
     /// with none the mouse looks around.
     /// </summary>
-    private static bool HudTakesClicks()
+    /// <summary>Whether the HUD's pictures take the mouse's clicks: while a panel is open; with none, the mouse looks around.</summary>
+    public static bool HudTakesClicks()
     {
         bool panelOpen = PlayerPanelState.ActivePanel != EPlayerPanel.None
                          || (StatsPanel.sStatsPanel != null && StatsPanel.sStatsPanel.ShouldDismissWithEscape());
@@ -5254,13 +5278,19 @@ public class Magic : MonoBehaviour
                     3 * cursor.width * sx, 3.6f * cursor.height * sy, cursor);
             }
 
+            // The left button dispels the spell, the right one tells how long it holds, as in the
+            // original (UW.EXE 0x78d09 (try_clear, RUNES.C)).
             Rect iconRect = new Rect(HudRowX, y, 64, 64);
             if (hudTakesClicks)
             {
-                GuiInput.RegisterBlockingRect(UiScale.R(iconRect));
-                if (GuiInput.TryConsumeClickInRect(UiScale.R(iconRect)))
+                int button = HudInfo.Click(UiScale.R(iconRect));
+                if (button == 0)
                 {
                     dispelled = i;
+                }
+                else if (button == 1)
+                {
+                    Messages.Add(HudInfo.ActiveSpell(ActiveSpellName(activeSpells[i].spell), activeSpells[i].time));
                 }
             }
         }
@@ -5286,13 +5316,21 @@ public class Magic : MonoBehaviour
             {
                 StaminaGaugeSpan(out gaugeX, out gaugeFull);
             }
-            void DrawWornIcon(Texture2D tex)
+            // A click on a worn icon, with either button, prints what it is: ours (mod 2200, the user's
+            // request of 8 December 2026). The original shows no icon for what is worn.
+            void DrawWornIcon(Texture2D tex, string name)
             {
                 bool overGauge = wornLeft + SpellIconScale * IconCellWidth > gaugeX && wornLeft < gaugeX + gaugeFull;
                 int scale = overGauge ? WornIconSmallScale : SpellIconScale;
                 // centred in the row, or in the part of it above the gauge
                 float space = overGauge ? RowAboveGaugeHeight : HudRowHeight;
-                DrawIcon(wornLeft, wornTop + (space - scale * IconCellHeight) / 2, scale, tex);
+                float top = wornTop + (space - scale * IconCellHeight) / 2;
+                DrawIcon(wornLeft, top, scale, tex);
+                if (hudTakesClicks
+                    && HudInfo.Click(UiScale.R(wornLeft, top, scale * IconCellWidth, scale * IconCellHeight)) >= 0)
+                {
+                    Messages.Add(name);
+                }
                 wornLeft += scale * IconCellWidth + wornIconGap;
             }
 
@@ -5306,7 +5344,7 @@ public class Magic : MonoBehaviour
                     int icon = spells[(int)spell.spell].icon;
                     if (icon >= 0)
                     {
-                        DrawWornIcon(SpellIcons.Get(icon));
+                        DrawWornIcon(SpellIcons.Get(icon), spells[(int)spell.spell].name);
                     }
                 }
             }
@@ -5315,7 +5353,7 @@ public class Magic : MonoBehaviour
             // the lava, so they are not among the permanent spells. Nothing to identify on them.
             if (Inventory.sInv != null && Inventory.sInv.Wearing(EObjectType.DragonskinBoots))
             {
-                DrawWornIcon(SpellIcons.Get(SpellIcons.LavaResistance));
+                DrawWornIcon(SpellIcons.Get(SpellIcons.LavaResistance), DataLoader.GetCleanedObjectName(EObjectType.DragonskinBoots));
             }
         }
 
@@ -5441,7 +5479,9 @@ public class Magic : MonoBehaviour
         // for now draw health flask here
         if ((PlayerObject.Player.controlsDisabled & EControlMask.Cutscene) == 0)
         {
-            int manaSegs = PlayerData.sData.maxMana > 0 ? 13 * PlayerData.sData.mana / PlayerData.sData.maxMana : 0;
+            // at most the 13 segments there are pictures for: a test character or an edited save can have
+            // more points than the maximum
+            int manaSegs = PlayerData.sData.maxMana > 0 ? Mathf.Clamp(13 * PlayerData.sData.mana / PlayerData.sData.maxMana, 0, 13) : 0;
             if (!IsMagicAvailable())
             {
                 manaSegs = 0;
@@ -5452,9 +5492,26 @@ public class Magic : MonoBehaviour
             DrawFlask(PlayerPanelState.PanelMargin, flaskY, 1, manaSegs);
             DrawRuneShelf(HudRowX, UiScale.Height - HudRowFromBottom);
 
-            int numSegs = PlayerData.sData.vitality > 0 ? 13 * PlayerData.sData.hp / PlayerData.sData.vitality : 13;
+            int numSegs = PlayerData.sData.vitality > 0 ? Mathf.Clamp(13 * PlayerData.sData.hp / PlayerData.sData.vitality, 0, 13) : 13;
             int type = PlayerData.sData.poison > 0 ? 2 : 0;
-            DrawFlask(Mathf.RoundToInt(UiScale.Width - PlayerPanelState.PanelMargin - FlaskWidth), flaskY, type, numSegs);
+            float vitalityX = Mathf.RoundToInt(UiScale.Width - PlayerPanelState.PanelMargin - FlaskWidth);
+            DrawFlask((int)vitalityX, flaskY, type, numSegs);
+
+            // A click on a flask, with either button, prints its points, as in the original (UW.EXE 0x261ff
+            // (flask_info, INTERACT.C)); its chain, which flips the inventory to the statistics, is not here.
+            if (hudTakesClicks)
+            {
+                float flaskHeight = 3 * flaskCopy.height;
+                float flaskTop = flaskY + 21 - flaskHeight;
+                if (HudInfo.Click(UiScale.R(PlayerPanelState.PanelMargin, flaskTop, FlaskWidth, flaskHeight)) >= 0)
+                {
+                    Messages.Add(HudInfo.Mana());
+                }
+                if (HudInfo.Click(UiScale.R(vitalityX, flaskTop, FlaskWidth, flaskHeight)) >= 0)
+                {
+                    Messages.Add(HudInfo.Vitality());
+                }
+            }
         }
     }
     

@@ -120,6 +120,25 @@ public static class GuiInput
         return true;
     }
 
+    /// <summary>A press of the left or the right button in the rect, eaten: 0 for the left, 1 for the right, -1 for none.</summary>
+    public static int TryConsumeLeftOrRightClickInRect(Rect rectGuiTopLeft)
+    {
+        Event e = Event.current;
+        if (e == null || e.type != EventType.MouseDown || (e.button != 0 && e.button != 1)
+            || !rectGuiTopLeft.Contains(e.mousePosition))
+        {
+            return -1;
+        }
+
+        int button = e.button;
+        e.Use();
+        if (button == 0)
+        {
+            MarkPrimaryClickConsumed();
+        }
+        return button;
+    }
+
     /// <summary>Hit-test when <see cref="GUI.matrix"/> is not identity (e.g. conversation UI).</summary>
     public static bool TryConsumeClickInRect(Matrix4x4 guiMatrix, Rect rectInGuiSpace)
     {

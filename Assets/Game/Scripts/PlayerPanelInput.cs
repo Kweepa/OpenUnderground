@@ -385,6 +385,12 @@ public class PlayerPanelInput : MonoBehaviour
 
         Vector2 gui = GuiInput.ScreenToGuiMouse(m.position.ReadValue());
 
+        // A right click on the compass, a flask or a spell's icon asks what it tells (HudInfo).
+        if (HudInfo.Contains(gui))
+        {
+            return false;
+        }
+
         if (PlayerPanelState.IsEffectivelyExploringInventory && Inventory.sInv != null)
         {
             if (Conversations.runningConversation != null)

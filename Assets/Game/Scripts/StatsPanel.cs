@@ -504,46 +504,18 @@ public class StatsPanel : MonoBehaviour
             // One sentence a line, as the strings' own line breaks have it, with what changes in bold.
             style.wordWrap = true;
             style.richText = true;
-            int day = 1 + (int) (PlayerData.sData.gameTime / (24 * 60 * 60));
-            string status = StringLoader.GetString(1, 91);
-            status += Bold(StringLoader.GetString(1, 104 + (255 - PlayerData.sData.hunger) / 30));
-            status += StringLoader.GetString(1, 103);
-            status += Bold(StringLoader.GetString(1, 113 + Mathf.Min((30 - PlayerData.sData.fatigue) / 5, 5)));
-            status += ".\n";
-            status += StringLoader.GetString(1, 65);
-            status += Bold(StringLoader.GetString(1, 410 + LevelLoader.sLevelLoader.loadedLevel));
-            status += StringLoader.GetString(1, 66);
-            if (day < 100)
-            {
-                status += StringLoader.GetString(1, 67);
-                status += Bold(StringLoader.GetString(1, 410 + day));
-                status += StringLoader.GetString(1, 68);
-            }
-            else
-            {
-                status += StringLoader.GetString(1, 69);
-            }
-
-            int thour = (int) (PlayerData.sData.gameTime % (24 * 60 * 60)) / (2 * 60 * 60);
-            status += StringLoader.GetString(1, 70);
-            status += Bold(StringLoader.GetString(1, 71 + thour)) + ".\n";
+            // the compass's report (HudInfo.Status()), opening with "You are " where the compass says "You are currently "
+            string status = HudInfo.Status(Bold, 91);
 
             if (PlayerData.sData.poison > 0)
             {
-                // The original's scale, UW.EXE 0x262b7-0x262bf: 84 + (level - 1) / 3, so the levels
-                // 1 to 15 take the five adverbs three each.
                 // In green, the vitality flask's colour while poisoned: ours, the user's choice of 17 November 2026; the
-                // original prints this line plain in the scroll, on a click on the flask (UW.EXE 0x261ff, flask_info, INTERACT.C).
-                status += "<color=#" + PoisonColour + ">";
-                status += StringLoader.GetString(1, 91);
-                status += Bold(StringLoader.GetString(1, 84 + Mathf.Clamp((PlayerData.sData.poison - 1) / 3, 0, 4)));
-                status += StringLoader.GetString(1, 92).TrimEnd('\r', '\n');
-                status += "</color>\n";
+                // original prints this line plain in the scroll, on a click on the flask (UW.EXE 0x261ff, flask_info, INTERACT.C),
+                // as the flask does here too.
+                status += "\n<color=#" + PoisonColour + ">" + HudInfo.Poisoned(Bold) + "</color>";
             }
 
-            status = status.Replace("\r", "");
             status = status.Replace("imprisonment", "captivity");
-            status = status.TrimEnd('\n');
 
             // Size 20 and 365 wide keep the longest case - an uncountable day, a long time of day
             // and the poison - to seven lines, above the skills.

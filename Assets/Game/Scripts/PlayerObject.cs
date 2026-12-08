@@ -2335,7 +2335,7 @@ public class PlayerObject : MonoBehaviour
     private const float OriginalEyeHeight = 164.0f;
 
     /// <summary>The world tick: the original counts its seconds and runs the tick when the count passes 20 (display_scr, INTERACT.C).</summary>
-    private const float WorldTickSeconds = 21.0f;
+    public const float WorldTickSeconds = 21.0f;
 
     [Tooltip("What the player hears when the water hurts: one of these, never the same twice in a row.")]
     public AudioClip[] drowningSounds;
