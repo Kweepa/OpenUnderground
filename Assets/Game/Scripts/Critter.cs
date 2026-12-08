@@ -9755,40 +9755,66 @@ public class Critter : UUObject
         return givenName;
     }
 
+    /// <summary>
+    /// The look's words, as the original's (UW.EXE 0x7c448 (CritterLook, LOOK.C)): the attitude and the kind, and the
+    /// name from block 7 at whoami + 16 whenever it has one, after "named" when it starts upper case, in place of the
+    /// kind when lower case (*a hostile spectre named Warren*). Whoami 240 to 254, the guardians of the Ethereal Void,
+    /// show no attitude, and a creature whose type has no name in block 4 shows neither attitude nor kind: its name
+    /// stands alone, with its own article.
+    /// </summary>
     public override string GetLookName()
     {
-        // An ally shows as such in place of its attitude: a word of ours, the strings having none (the user's
-        // rule, 5 December 2026).
-        string attitudeString = playerAlly ? "allied" : StringLoader.GetString(5, 96 + (int)attitude);
-        string lookName = (Utils.IsVowel(attitudeString[0]) ? "an " : "a ") + attitudeString + " ";
-
-        if (whoami == EWhoAmI.Warren)
+        string kind = StringLoader.GetString(4, (int)type);
+        int who = (int)whoami;
+        string attitudeWord = "";
+        if (kind != "" && (who < 240 || who == 255))
         {
-            // special case spectre named Warren
-            lookName += StringLoader.GetString(7, 223);
+            // An ally shows as such in place of its attitude: a word of ours, the strings having none (the user's
+            // rule, 5 December 2026).
+            attitudeWord = playerAlly ? "allied" : StringLoader.GetString(5, 96 + (int)attitude);
         }
-        else
-        {
-            string givenName = GetGivenName();
-            if (givenName != "" && givenName != name)
-            {
-                // check for bandit, prisoner, &c.
-                if (char.IsUpper(givenName[0]))
-                {
-                    lookName += singularName + " named " + givenName;
-                }
-                else
-                {
-                    lookName += givenName;
-                }
-            }
-            else
-            {
-                lookName += singularName;
-            }
-        }
+        string givenName = who > 0 ? StringLoader.GetString(7, 16 + who) : "";
 
-        return lookName;
+        System.Text.StringBuilder sb = new System.Text.StringBuilder();
+        if (attitudeWord != "")
+        {
+            sb.Append(Utils.IsVowel(attitudeWord[0]) ? "an " : "a ");
+            sb.Append(attitudeWord);
+            sb.Append(' ');
+        }
+        bool nameAfterKind = givenName != "" && char.IsUpper(givenName[0]);
+        if (kind != "" && (givenName == "" || nameAfterKind))
+        {
+            sb.Append(FixNameString(kind, attitudeWord == ""));
+        }
+        if (givenName != "")
+        {
+            if (kind != "" && nameAfterKind)
+            {
+                sb.Append(" named ");
+            }
+            sb.Append(FixNameString(givenName, kind == ""));
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>
+    /// A name of block 4 or 7 put into shape, as the original's fix_name_string (GAMESTRN.C) does it: the singular, up
+    /// to any '&amp;', and its article, written before an '_', kept or dropped.
+    /// </summary>
+    private static string FixNameString(string s, bool withArticle)
+    {
+        int amp = s.IndexOf('&');
+        if (amp >= 0)
+        {
+            s = s.Substring(0, amp);
+        }
+        int under = s.IndexOf('_');
+        if (under >= 0)
+        {
+            s = withArticle ? s.Substring(0, under) + " " + s.Substring(under + 1) : s.Substring(under + 1);
+        }
+        return s;
     }
 
     public override float GetInteractionDistance()

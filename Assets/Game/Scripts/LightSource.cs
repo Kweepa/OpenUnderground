@@ -23,12 +23,6 @@ public class LightSource : UUObject
         base.Initialize(objData, critterData);
 
         qualityDropCountdown = GetDuration();
-
-        // identify immediately (you are the Avatar...?)
-        if (type == EObjectType.Taper)
-        {
-            loreResult = Skills.ESkillTestResult.CriticalSuccess;
-        }
     }
 
     private int GetDuration()
@@ -49,24 +43,6 @@ public class LightSource : UUObject
     /// <summary>How bright it is when lit, 1 to 4: candle 1, torch 2, taper 3, lantern 4 (OBJECTS.DAT).</summary>
     public int Brightness => DataLoader.sDataLoader.objectsData.lightSourceStats[4 + ((int)type & 3)].brightness;
 
-    private bool HasNakedFlame()
-    {
-        switch (type)
-        {
-        case EObjectType.Candle:
-        case EObjectType.Torch:
-        case EObjectType.Taper:
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    protected override int GetQualityOffset()
-    {
-        return HasNakedFlame() ? 60 : 66;
-    }
-    
     protected override void PopulateSaveData(LevelObjectSaveData data)
     {
         base.PopulateSaveData(data);

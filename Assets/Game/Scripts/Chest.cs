@@ -65,11 +65,6 @@ public class Chest : Lockable
         }
     }
 
-    protected override int GetQualityOffset()
-    {
-        return Locked(out _) ? 0 : -1;
-    }
-
     protected override Vector3 GetKeyholePos()
     {
         return transform.position + 0.5f * transform.right + 0.3f * transform.up;

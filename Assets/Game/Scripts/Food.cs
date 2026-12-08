@@ -71,8 +71,7 @@ public class Food : UUObject
 
     public override int GetQualityIndex()
     {
-        int current = CurrentQuality;
-        return current > 0 ? 1 + current / 16 : 0;
+        return QualityIndexOf(CurrentQuality);
     }
 
     public override string GetLookName()
@@ -217,12 +216,6 @@ public class Food : UUObject
         base.Initialize(objData, critterData);
 
         UpdateEnchantmentState();
-
-        // identify Wine of Compassion immediately
-        if (type == EObjectType.BottleOfWine)
-        {
-            loreResult = Skills.ESkillTestResult.CriticalSuccess;
-        }
     }
     
     public override EEquipAction Equip() // consume/eat
@@ -471,24 +464,20 @@ public class Food : UUObject
         RestoreFromSaveData(data);
     }
 
+    /// <summary>
+    /// The age words COMOBJ.DAT gives (UUObject.GetQualityOffset()): worm-infested to fresh for the meat, the loaf
+    /// of type 177, the apple, the corn and the fish, mold-covered to fresh for the cheese and the loaf of type 181,
+    /// none for the rest. The popcorn has none in the data either, but it goes stale with the option, and then it
+    /// keeps the words the remake gave it, the cheese's, so that its age shows: the user's choice (8 December 2026,
+    /// mod 2150). Without the option it has none, as in the original.
+    /// </summary>
     protected override int GetQualityOffset()
     {
-        // 18 for worm-infested (meat, apple, fish)
-        // 24 for moldy (bread, cheese)
-        switch (type)
+        if (type == EObjectType.Popcorn && PlayerInput.FoodGoingStale)
         {
-        case EObjectType.PieceOfMeat:
-        case EObjectType.Apple:
-        case EObjectType.Fish:
-            return 18;
-        case EObjectType.PlantB:
-        case EObjectType.PlantC:
-        case EObjectType.DeadRotworm:
-        case EObjectType.RotwormStew:
-            return -1;
-        default:
-            return 24;
+            return 6 * DataLoader.sDataLoader.comObjProps[(int)EObjectType.PieceOfCheese].qualityWords;
         }
+        return base.GetQualityOffset();
     }
 
     protected override string GetIdentifiedName(string baseName)

@@ -39,12 +39,6 @@ public class Book : UUObject
         base.Initialize(objData, critterData);
 
         UpdateEnchantmentState();
-        
-        // identify book of honesty immediately
-        if (type == EObjectType.BookOfHonesty)
-        {
-            loreResult = Skills.ESkillTestResult.CriticalSuccess;
-        }
     }
 
     private void TryMakeRotwormStew()
@@ -207,24 +201,6 @@ public class Book : UUObject
     public override void TryInventorySecondaryUse()
     {
         ReadBookInInventory();
-    }
-
-    public override int GetQualityIndex()
-    {
-        if (type == EObjectType.BookOfHonesty)
-        {
-            return 5;
-        }
-        return base.GetQualityIndex();
-    }
-
-    protected override int GetQualityOffset()
-    {
-        if (type >= EObjectType.ScrollA)
-        {
-            return 12; // scrolls
-        }
-        return 54; // books
     }
 
     protected override string GetIdentifiedName(string baseName)
