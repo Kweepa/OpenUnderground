@@ -146,6 +146,7 @@ public class Credits : MonoBehaviour
         {
             "3D Objects",
             "Spherical Horse",
+            "Ruslan Gadzhiev",
             "",
             "3D Characters",
             "Lil Pupinduy",

@@ -4,6 +4,7 @@ using System.IO;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEngine.InputSystem;
+using UnityEngine.Video;
 using Debug = UnityEngine.Debug;
 
 // TODO: something about the music. original just kept whatever was playing, playing :|
@@ -167,6 +168,25 @@ public class CutscenePlayer : MonoBehaviour
     // Start stopped the clock and the controls, and nothing has given them back yet.
     private bool holdsTime;
 
+    /// <summary>
+    /// The two death cutscenes, the rebirth by the silver tree (402) and the death without it (403): they play a film in
+    /// place of their frames, StreamingAssets/Cutscenes/cs402.webm and cs403.webm.
+    /// </summary>
+    /// <remarks>
+    /// A choice of the user's (8 December 2026), after a player's suggestion on itch: the original's 320 x 200 frames
+    /// looked grainy and dated beside the 3D world. The films are the same picture redrawn in 3D at 1848 x 1440 - the
+    /// size, place, brightness and timing of every skull, the tree's growth and the eyes' flashes measured frame by
+    /// frame on the original's frames - with the remake's silver tree and Ruslan Gadzhiev's skull (CC BY 4.0,
+    /// StreamingAssets/Cutscenes/skull.txt). A film rather than a scene drawn live: the picture never changes, so a
+    /// film shows it the same on every machine at no cost. The cutscene's script still gives the fades and the end,
+    /// on the film's own clock. Without its file the frames play.
+    /// </remarks>
+    private bool IsDeath => sceneIndex is 402 or 403;
+    private VideoPlayer film;
+    private RenderTexture filmTexture;
+    private bool filmStarted;
+    private float filmWait;
+
     private void ReleaseTime()
     {
         if (holdsTime)
@@ -184,6 +204,7 @@ public class CutscenePlayer : MonoBehaviour
     private void OnDestroy()
     {
         ReleaseTime();
+        StopFilm();
         if (sceneIndex is 13 or 14 or 15)
         {
             // The vision is over, at its end or cut short: the music starts again.
@@ -205,6 +226,11 @@ public class CutscenePlayer : MonoBehaviour
         }
 
         eventIndex = 0;
+
+        if (IsDeath)
+        {
+            StartFilm();
+        }
 
         PlayerObject.DisableControls(EControlMask.Cutscene, true);
         Time.timeScale = 0.0f;
@@ -320,10 +346,31 @@ public class CutscenePlayer : MonoBehaviour
         float deltaTime = Time.unscaledDeltaTime;
         deltaTime = Mathf.Min(deltaTime, 0.025f); // Clamp to 1/40th second max
         // pressing the button to select certain cutscenes (e.g., credits) soaked up all the fade in!
-        if (cutsceneTime > 0.5f && ((GameInput.CurrentGamepad?.bButton.isPressed ?? false)
-                                    || (GameInput.CurrentMouse?.rightButton.isPressed ?? false)))
+        // Not the death's: it is the price of dying, and plays whole at its own pace (the user's choice, 8 December 2026).
+        if (!IsDeath && cutsceneTime > 0.5f && ((GameInput.CurrentGamepad?.bButton.isPressed ?? false)
+                                                || (GameInput.CurrentMouse?.rightButton.isPressed ?? false)))
         {
             deltaTime *= 10.0f;
+        }
+
+        if (film != null)
+        {
+            if (film.isPlaying)
+            {
+                // the film's clock leads, so the script's fades and end fall where the film has them
+                deltaTime = Mathf.Max(0.0f, (float)film.time - cutsceneTime);
+            }
+            else if (!filmStarted)
+            {
+                // the clock waits for the film to be ready, a few frames; if it never is, the frames play
+                deltaTime = 0.0f;
+                filmWait += Time.unscaledDeltaTime;
+                if (filmWait > 3.0f)
+                {
+                    Debug.LogWarning($"CutscenePlayer: the film of cutscene {sceneIndex} was not ready in 3 s; the frames play");
+                    StopFilm();
+                }
+            }
         }
 
         if (waitForA)
@@ -780,26 +827,64 @@ public class CutscenePlayer : MonoBehaviour
     // the frames enlarged by whole steps, one texture for all of them (UiScale.PixelArtCanvas)
     private readonly UiScale.PixelArtCanvas frameCanvas = new UiScale.PixelArtCanvas();
 
-    public void OnGUI()
+    /// <summary>Gets the death cutscene's film ready; it starts as soon as it is. Without the file the frames play.</summary>
+    private void StartFilm()
     {
-        if (outputImages == null) return;
+        string path = Path.Combine(Application.streamingAssetsPath, "Cutscenes", $"cs{sceneIndex:D3}.webm");
+        if (!File.Exists(path))
+        {
+            Debug.LogWarning($"CutscenePlayer: {path} is missing; the frames play");
+            return;
+        }
+        film = gameObject.AddComponent<VideoPlayer>();
+        film.playOnAwake = false;
+        film.source = VideoSource.Url;
+        film.url = path;
+        film.isLooping = false;
+        film.audioOutputMode = VideoAudioOutputMode.None;
+        film.renderMode = VideoRenderMode.RenderTexture;
+        // the game's clock stands still under a cutscene
+        film.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
+        film.skipOnDrop = true;
+        film.waitForFirstFrame = true;
+        film.errorReceived += (source, message) =>
+        {
+            Debug.LogWarning($"CutscenePlayer: the film of cutscene {sceneIndex}: {message}; the frames play");
+            StopFilm();
+        };
+        film.prepareCompleted += source =>
+        {
+            if (film == null)
+            {
+                return;
+            }
+            filmTexture = new RenderTexture((int)film.width, (int)film.height, 0) { name = $"cs{sceneIndex:D3} film" };
+            film.targetTexture = filmTexture;
+            film.Play();
+            filmStarted = true;
+        };
+        film.Prepare();
+    }
 
-        // on top of the compass
-        GUI.depth = (int)EGUIDepth.Cutscene;
+    private void StopFilm()
+    {
+        if (film != null)
+        {
+            film.Stop();
+            Destroy(film);
+            film = null;
+        }
+        if (filmTexture != null)
+        {
+            filmTexture.Release();
+            Destroy(filmTexture);
+            filmTexture = null;
+        }
+    }
 
-        GUIStyle style = new GUIStyle();
-        style.font = font;
-        style.normal.textColor = Color.white;
-        style.fontSize = UiScale.Font(40);
-        style.alignment = TextAnchor.MiddleCenter;
-        style.wordWrap = true;
-
-        // The whole picture at the shape it had on the original's 4:3 monitor, as large as the screen allows, black
-        // round it: a 320 x 200 frame at 4:3, Corner's cut-out at its own 168 : 131. It was the screen's width at
-        // 80:54, which cut the bottom on an ultrawide screen and Corner's top on a widescreen, or stretched (Fill).
-        Texture2D t = outputImages[frameNum];
-        Rect picture = Utils.FitOriginalPicture(t.width, t.height);
-        Utils.DrawBlack();
+    /// <summary>A frame of the animation in the picture's rectangle, with the blur when it is on.</summary>
+    private void DrawFrame(Texture2D t, Rect picture)
+    {
         // the frame enlarged by whole steps, as the setting Pixel art says (UiScale.PixelArtTexture())
         Texture shown = UiScale.PixelArtTexture(t, picture.width, picture.height, frameCanvas);
 
@@ -828,6 +913,37 @@ public class CutscenePlayer : MonoBehaviour
             }
         }
         GUI.EndGroup();
+    }
+
+    public void OnGUI()
+    {
+        if (outputImages == null) return;
+
+        // on top of the compass
+        GUI.depth = (int)EGUIDepth.Cutscene;
+
+        GUIStyle style = new GUIStyle();
+        style.font = font;
+        style.normal.textColor = Color.white;
+        style.fontSize = UiScale.Font(40);
+        style.alignment = TextAnchor.MiddleCenter;
+        style.wordWrap = true;
+
+        // The whole picture at the shape it had on the original's 4:3 monitor, as large as the screen allows, black
+        // round it: a 320 x 200 frame at 4:3, Corner's cut-out at its own 168 : 131. It was the screen's width at
+        // 80:54, which cut the bottom on an ultrawide screen and Corner's top on a widescreen, or stretched (Fill).
+        Texture2D t = outputImages[frameNum];
+        Rect picture = Utils.FitOriginalPicture(t.width, t.height);
+        Utils.DrawBlack();
+        // the death cutscenes' films where their frames were, black while a film gets ready; the frames for every other
+        if (film == null)
+        {
+            DrawFrame(t, picture);
+        }
+        else if (filmStarted && filmTexture != null)
+        {
+            GUI.DrawTexture(picture, filmTexture, ScaleMode.StretchToFill, false);
+        }
 
         // fade in/out
         Utils.DrawFade(fadeAlpha);

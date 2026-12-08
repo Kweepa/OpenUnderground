@@ -1,0 +1,6 @@
+The skull in cs402.webm and cs403.webm, the films of the death cutscenes, is "Human Male Skull" by Ruslan Gadzhiev
+(https://sketchfab.com/ruslangadzhiev), https://sketchfab.com/3d-models/human-male-skull-f1eaaef50e5845c796d6834fd1b702e5,
+licensed under Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
+
+Changes: the model is rendered stretched 9% across, with an ambient occlusion baked per vertex, coloured as bone and lit
+to match the original game's death animations; only the rendered films are distributed.

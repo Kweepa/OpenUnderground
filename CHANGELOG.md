@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The two scenes of your death are redrawn in 3D, sharp instead of the grainy old frames, with the same timing and places: the skulls that rise out of the dark, the great skull whose eyes flash red, and on a rebirth the silver tree, which now turns more slowly and the other way round. They can no longer be sped up: dying costs you their whole length.
+
 - In the options, the lists have the scroll bar of the save and load lists, and a description too long for its panel scrolls with one too, by the wheel, its bar or the pad's right stick: on a small screen the longest ones, such as Display mode's, ran off the bottom.
 
 - Long text on the on-screen keyboard goes on to a second line instead of shrinking until it ran out of the panel, a map note or a typed answer in a conversation takes at most 120 characters, as a line of the notebook, and the first click on the map after typing with the mouse is no longer lost. The message history keeps the last 2000 messages instead of 200: hold Page Up to scroll faster, and Home and End jump to its two ends.
