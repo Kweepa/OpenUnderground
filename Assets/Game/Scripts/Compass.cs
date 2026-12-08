@@ -113,8 +113,17 @@ namespace Game.Scripts
                 x = Screen.width - 42 * Screen.width / 320 - 3 * partialTex.width / 2;
                 y = Screen.height - 12 * Screen.height / 200 - 3 * partialTex.height / 2;
             }
-            UiScale.DrawTexture(new Rect(x, y, s * 3 * partialTex.width, s * 3 * partialTex.height), partialTex);
+            Rect baseRect = new Rect(x, y, s * 3 * partialTex.width, s * 3 * partialTex.height);
+            UiScale.DrawTexture(baseRect, partialTex);
             UiScale.DrawTexture(new Rect(x + s * 3 * northOffsetsX[north], y + s * 3 * northOffsetsY[north], s * 3 * northTex.width, s * 3 * northTex.height), northTex);
+
+            // A click on the compass, with either button, prints the player's state, as in the original
+            // (UW.EXE 0x26122 (print_info, INTERACT.C)). Not over the map, which has its own clicks.
+            if (!onMap && Magic.HudTakesClicks() && GameInput.LastActiveDevice != GameInputDevice.Gamepad
+                && HudInfo.Click(baseRect) >= 0)
+            {
+                Messages.Add(HudInfo.Status());
+            }
         }
     }
 }
