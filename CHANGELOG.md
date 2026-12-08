@@ -2,6 +2,8 @@
 
 ## Next release
 
+- On the map, the little sword that marks you is centred on where you stand: its point reached past the tile just drawn ahead of you, so the map seemed a tile behind.
+
 - A talisman is no longer known for what it is the moment you see it: until Lore or Name Enchantment reveals it, it is just a shiny sword, an iron ring or a taper, with its condition word, as in the original.
 
 - Looking at an object gives the word for its condition that the original gives it: a sturdy chest or barrel, an excellent black sword, a worn shield rather than a dented one. Bottles and mushrooms, which never age, no longer have one, and a wand's word tells its charges on one scale for all, so three charges no longer read better than ten.
