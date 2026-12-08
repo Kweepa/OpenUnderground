@@ -2731,7 +2731,7 @@ public class Conversations : MonoBehaviour
                                 // write the string to string 0
                                 StringLoader.SetString(runningConversation.stringBlock, 0, runningConversation.babl_input);
                             }
-                        }, null, new Vector2(UiScale.S(keyboardX), UiScale.S(keyboardY)), "Response:", false, false); // allowCancel = false (can't cancel or enter empty string)
+                        }, null, new Vector2(UiScale.S(keyboardX), UiScale.S(keyboardY)), "Response:", false, false, KeyboardGUI.LineMaxLength); // allowCancel = false (can't cancel or enter empty string)
                     }
                 }
                 else

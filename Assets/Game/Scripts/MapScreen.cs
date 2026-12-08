@@ -1704,7 +1704,9 @@ public class MapScreen : MonoBehaviour
                             currentNote.y = initialNoteY;
                         }
                         currentNote = null;
-                    }, KeyboardNearQuill(), "Note:", true, true); // isMapScreenKeyboard = true, allowCancel = true
+                    // isMapScreenKeyboard = true, allowCancel = true; a note as long as a line of the notebook (fix 651, the user's
+                    // choice of 8 December 2026: the original's 46 characters were too short, and a note may run off the page)
+                    }, KeyboardNearQuill(), "Note:", true, true, KeyboardGUI.LineMaxLength);
                 }
                 
                 // Update note text continuously while keyboard is visible

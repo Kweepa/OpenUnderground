@@ -42,10 +42,12 @@ public class Messages : MonoBehaviour
     private static float sAddDelay;
 
     /// <summary>
-    /// How many past messages PageUp/PageDown can scroll back through. A constant, not a field the
-    /// inspector could hold at another value in a prefab or scene.
+    /// How many past messages PageUp/PageDown can scroll back through, and the save keeps. A constant, not a field the
+    /// inspector could hold at another value in a prefab or scene. 2000 since fix 715 (the user's choice, 3 and 8 December
+    /// 2026; it was 200): Kweepa asked for everything from the start of the game, the user for a cap, since more would need
+    /// a search to find anything; about 120 KB of text in the save, 30 to 40 KB once compressed.
     /// </summary>
-    private const int HistoryCapacity = 200;
+    private const int HistoryCapacity = 2000;
 
     /// <summary>What a line of the history is, which decides its colour there.</summary>
     public enum EHistoryKind
@@ -148,6 +150,15 @@ public class Messages : MonoBehaviour
     private readonly List<string> liveLinesPlain = new ();
 
     private float historyRepeatTimer;
+
+    // How long PageUp or PageDown has been held; past HistoryFastAfter seconds each repeat scrolls HistoryFastSteps steps,
+    // so that two thousand messages are not a minute of holding (fix 715).
+    private float historyHeldTime;
+    private const float HistoryFastAfter = 1.5f;
+    private const int HistoryFastSteps = 4;
+
+    // Home and End while the history is open: -1 to its oldest lines, 1 to its newest, 0 for neither; applied in OnGUI().
+    private int historyJump;
 
     /// <summary>Messages shown at once in the live view.</summary>
     private const int LiveMessageCount = 4;
@@ -324,6 +335,7 @@ public class Messages : MonoBehaviour
         bool down = (keyboard != null && GameActions.KeysWorld.MessagesForward.IsPressed())
             || (padForward && GameActions.PadWorld.MessagesForward.IsPressed());
         int step = 0;
+        historyHeldTime = up || down ? historyHeldTime + Time.unscaledDeltaTime : 0.0f;
 
         if (upPressed)
         {
@@ -340,7 +352,7 @@ public class Messages : MonoBehaviour
             historyRepeatTimer -= Time.unscaledDeltaTime;
             if (historyRepeatTimer <= 0.0f)
             {
-                step = up ? 1 : -1;
+                step = (up ? 1 : -1) * (historyHeldTime > HistoryFastAfter ? HistoryFastSteps : 1);
                 historyRepeatTimer = HistoryRepeatInterval;
             }
         }
@@ -364,7 +376,16 @@ public class Messages : MonoBehaviour
             historyPendingSteps += step;
         }
 
-        if (step != 0 || up || down)
+        // Home and End, on the keyboard and only while the history is open: elsewhere the quantity prompt has them
+        bool home = historyOpen && keyboard != null && keyboard.homeKey.wasPressedThisFrame;
+        bool end = historyOpen && keyboard != null && keyboard.endKey.wasPressedThisFrame;
+        if (home || end)
+        {
+            historyJump = home ? -1 : 1;
+            historyPendingSteps = 0;
+        }
+
+        if (step != 0 || up || down || home || end)
         {
             historyIdleTimer = HistoryIdleTimeout;
         }
@@ -385,6 +406,7 @@ public class Messages : MonoBehaviour
         historyOpen = false;
         historyOpenRequested = false;
         historyPendingSteps = 0;
+        historyJump = 0;
     }
 
     protected void OnGUI()
@@ -528,6 +550,11 @@ public class Messages : MonoBehaviour
             bottom = Mathf.Min(wrappedFirst[message] + historyAnchorLine, wrappedFirst[message + 1] - 1);
         }
         historyOpenRequested = false;
+        if (historyJump != 0)
+        {
+            bottom = historyJump < 0 ? oldest : last;
+            historyJump = 0;
+        }
 
         for (; historyPendingSteps > 0; --historyPendingSteps)
         {
