@@ -278,7 +278,9 @@ public class MapPage
     /// pixels that faces this tile: on a page of three pixels a tile, the neighbour's edge as the player
     /// sees it from here, a pixel past the tile, where the original draws a border instead (ShadeSide,
     /// AUTOMAP.C, UW.EXE 0x66377), the user's choice of 7 December 2026 (fix 733). Not kept in the save: drawing the page again from its mapped tiles gives the same pixels,
-    /// from whichever side. A tile with a closed door gives its neighbours nothing (fix 731).
+    /// from whichever side. A tile with a closed door gives its neighbours nothing (fix 731), and neither
+    /// does a solid tile, which draws nothing itself, nor a diagonal tile through its wall (fix 738): the row
+    /// is only ever beside the floor it is seen from.
     /// </summary>
     public void UpdateTile(Tile t, int levelIndex)
     {
@@ -291,6 +293,10 @@ public class MapPage
         for (int dir = 0; dir < 4; ++dir)
         {
             // dir 0, 1, 2, 3 = n, e, s, w, as DrawWall()
+            if (!OpenSide(t.type, dir))
+            {
+                continue;
+            }
             int nx = t.x + (dir == 1 ? 1 : 0) - (dir == 3 ? 1 : 0);
             int ny = t.y + (dir == 0 ? 1 : 0) - (dir == 2 ? 1 : 0);
             if (nx is < 0 or > 63 || ny is < 0 or > 63 || mapped[64 * ny + nx])
@@ -302,6 +308,35 @@ public class MapPage
             {
                 PaintTile(n, levelIndex, (dir + 2) & 3);
             }
+        }
+    }
+
+    /// <summary>
+    /// Whether a tile of type <paramref name="type"/> is open toward <paramref name="dir"/> (0, 1, 2, 3 = n, e, s, w):
+    /// every side of an open or sloped tile, the two sides of a diagonal that PaintTile() draws walls on, none of a
+    /// solid tile. Levels mapped before the map drew only what the light shows (mod 970) have their solid tiles
+    /// marked too: 1138 on level 1 of a game begun then.
+    /// </summary>
+    private static bool OpenSide(int type, int dir)
+    {
+        switch (type)
+        {
+        case 1:
+        case 6:
+        case 7:
+        case 8:
+        case 9:
+            return true;
+        case 2: // se
+            return dir == 1 || dir == 2;
+        case 3: // sw
+            return dir == 2 || dir == 3;
+        case 4: // ne
+            return dir == 0 || dir == 1;
+        case 5: // nw
+            return dir == 0 || dir == 3;
+        default:
+            return false;
         }
     }
 
@@ -711,6 +746,58 @@ public class MapScreen : MonoBehaviour
 
     public Font font;
     public Texture2D[] mapPin; // Array of 8 directional textures: N, NE, E, SE, S, SW, W, NW
+
+    // the middle of the sword in each picture of mapPin, measured once (SwordMiddle())
+    private Vector2[] swordMiddles;
+
+    /// <summary>
+    /// The middle of the sword drawn in the picture mapPin[<paramref name="index"/>], in its pixels from the bottom left:
+    /// the middle of the box around its opaque pixels, read once. The picture's own middle if it cannot be read.
+    /// </summary>
+    private Vector2 SwordMiddle(int index)
+    {
+        if (swordMiddles == null || swordMiddles.Length != mapPin.Length)
+        {
+            swordMiddles = new Vector2[mapPin.Length];
+            for (int i = 0; i < mapPin.Length; ++i)
+            {
+                swordMiddles[i] = new Vector2(-1.0f, -1.0f);
+            }
+        }
+        if (swordMiddles[index].x < 0.0f)
+        {
+            Texture2D pin = mapPin[index];
+            Vector2 middle = new Vector2(pin.width / 2.0f, pin.height / 2.0f);
+            try
+            {
+                Color[] pixels = UiScale.ReadPixels(pin);
+                int minX = pin.width, maxX = -1, minY = pin.height, maxY = -1;
+                for (int y = 0; y < pin.height; ++y)
+                {
+                    for (int x = 0; x < pin.width; ++x)
+                    {
+                        if (pixels[y * pin.width + x].a > 0.0f)
+                        {
+                            minX = Mathf.Min(minX, x);
+                            maxX = Mathf.Max(maxX, x);
+                            minY = Mathf.Min(minY, y);
+                            maxY = Mathf.Max(maxY, y);
+                        }
+                    }
+                }
+                if (maxX >= 0)
+                {
+                    middle = new Vector2((minX + maxX + 1) / 2.0f, (minY + maxY + 1) / 2.0f);
+                }
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning($"[MapScreen] {pin.name} cannot be read, the marker is centred on its picture: {e.Message}");
+            }
+            swordMiddles[index] = middle;
+        }
+        return swordMiddles[index];
+    }
 
     // the page enlarged by whole steps, as the setting Pixel art says (UiScale.PixelArtTexture())
     private readonly UiScale.PixelArtCanvas pageCanvas = new UiScale.PixelArtCanvas();
@@ -1510,14 +1597,19 @@ public class MapScreen : MonoBehaviour
                 
                 if (mapPin != null && mapPin.Length > directionIndex && mapPin[directionIndex] != null)
                 {
-                    float newPinWidth = xScale * mapPin[directionIndex].width;
-                    float newPinHeight = yScale * mapPin[directionIndex].height;
+                    Texture2D pin = mapPin[directionIndex];
+                    float newPinWidth = xScale * pin.width;
+                    float newPinHeight = yScale * pin.height;
 
-                    float px = xScale * (32 + PlayerObject.Player.transform.position.x) - newPinWidth / 2;
-                    float py = yScale * (6 + PlayerObject.Player.transform.position.z) + newPinHeight / 2;
-                    
+                    // the sword's own middle on the player, not the picture's: the picture's middle is by the hilt, and
+                    // the point lay 3.5 page pixels ahead, more than the whole tile just drawn (fix 739, the user's
+                    // choice of 8 December 2026)
+                    Vector2 middle = SwordMiddle(directionIndex);
+                    float px = xScale * (32 + PlayerObject.Player.transform.position.x - middle.x);
+                    float py = yScale * (6 + PlayerObject.Player.transform.position.z - middle.y) + newPinHeight;
+
                     GUI.DrawTexture(new Rect(px, Screen.height - py, newPinWidth, newPinHeight),
-                        UiScale.PixelArtTexture(mapPin[directionIndex], newPinWidth, newPinHeight));
+                        UiScale.PixelArtTexture(pin, newPinWidth, newPinHeight));
                 }
             }
 
