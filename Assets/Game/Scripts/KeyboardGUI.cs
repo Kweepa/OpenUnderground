@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -47,6 +48,8 @@ public class KeyboardGUI : MonoBehaviour
     private System.Action<string> onComplete;
     private System.Action onCancel;
     private Vector2 keyboardPosition;
+    // how much taller than one line the text field is, in reference pixels: the panel grows upwards by this
+    private float fieldExtra;
     private bool waitingForYRelease;
     private bool waitingOneFrame;
     private bool isMapScreenKeyboard;
@@ -96,24 +99,39 @@ public class KeyboardGUI : MonoBehaviour
     public const float PanelHeight = PANEL_PADDING * 2 + TEXT_FIELD_HEIGHT + (KEY_HEIGHT + KEY_SPACING) * 4 - KEY_SPACING
         + HINT_GAP + HINT_SIZE + HINT_GAP;
     private const string TextEntryCursor = "\u2020"; // dagger †
+    /// <summary>
+    /// The longest text the notebook's lines, a map note and a typed answer in a conversation take: a notebook line fills
+    /// the page's width with about this many (the user's choice of 8 December 2026, for all three).
+    /// </summary>
+    public const int LineMaxLength = 120;
+
+    // the field's text size, and the smallest it shrinks to before it goes on to a second line
+    private const int BaseFieldFontSize = 40;
+    private const int MinFieldFontSize = 24;
     private const float TextEntryCursorBlinkHz = 2f; // 0.5s on / 0.5s off
     private const float TextEntryCursorIdleBeforeBlinkSeconds = 0.5f;
 
-    /// <summary>Set when OnGUI consumes LMB so <see cref="MapScreen"/> can ignore the same click on the next Update (IMGUI vs Input System ordering).</summary>
-    private static bool s_suppressMapPrimaryClickOnce;
+    /// <summary>
+    /// The frame the map's keyboard took a left click in, so that <see cref="MapScreen"/> can ignore the same click in its
+    /// Update of that frame or the next (IMGUI vs Input System ordering); -1 for none. A frame rather than a flag left set
+    /// (fix 551): a flag set by a click on a key outlived the click and swallowed the next click on the map.
+    /// </summary>
+    private static int s_mapPrimaryClickFrame = -1;
 
-    /// <summary>Returns true once after keyboard handled primary mouse; clears the latch.</summary>
+    /// <summary>True once for a left click the map's keyboard has just handled; clears the mark.</summary>
     public static bool ConsumeMapPrimaryClickSuppression()
     {
-        if (!s_suppressMapPrimaryClickOnce)
-            return false;
-        s_suppressMapPrimaryClickOnce = false;
-        return true;
+        bool recent = s_mapPrimaryClickFrame >= 0 && Time.frameCount - s_mapPrimaryClickFrame <= 1;
+        s_mapPrimaryClickFrame = -1;
+        return recent;
     }
 
-    private static void MarkMapPrimaryClickHandled()
+    private void MarkMapPrimaryClickHandled()
     {
-        s_suppressMapPrimaryClickOnce = true;
+        if (isMapScreenKeyboard)
+        {
+            s_mapPrimaryClickFrame = Time.frameCount;
+        }
     }
 
     private static bool UseMouseKeyboardUi()
@@ -201,10 +219,10 @@ public class KeyboardGUI : MonoBehaviour
             keyboardPosition = new Vector2((UiScale.Width - panelWidth) / 2, (UiScale.Height - panelHeight) / 2);
         }
         
-        // Clamp keyboard position to stay on screen with 10 pixel buffer
-        float buffer = 10.0f;
-        keyboardPosition.x = Mathf.Clamp(keyboardPosition.x, buffer, UiScale.Width - panelWidth - buffer);
-        keyboardPosition.y = Mathf.Clamp(keyboardPosition.y, buffer, UiScale.Height - panelHeight - buffer);
+        // Clamp keyboard position to stay on screen with 10 pixel buffer; the field's extra lines are measured at the
+        // first drawing
+        fieldExtra = 0f;
+        ClampPosition();
         
         // Pause game and disable controls, remembering previous time scale
         previousTimeScale = Time.timeScale;
@@ -260,16 +278,12 @@ public class KeyboardGUI : MonoBehaviour
             if (rightStick.magnitude > 0.1f) // Dead zone
             {
                 float moveSpeed = 0.3f * UiScale.Width * Time.unscaledDeltaTime; // Use unscaled time since game is paused
-                float panelWidth = PanelWidth;
-                float panelHeight = PanelHeight;
-                
+
                 keyboardPosition.x += rightStick.x * moveSpeed;
                 keyboardPosition.y -= rightStick.y * moveSpeed; // Invert Y for screen coordinates
                 
                 // Clamp to screen bounds with 10 pixel buffer
-                float buffer = 10.0f;
-                keyboardPosition.x = Mathf.Clamp(keyboardPosition.x, buffer, UiScale.Width - panelWidth - buffer);
-                keyboardPosition.y = Mathf.Clamp(keyboardPosition.y, buffer, UiScale.Height - panelHeight - buffer);
+                ClampPosition();
             }
             
             // Navigation - d-pad only (left stick is used for conversation chat scroll elsewhere)
@@ -401,6 +415,72 @@ public class KeyboardGUI : MonoBehaviour
     }
 
     /// <summary>A key's place in reference pixels; Enter's two cells give the same, two rows high.</summary>
+    /// <summary>
+    /// The text broken into the lines the field shows, in <paramref name="style"/> and <paramref name="width"/>: between
+    /// words, a word longer than a line cut where the line ends, and the cursor at the end of the last line, or on a line
+    /// of its own when it would not fit there. One line when everything fits.
+    /// </summary>
+    private static List<string> FieldLines(string text, GUIStyle style, float width)
+    {
+        List<string> lines = new List<string>();
+        string line = "";
+        int i = 0;
+        while (i < text.Length)
+        {
+            // the next word, with the spaces after it
+            int end = i;
+            while (end < text.Length && text[end] != ' ')
+            {
+                end++;
+            }
+            while (end < text.Length && text[end] == ' ')
+            {
+                end++;
+            }
+            string word = text.Substring(i, end - i);
+            if (TextWidth(style, (line + word).TrimEnd()) <= width)
+            {
+                line += word;
+                i = end;
+                continue;
+            }
+            if (line.Length > 0)
+            {
+                lines.Add(line);
+                line = "";
+                continue;
+            }
+            int fit = 1;
+            while (fit < word.Length && TextWidth(style, word.Substring(0, fit + 1)) <= width)
+            {
+                fit++;
+            }
+            lines.Add(word.Substring(0, fit));
+            i += fit;
+        }
+        if (line.Length > 0 && TextWidth(style, line + TextEntryCursor) > width)
+        {
+            lines.Add(line);
+            line = "";
+        }
+        lines.Add(line);
+        return lines;
+    }
+
+    private static float TextWidth(GUIStyle style, string text) => style.CalcSize(new GUIContent(text)).x;
+
+    /// <summary>
+    /// Keeps the panel on screen with a 10 pixel buffer, the field's extra lines above it included: when they would go
+    /// past the top, the whole panel comes down.
+    /// </summary>
+    private void ClampPosition()
+    {
+        float buffer = 10.0f;
+        keyboardPosition.x = Mathf.Clamp(keyboardPosition.x, buffer, UiScale.Width - PanelWidth - buffer);
+        float top = buffer + fieldExtra;
+        keyboardPosition.y = Mathf.Clamp(keyboardPosition.y, top, Mathf.Max(top, UiScale.Height - PanelHeight - buffer));
+    }
+
     private Rect KeyRect(int row, int col)
     {
         float keysTop = keyboardPosition.y + PANEL_PADDING + TEXT_FIELD_HEIGHT + PANEL_PADDING;
@@ -559,24 +639,17 @@ public class KeyboardGUI : MonoBehaviour
         
         float panelWidth = PanelWidth;
         float panelHeight = PanelHeight;
-        Rect panelRect = new Rect(keyboardPosition.x, keyboardPosition.y, panelWidth, panelHeight);
-        GuiInput.RegisterBlockingRect(UiScale.R(panelRect));
 
-        // Draw background panel (extended to include button area)
-        UiScale.DrawTexture(UiScale.R(panelRect), panelBackgroundTex);
-        
-        float currentY = keyboardPosition.y + PANEL_PADDING;
-        
         // Draw context label and text field on same line
         GUIStyle labelStyle = new GUIStyle { font = font, normal = { textColor = textColor }, fontSize = 40 };
         labelStyle.alignment = TextAnchor.MiddleLeft;
-        
+        float labelWidth = string.IsNullOrEmpty(contextLabel) ? 0f : labelStyle.CalcSize(new GUIContent(contextLabel)).x;
+
         // Calculate text field width
         float textFieldWidth;
         float textFieldX;
         if (!string.IsNullOrEmpty(contextLabel))
         {
-            float labelWidth = labelStyle.CalcSize(new GUIContent(contextLabel)).x;
             textFieldX = keyboardPosition.x + PANEL_PADDING + labelWidth + 10;
             textFieldWidth = panelWidth - PANEL_PADDING * 2 - labelWidth - 10;
         }
@@ -585,44 +658,63 @@ public class KeyboardGUI : MonoBehaviour
             textFieldX = keyboardPosition.x + PANEL_PADDING;
             textFieldWidth = panelWidth - PANEL_PADDING * 2;
         }
-        
-        // Calculate font size to fit text + cursor in available width
-        int baseFontSize = 40;
+
+        // The text and its cursor shrink to fit the field down to MinFieldFontSize, and past that they go on to more
+        // lines, the field growing upwards so that the keys stay where they are (the user's request of 8 December 2026:
+        // a long line of the notebook shrank to 10 and then ran past the panel's edge).
         string textWithCursor = currentText + TextEntryCursor;
-        GUIStyle testStyle = new GUIStyle { font = font };
-        testStyle.fontSize = baseFontSize;
+        GUIStyle testStyle = new GUIStyle { font = font, fontSize = BaseFieldFontSize };
         float textWidth = testStyle.CalcSize(new GUIContent(textWithCursor)).x;
-        
-        int fontSize = baseFontSize;
+        int fontSize = BaseFieldFontSize;
         if (textWidth > textFieldWidth)
         {
-            // Shrink font to fit
-            fontSize = Mathf.Max(10, (int)(baseFontSize * (textFieldWidth / textWidth)));
+            fontSize = Mathf.Max(MinFieldFontSize, (int)(BaseFieldFontSize * (textFieldWidth / textWidth)));
             testStyle.fontSize = fontSize;
-            // Recalculate with new font size to ensure it fits
             textWidth = testStyle.CalcSize(new GUIContent(textWithCursor)).x;
             if (textWidth > textFieldWidth)
             {
-                fontSize = Mathf.Max(10, (int)(fontSize * (textFieldWidth / textWidth)));
+                fontSize = Mathf.Max(MinFieldFontSize, (int)(fontSize * (textFieldWidth / textWidth)));
+                testStyle.fontSize = fontSize;
             }
         }
-        
+        List<string> fieldLines = FieldLines(currentText, testStyle, textFieldWidth);
+        float lineHeight = Mathf.Ceil(testStyle.CalcSize(new GUIContent("Ay")).y);
+        fieldExtra = (fieldLines.Count - 1) * lineHeight;
+        ClampPosition();
+
+        Rect panelRect = new Rect(keyboardPosition.x, keyboardPosition.y - fieldExtra, panelWidth, panelHeight + fieldExtra);
+        GuiInput.RegisterBlockingRect(UiScale.R(panelRect));
+
+        // Draw background panel (extended to include button area)
+        UiScale.DrawTexture(UiScale.R(panelRect), panelBackgroundTex);
+
+        float currentY = keyboardPosition.y + PANEL_PADDING - fieldExtra;
+
         GUIStyle textFieldStyle = new GUIStyle { font = font, normal = { textColor = selectedTextColor }, fontSize = fontSize };
         textFieldStyle.alignment = TextAnchor.MiddleLeft;
-        
+
         if (!string.IsNullOrEmpty(contextLabel))
         {
-            // Label on left side
-            GUI.Label(UiScale.R(keyboardPosition.x + PANEL_PADDING, currentY, labelStyle.CalcSize(new GUIContent(contextLabel)).x, TEXT_FIELD_HEIGHT), contextLabel, UiScale.Style(labelStyle));
+            // Label on left side, beside the first line
+            GUI.Label(UiScale.R(keyboardPosition.x + PANEL_PADDING, currentY, labelWidth, TEXT_FIELD_HEIGHT), contextLabel,
+                UiScale.Style(labelStyle));
         }
 
-        GUI.Label(UiScale.R(textFieldX, currentY, textFieldWidth, TEXT_FIELD_HEIGHT), currentText, UiScale.Style(textFieldStyle));
-        float enteredTextWidth = textFieldStyle.CalcSize(new GUIContent(currentText)).x;
+        // the first line in the middle of the field's first 40, as the single line always was, the next ones a line apart
+        for (int k = 0; k < fieldLines.Count; k++)
+        {
+            float lineY = currentY + k * lineHeight;
+            GUI.Label(UiScale.R(textFieldX, lineY, textFieldWidth, TEXT_FIELD_HEIGHT), fieldLines[k], UiScale.Style(textFieldStyle));
+        }
+        string lastLine = fieldLines[fieldLines.Count - 1];
+        float enteredTextWidth = textFieldStyle.CalcSize(new GUIContent(lastLine)).x;
         if (IsTextEntryCursorVisible())
         {
-            GUI.Label(UiScale.R(textFieldX + enteredTextWidth, currentY, textFieldWidth - enteredTextWidth, TEXT_FIELD_HEIGHT), TextEntryCursor, UiScale.Style(textFieldStyle));
+            float cursorY = currentY + (fieldLines.Count - 1) * lineHeight;
+            GUI.Label(UiScale.R(textFieldX + enteredTextWidth, cursorY, textFieldWidth - enteredTextWidth, TEXT_FIELD_HEIGHT), TextEntryCursor,
+                UiScale.Style(textFieldStyle));
         }
-        currentY += TEXT_FIELD_HEIGHT + PANEL_PADDING;
+        currentY = keyboardPosition.y + PANEL_PADDING + TEXT_FIELD_HEIGHT + PANEL_PADDING;
         
         // Draw keys
         for (int row = 0; row < 4; row++)

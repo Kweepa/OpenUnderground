@@ -76,7 +76,7 @@ public class MapNotebook
 
     // The size the lines are measured at, and the most characters a line takes, whatever their width.
     private const int MeasureFontSize = 100;
-    private const int MaxLength = 120;
+    private const int MaxLength = KeyboardGUI.LineMaxLength;
 
     private const string AddLineText = "Add note";
 
