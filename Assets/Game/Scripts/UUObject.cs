@@ -1833,7 +1833,8 @@ public class UUObject : LevelObject
 
     public virtual void NameEnchantment(bool spawnParticleEffect = true)
     {
-        if (!string.IsNullOrEmpty(enchantmentName))
+        // A talisman is named too: the spell describes it by its own text (UW.EXE 0x7c6d3 (talisman_desc, LOOK.C)).
+        if (!string.IsNullOrEmpty(enchantmentName) || IsTalisman)
         {
             loreResult = Skills.ESkillTestResult.CriticalSuccess;
             if (spawnParticleEffect)
@@ -1860,7 +1861,7 @@ public class UUObject : LevelObject
     /// </summary>
     public void ApplyLoreSkillCatchUpIfNeeded()
     {
-        if (!String.IsNullOrEmpty(enchantmentName))
+        if (!String.IsNullOrEmpty(enchantmentName) || IsTalisman)
         {
             int loreSkill = Skills.GetSkill(ESkill.Lore);
             if (loreResultLoreLevel < loreSkill)
@@ -1876,6 +1877,14 @@ public class UUObject : LevelObject
             }
         }
     }
+
+    /// <summary>
+    /// A talisman is known as one only once a critical Lore result, or Name Enchantment, has named it; until then
+    /// it is a shiny sword, an iron ring, a taper, with its condition word. In the original a critical result of the
+    /// look in the pack names it (UW.EXE 0x2718b (inv_look, INTERACT.C), lore 3 to UW.EXE 0x7c6d3 (talisman_desc,
+    /// LOOK.C)); the remake rolls on any look, as for an enchanted item.
+    /// </summary>
+    private bool IsTalisman => DataLoader.sDataLoader.comObjProps[(int)type].isTalisman;
 
     private void AddArticle(StringBuilder sb)
     {
@@ -2000,14 +2009,37 @@ public class UUObject : LevelObject
         return lookNameBuilder.ToString();
     }
 
+    /// <summary>
+    /// Where the six condition words of this type start in block 5, or -1 for none: the set COMOBJ.DAT gives the
+    /// type (ComObjProps.qualityWords), as the original's look reads it (UW.EXE 0x7ba10 (LookAt, LOOK.C)). A type
+    /// without a name has none.
+    /// </summary>
     protected virtual int GetQualityOffset()
     {
-        return -1;
+        int words = DataLoader.sDataLoader.comObjProps[(int)type].qualityWords;
+        if (words == ComObjProps.NoQualityWords || StringLoader.GetString(4, (int)type) == "")
+        {
+            return -1;
+        }
+        return 6 * words;
     }
 
     public virtual int GetQualityIndex()
     {
-        return quality > 0 ? (1 + quality / 16) : 0;
+        return QualityIndexOf(quality);
+    }
+
+    /// <summary>
+    /// Which of the six words a quality takes: the first at quality 0, the sixth for quality class 3, which does not
+    /// wear, otherwise one for each sixteen points (UW.EXE 0x7ba10 (LookAt, LOOK.C)).
+    /// </summary>
+    protected int QualityIndexOf(int someQuality)
+    {
+        if (someQuality <= 0)
+        {
+            return 0;
+        }
+        return qualityClass == 3 ? 5 : 1 + someQuality / 16;
     }
 
     public virtual float GetInteractionDistance()

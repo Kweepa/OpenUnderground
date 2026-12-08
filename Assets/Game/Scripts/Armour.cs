@@ -21,47 +21,9 @@ public class Armour : UUObject
     private EEnchantmentType enchantmentType;
     private int enchantmentIndex;
 
-    public override int GetQualityIndex()
-    {
-        if (type is EObjectType.ShinyShield or EObjectType.IronRing)
-        {
-            return 5;
-        }
-        return base.GetQualityIndex();
-    }
-
-    protected override int GetQualityOffset()
-    {
-        if (type >= EObjectType.TowerShield)
-        {
-            return 30;
-        }
-        // The crowns and the rings take the words of quality type 7 (COMOBJ.DAT byte 10), as in the
-        // original's look: tarnished, undamaged, perfect rather than worn, servicable, excellent.
-        if (type is >= EObjectType.CrownA and <= EObjectType.RedRing and not EObjectType.ShinyShield)
-        {
-            return 42;
-        }
-        return 6;
-    }
-
     public override int GetDurability()
     {
         return DataLoader.sDataLoader.objectsData.armourStats[(int)type & 31].durability;
-    }
-
-    /// <summary>
-    /// The quality word, for every piece that can wear: the original's look leaves it out only at
-    /// quality 0 and gives quality class 3 a fixed word (LookAt, LOOK.C). The jeweled shield and the
-    /// crowns wear, so their word shows how far they have gone before they break.
-    /// </summary>
-    protected override void GetQualityString(System.Text.StringBuilder sb)
-    {
-        if (qualityClass == 3)
-        {
-            return;
-        }
-        base.GetQualityString(sb);
     }
 
     public override int GetDefence()
@@ -223,12 +185,6 @@ public class Armour : UUObject
         if (!isLinked && isEnchanted)
         {
             name += " of " + enchantmentName;
-        }
-
-        // identify Shield of Valor and Ring of Humility immediately
-        if (type is EObjectType.ShinyShield or EObjectType.IronRing)
-        {
-            loreResult = Skills.ESkillTestResult.CriticalSuccess;
         }
     }
     

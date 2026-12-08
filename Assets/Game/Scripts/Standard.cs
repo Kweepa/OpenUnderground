@@ -3,14 +3,6 @@ using UnityEngine.InputSystem;
 
 public class Standard : UUObject
 {
-    public override void Initialize(ushort[] objData, byte[] critterData)
-    {
-        base.Initialize(objData, critterData);
-
-        // identify standard immediately
-        loreResult = Skills.ESkillTestResult.CriticalSuccess;
-    }
-    
     // Carried on a shoulder or in the shield hand, as in the original (see Inventory.IsHoldingSlot).
     public override EEquipAction Equip()
     {

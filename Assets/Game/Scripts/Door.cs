@@ -1230,11 +1230,6 @@ public class Door : Lockable
         }
     }
 
-    protected override int GetQualityOffset()
-    {
-        return 0;
-    }
-
     private IEnumerator ArialFree()
     {
         PlayerObject.Player.fadeIn = false;

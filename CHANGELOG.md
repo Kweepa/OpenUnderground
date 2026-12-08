@@ -2,6 +2,12 @@
 
 ## Next release
 
+- A talisman is no longer known for what it is the moment you see it: until Lore or Name Enchantment reveals it, it is just a shiny sword, an iron ring or a taper, with its condition word, as in the original.
+
+- Looking at an object gives the word for its condition that the original gives it: a sturdy chest or barrel, an excellent black sword, a worn shield rather than a dented one. Bottles and mushrooms, which never age, no longer have one, and a wand's word tells its charges on one scale for all, so three charges no longer read better than ten.
+
+- The guardians of the last level are named as in the original.
+
 - A creature that cannot reach you no longer waits across a chasm, water or below a ledge to be picked off: one with a sling or a spell steps to where it can shoot, the others run for cover out of your sight or, struck with nowhere to hide, keep on the move, and left alone out of sight they may lose track of you. Creatures going round a pool no longer slip into the water at its corners.
 
 - Eating follows the original: a meal heals more the longer you have gone without one, up to 8 hit points, whatever the food, and the taste of a meal is the original's, so a day-old loaf is bland or pretty good, never great. The plain plant is nourishing and the dead rotworm much less so, a candle or the leeches put on your head can be eaten, and a lizardman's meat or fish may already be rotten: rotten or moldy food poisons you, and worm-infested or mold-covered food tastes putrid and poisons you like a toadstool.

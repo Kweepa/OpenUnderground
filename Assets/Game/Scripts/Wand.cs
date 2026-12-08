@@ -261,32 +261,38 @@ public class Wand : UUObject
         return identifiedName;
     }
 
-    protected override int GetQualityOffset()
-    {
-        if (IsBrokenWand)
-        {
-            return -1;
-        }
-        if (type == EObjectType.Sceptre)
-        {
-            // Use the set that includes "unblemished"
-            return 36;
-        }
-        return 72;
-    }
-
-    // Worn/unblemished etc. from remaining charges over linked-spell quality (capacity).
+    /// <summary>
+    /// The condition word tells the charges left, on a fixed scale: 0 broken, 1-3 cracked, 4-6 worn, 7-12 slightly
+    /// worn, 13 or more new (for the sceptre ruined, marred, scratched, unblemished, flawless). Kweepa's idea, the
+    /// word from the charges, made absolute with the user's bands (8 December 2026, mod 2150): the wands placed in
+    /// the game hold 2 to 22 charges, 8 in the middle. Kweepa's scale went by the charges first seen, so a
+    /// wand found with 12 read cracked at 3 and one found with 3 slightly worn. The original takes the word from the
+    /// wand's own quality, 40 on every wand placed, so slightly worn for good (UW.EXE 0x7ba10 (LookAt, LOOK.C)); a
+    /// wand with no spell linked, and so no charges, still does.
+    /// </summary>
     public override int GetQualityIndex()
     {
-        int capacity = GetSpellQualityCapacity();
-        if (BehavesAsBroken || capacity <= 0)
+        if (BehavesAsBroken)
         {
             return 0;
         }
-
-        // Cap at index 3 (unblemished / slightly worn). 48+ would be flawless/new.
-        int effectiveQuality = Mathf.Clamp(charges * 47 / capacity, 0, 47);
-        return effectiveQuality > 0 ? (1 + effectiveQuality / 16) : 0;
+        if (GetSpellQualityCapacity() <= 0)
+        {
+            return base.GetQualityIndex();
+        }
+        if (charges <= 0)
+        {
+            return 0;
+        }
+        if (charges <= 3)
+        {
+            return 1;
+        }
+        if (charges <= 6)
+        {
+            return 2;
+        }
+        return charges <= 12 ? 3 : 4;
     }
 
     private int GetSpellQualityCapacity()

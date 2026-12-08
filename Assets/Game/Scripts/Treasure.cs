@@ -2,12 +2,5 @@ using UnityEngine;
 
 public class Treasure : UUObject
 {
-    protected override int GetQualityOffset()
-    {
-        if (type <= EObjectType.Emerald)
-        {
-            return 36;
-        }
-        return 42;
-    }
+    // The gems, the amulet and the gold goods: their condition words come from COMOBJ.DAT (UUObject.GetQualityOffset()).
 }

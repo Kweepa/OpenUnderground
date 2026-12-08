@@ -59,6 +59,14 @@ public class ComObjProps
    public readonly byte qualityType;
 
    /// <summary>
+   /// Which six words of block 5 describe the condition of this type in its look, broken to new: byte 10 bits 0-3,
+   /// the words being block 5 strings 6 * this to 6 * this + 5 (UW.EXE 0x7ba10 (LookAt, LOOK.C)). 15 is a set of
+   /// six empty strings, the type having no such word.
+   /// </summary>
+   public int qualityWords => qualityType & 15;
+   public const int NoQualityWords = 15;
+
+   /// <summary>
    /// Whether the player can take the object from the world: bit 5 of byte 7, the bit the original's
    /// pick-up reads (UW.EXE 0x269ba (pick_3d, INTERACT.C)). Bit 5 of byte 3 only says whether the item
    /// fits an inventory slot (ItemFitsSlot, INVPANEL.C); the two differ on the urn, the orb, the
@@ -67,6 +75,11 @@ public class ComObjProps
    /// </summary>
    public bool isPortable => (otherFlags & (1 << 5)) != 0 || keptTakeable;
    public bool canBeOwned => (otherFlags & (1 << 7)) != 0;
+   /// <summary>
+   /// One of the eight talismans (nine types, the taper lit and unlit): fate 10, byte 7 bits 1-4, which the
+   /// original's look tests before describing one by its own text (UW.EXE 0x7c6d3 (talisman_desc, LOOK.C)).
+   /// </summary>
+   public bool isTalisman => ((otherFlags >> 1) & 15) == 10;
    public bool stackable => (flags & (1 << 6)) == 0;
    public bool floats => (unknown >> 2) == 15;
    public bool canOpenDoors => (unknown & (1 << 2)) != 0;

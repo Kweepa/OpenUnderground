@@ -99,12 +99,6 @@ public class WeaponBase : UUObject
         }
 
         UpdateEnchantmentState();
-
-        // identify Caliburn immediately
-        if (type is EObjectType.ShinySword)
-        {
-            loreResult = Skills.ESkillTestResult.CriticalSuccess;
-        }
     }
 
     /// <summary>
@@ -1227,25 +1221,6 @@ public class WeaponBase : UUObject
         gameObject.transform.localScale = originalScale;
     }
     
-    protected override int GetQualityOffset()
-    {
-        return 6;
-    }
-
-    /// <summary>
-    /// The quality word, for every weapon that can wear: the original's look leaves it out only at
-    /// quality 0 and gives quality class 3 a fixed word (LookAt, LOOK.C). A jeweled weapon wears, so
-    /// its word shows how far it has gone before it breaks; the swords that never wear show none.
-    /// </summary>
-    protected override void GetQualityString(System.Text.StringBuilder sb)
-    {
-        if (qualityClass == 3)
-        {
-            return;
-        }
-        base.GetQualityString(sb);
-    }
-
     /// <summary>
     /// Whether the anvil takes it up: every piece, so that one aimed at the anvil stays in the hand
     /// instead of being thrown. A type of durability 255 - the shiny, jeweled and black swords, and
