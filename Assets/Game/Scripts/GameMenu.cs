@@ -191,7 +191,10 @@ public sealed class GameMenu
     private const float HintKeyFont = 18f;
     private const float ButtonHeight = 52f;
     private const float ButtonFont = 28f;
-    private const float ValueWidth = 300f;
+    // a slider's track (SliderWidth), a gap of 10 and its number, the widest "300 s" at 74; 280 rather than 300 since the
+    // rows' scroll bar is always there (mod 2170), so that the slider labels keep their room at 1366: "Interface scale
+    // above 1080p" is 378 in 389
+    private const float ValueWidth = 280f;
     // the screen's rows write a size, its shape and a note, "1280x800 16:10 (native, scaled)"
     private const float WideValueWidth = 440f;
     // a value too long for its column is drawn smaller, down to this, rather than cut
@@ -200,6 +203,14 @@ public sealed class GameMenu
     // the list opens downwards when this many entries fit below the row, or more than above it
     private const int DropdownMinBelow = 6;
     private const float SliderWidth = 180f;
+    // the scroll bar of the sections' rows, as wide as the lists of saves and of keys have it
+    private const float ScrollBarWidth = 14f;
+    // the detail's text scrolls by about a line of it at an arrow of its bar, three at a notch of the wheel, and at
+    // this many reference pixels a second with the right stick pushed all the way
+    private const float DetailScrollStep = 34f;
+    private const float DetailWheelLines = 3f;
+    private const float DetailStickSpeed = 600f;
+    private const float StickDeadZone = 0.25f;
     private const float BoxSize = 32f;
     // A wall of the game's own, from W64.TR of the original's data, tiled at BackgroundTexel
     // reference pixels a texel: a picture made to repeat, where the wood panel of the other panels
@@ -229,6 +240,21 @@ public sealed class GameMenu
     private readonly Dictionary<ETab, int> sectionOf = new Dictionary<ETab, int>();
     private int row;
     private int rowScroll;
+    // the selection was moved by the keys: the rows scroll it into view once; the wheel and the scroll bar move them alone,
+    // as in the lists of saves and of keys
+    private bool rowFollows = true;
+    // the rows' scroll bar while its thumb is dragged, and where on the thumb it was taken
+    private bool rowBarDragging;
+    private float rowBarGrab;
+    // The detail panel's text when taller than the panel: how far it is scrolled, in reference pixels, how far it can be,
+    // the row it was scrolled for (another row starts at the top), the panel as last drawn (the wheel scrolls it when the
+    // pointer is over it), and its scroll bar while dragged.
+    private float detailScroll;
+    private float detailMaxScroll;
+    private GameOption detailOption;
+    private Rect detailPanel;
+    private bool detailBarDragging;
+    private float detailBarGrab;
     private bool onButtons;
     private int button;
 
@@ -939,6 +965,16 @@ public sealed class GameMenu
             UpdateMap(nav);
             return false;
         }
+        if (nav.Up || nav.Down || nav.Left || nav.Right || nav.Accept)
+        {
+            rowFollows = true;
+        }
+        // the right stick scrolls the detail's text when it is taller than its panel
+        float stick = pad?.rightStick.ReadValue().y ?? 0f;
+        if (detailMaxScroll > 0f && Mathf.Abs(stick) > StickDeadZone)
+        {
+            detailScroll -= stick * DetailStickSpeed * Time.unscaledDeltaTime;
+        }
         if (nav.Down)
         {
             if (!onButtons && row < rows.Count - 1)
@@ -1007,7 +1043,15 @@ public sealed class GameMenu
         }
         else if (nav.Wheel != 0)
         {
-            rowScroll += nav.Wheel;
+            if (detailMaxScroll > 0f && Hover(detailPanel))
+            {
+                detailScroll += nav.Wheel * DetailWheelLines * DetailScrollStep;
+            }
+            else
+            {
+                rowScroll += nav.Wheel;
+                rowFollows = false;
+            }
         }
         return false;
     }
@@ -1416,13 +1460,14 @@ public sealed class GameMenu
     }
 
     /// <summary>
-    /// A scroll bar for a list longer than its rows: a small arrow at each end for a row, the thumb
-    /// dragged, the track clicked above or below it for a page. Returns the first row to show.
+    /// A scroll bar for a list longer than its rows: a small arrow at each end for a row (or for
+    /// <paramref name="step"/> of them), the thumb dragged, the track clicked above or below it for a page.
+    /// Returns the first row to show.
     /// </summary>
     // the frame a thumb was taken in: one drag at a time, whichever list it is
     private static int scrollDragFrame;
 
-    public int DrawScrollBar(Rect whole, int scroll, int rows, int total, ref bool dragging, ref float grab)
+    public int DrawScrollBar(Rect whole, int scroll, int rows, int total, ref bool dragging, ref float grab, int step = 1)
     {
         int maxScroll = Mathf.Max(1, total - rows);
         Rect up = new Rect(whole.x, whole.y, whole.width, whole.width);
@@ -1442,11 +1487,11 @@ public sealed class GameMenu
         {
             if (Clicked(up))
             {
-                scroll--;
+                scroll -= step;
             }
             else if (Clicked(down))
             {
-                scroll++;
+                scroll += step;
             }
             else if (e.type == EventType.MouseDown && e.button == 0 && barScreen.Contains(e.mousePosition))
             {
@@ -1812,28 +1857,39 @@ public sealed class GameMenu
         if (!onButtons)
         {
             row = Mathf.Clamp(row, 0, rows.Count - 1);
-            if (row < rowScroll)
+        }
+        if (rowFollows)
+        {
+            rowFollows = false;
+            if (!onButtons && row < rowScroll)
             {
                 rowScroll = row;
             }
-            else if (row >= rowScroll + visible)
+            else if (!onButtons && row >= rowScroll + visible)
             {
                 rowScroll = row - visible + 1;
             }
         }
         rowScroll = Mathf.Clamp(rowScroll, 0, maxScroll);
 
-        float valueX = list.xMax - 20f - ValueWidth;
+        // The scroll bar of the lists of saves and of keys (the user's request of 8 December 2026; until then a ▲ and a ▼
+        // said there was more), in every section, its thumb filling the track when the rows all fit: the user's choice of
+        // the same day, so that a section that grows with new rows keeps its layout, and every label is measured beside the
+        // bar today. The rows stop short of it, as in those lists, so that a click on the bar is the bar's and not a row's.
+        Rect bar = new Rect(list.xMax - 8f - ScrollBarWidth, list.y + 8f, ScrollBarWidth, visible * RowHeight);
+        float rowsRight = bar.x - 8f;
+        float valueRight = rowsRight - 12f;
+        float valueX = valueRight - ValueWidth;
         float labelX = list.x + 40f;
 
         for (int r = 0; r < visible && rowScroll + r < rows.Count; r++)
         {
             int i = rowScroll + r;
             GameOption o = rows[i];
-            Rect rect = new Rect(list.x + 8f, list.y + 8f + r * RowHeight, list.width - 16f, RowHeight);
+            Rect rect = new Rect(list.x + 8f, list.y + 8f + r * RowHeight, rowsRight - list.x - 8f, RowHeight);
             bool selected = !onButtons && i == row;
 
-            if (hoverSelects && Hover(rect) && (i != row || onButtons))
+            if (hoverSelects && !rowBarDragging && Hover(rect) && (i != row || onButtons))
             {
                 row = i;
                 onButtons = false;
@@ -1852,7 +1908,7 @@ public sealed class GameMenu
 
             // a toggle's box is narrow, so its label may run on up to it; a wide value takes room from the label
             float valueW = GameOptions.WideValue(o) ? WideValueWidth : ValueWidth;
-            float rowValueX = list.xMax - 20f - valueW;
+            float rowValueX = valueRight - valueW;
             float rowLabelW = o.Kind == EOptionKind.Toggle ? valueX + ValueWidth - BoxSize - 16f - labelX : rowValueX - 16f - labelX;
             Color labelColor = selected ? Color.white : SelectColor;
             Text(new Rect(labelX, rect.y, rowLabelW, rect.height), o.Label, RowFont, TextAnchor.MiddleLeft, labelColor);
@@ -1880,14 +1936,8 @@ public sealed class GameMenu
             }
         }
 
-        if (rowScroll > 0)
-        {
-            Text(new Rect(list.xMax - 40f, list.y + 4f, 30f, 30f), "▲", 22f, TextAnchor.MiddleCenter, SelectColor);
-        }
-        if (rowScroll < maxScroll)
-        {
-            Text(new Rect(list.xMax - 40f, list.yMax - 34f, 30f, 30f), "▼", 22f, TextAnchor.MiddleCenter, SelectColor);
-        }
+        // as many rows as there are when fewer than fit, so the thumb fills the track and does not overrun it
+        rowScroll = DrawScrollBar(bar, rowScroll, Mathf.Min(visible, rows.Count), rows.Count, ref rowBarDragging, ref rowBarGrab);
     }
 
     /// <summary>On and off as the track list of the music page has it: a box, filled when on. A click anywhere on the row flips it.</summary>
@@ -2081,6 +2131,10 @@ public sealed class GameMenu
         List<GameOption> rows = Rows;
         if (onButtons || rows.Count == 0)
         {
+            // a button's help is short and never scrolls; back on a row, its text starts at the top
+            detailOption = null;
+            detailMaxScroll = 0f;
+            detailBarDragging = false;
             List<EButton> buttons = Buttons();
             if (onButtons)
             {
@@ -2094,45 +2148,122 @@ public sealed class GameMenu
         }
 
         GameOption o = rows[Mathf.Clamp(row, 0, rows.Count - 1)];
-        float left = detail.x + 24f;
+        if (o != detailOption)
+        {
+            detailOption = o;
+            detailScroll = 0f;
+        }
+        detailPanel = detail;
+
+        // A text taller than the panel scrolls, with the lists' bar beside it (the user's choice of 8 December 2026: at
+        // 1366x768 the description of Display mode is about 800 reference pixels tall in a panel of 470).
         float width = detail.width - 48f;
-        float y = detail.y + 20f;
-        Text(new Rect(left, y, width, 44f), o.Label, DetailTitleFont, TextAnchor.MiddleLeft, Color.white);
+        float height = LayOutDetail(o, width, 0f, false, false, out Rect link);
+        if (height > detail.height)
+        {
+            width -= ScrollBarWidth + 8f;
+            height = LayOutDetail(o, width, 0f, false, false, out link);
+        }
+        detailMaxScroll = Mathf.Max(0f, height - detail.height);
+        detailScroll = Mathf.Clamp(detailScroll, 0f, detailMaxScroll);
+
+        // the link is hit-tested outside the clip, whose events are in the panel's coordinates while Hover() and Clicked()
+        // take the screen's, and only where it shows
+        Rect shownLink = Rect.zero;
+        if (o.Link != null)
+        {
+            shownLink = new Rect(detail.x + link.x, detail.y + link.y - detailScroll, link.width, link.height);
+            float top = Mathf.Max(shownLink.y, detail.y);
+            float bottom = Mathf.Min(shownLink.yMax, detail.yMax);
+            shownLink = bottom > top ? new Rect(shownLink.x, top, shownLink.width, bottom - top) : Rect.zero;
+        }
+        bool linkHover = shownLink.height > 0f && Hover(shownLink);
+
+        GUI.BeginClip(UiScale.R(detail));
+        LayOutDetail(o, width, detailScroll, true, linkHover, out _);
+        GUI.EndClip();
+
+        if (shownLink.height > 0f && confirm == EConfirm.None && Clicked(shownLink))
+        {
+            Application.OpenURL(o.Link);
+        }
+        if (detailMaxScroll > 0f)
+        {
+            Rect bar = new Rect(detail.xMax - 8f - ScrollBarWidth, detail.y + 8f, ScrollBarWidth, detail.height - 16f);
+            int before = Mathf.RoundToInt(detailScroll);
+            int after = DrawScrollBar(bar, before, Mathf.RoundToInt(detail.height), Mathf.RoundToInt(height), ref detailBarDragging,
+                ref detailBarGrab, Mathf.RoundToInt(DetailScrollStep));
+            if (after != before)
+            {
+                detailScroll = after;
+            }
+        }
+        else
+        {
+            detailBarDragging = false;
+        }
+    }
+
+    /// <summary>
+    /// The detail of a row laid out from the top of its panel, moved up by <paramref name="scroll"/>: drawn when
+    /// <paramref name="draw"/> is set, in the panel's coordinates (the caller clips to it), measured either way.
+    /// Returns its height, and the place of its link at no scroll (none when the row has no link).
+    /// </summary>
+    private float LayOutDetail(GameOption o, float width, float scroll, bool draw, bool linkHover, out Rect link)
+    {
+        float left = 24f;
+        float y = 20f;
+        link = Rect.zero;
+        if (draw)
+        {
+            Text(new Rect(left, y - scroll, width, 44f), o.Label, DetailTitleFont, TextAnchor.MiddleLeft, Color.white);
+        }
         y += 56f;
         // one paragraph per line of the description - Enabled, Disabled - as far apart as the Default line below
         foreach (string paragraph in o.Description.Split('\n'))
         {
             float h = MeasureHeight(paragraph, DetailFont, width);
-            Text(new Rect(left, y, width, h), paragraph, DetailFont, TextAnchor.UpperLeft, SelectColor, true);
+            if (draw)
+            {
+                Text(new Rect(left, y - scroll, width, h), paragraph, DetailFont, TextAnchor.UpperLeft, SelectColor, true);
+            }
             y += h + 20f;
         }
         if (o.Original != null)
         {
             string original = $"<b>{OriginalWord}:</b> " + o.Original;
             float oh = MeasureHeight(original, SmallFont, width);
-            Text(new Rect(left, y, width, oh), original, SmallFont, TextAnchor.UpperLeft, UnselectColor, true);
+            if (draw)
+            {
+                Text(new Rect(left, y - scroll, width, oh), original, SmallFont, TextAnchor.UpperLeft, UnselectColor, true);
+            }
             y += oh + 12f;
         }
         if (o.Kind != EOptionKind.Page)
         {
-            Text(new Rect(left, y, width, 36f), "<b>Default:</b> " + GameOptions.DefaultText(o), SmallFont, TextAnchor.UpperLeft, UnselectColor);
+            if (draw)
+            {
+                Text(new Rect(left, y - scroll, width, 36f), "<b>Default:</b> " + GameOptions.DefaultText(o), SmallFont, TextAnchor.UpperLeft,
+                    UnselectColor);
+            }
             y += 48f;
         }
         if (o.Link != null)
         {
             // a web page the row points to, opened in the browser with a click
             float lh = MeasureHeight(o.LinkText, SmallFont, width);
-            Rect link = new Rect(left, y, width, lh);
-            bool hover = Hover(link);
-            Color linkColor = hover ? Color.white : SelectColor;
-            Text(link, o.LinkText, SmallFont, TextAnchor.UpperLeft, linkColor, true);
-            // underlined, as a link is: IMGUI's rich text has no underline
-            Fill(new Rect(left, y + Mathf.Min(lh, SmallFont * 1.25f) - 2f, Mathf.Min(width, Measure(o.LinkText, SmallFont)), 2f), linkColor);
-            if (confirm == EConfirm.None && Clicked(link))
+            link = new Rect(left, y, width, lh);
+            if (draw)
             {
-                Application.OpenURL(o.Link);
+                Color linkColor = linkHover ? Color.white : SelectColor;
+                Text(new Rect(left, y - scroll, width, lh), o.LinkText, SmallFont, TextAnchor.UpperLeft, linkColor, true);
+                // underlined, as a link is: IMGUI's rich text has no underline
+                Fill(new Rect(left, y - scroll + Mathf.Min(lh, SmallFont * 1.25f) - 2f, Mathf.Min(width, Measure(o.LinkText, SmallFont)), 2f),
+                    linkColor);
             }
+            y += lh;
         }
+        return y + 20f;
     }
 
     private static string ButtonHelp(EButton b)
@@ -2355,6 +2486,11 @@ public sealed class GameMenu
             if (sections)
             {
                 hints.Add(new Hint("section", HintKey.PadButton("LT"), HintKey.PadButton("RT")));
+            }
+            // only while the detail's text is taller than its panel; the mouse has the panel's wheel and bar, which need no hint
+            if (detailMaxScroll > 0f)
+            {
+                hints.Add(new Hint("scroll", HintKey.PadButton("RS")));
             }
             hints.Add(new Hint("reset", HintKey.PadButton("Select")));
             hints.Add(new Hint("hold: reset all", HintKey.PadButton("Select")));
