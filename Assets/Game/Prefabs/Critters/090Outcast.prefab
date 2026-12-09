@@ -1897,10 +1897,9 @@ MonoBehaviour:
   heading: 0
   hunger: 0
   whoami: 0
-  walkSpeed: 1.25
+  walkClipSpeed: 1.28
   confusedSpeed: 2
-  runSpeed: 3
-  fleeSpeed: 4
+  runClipSpeed: 4.16
   flyerBobMagnitude: 0.5
   flyerBobSpeed: 1
   originalHp: 0

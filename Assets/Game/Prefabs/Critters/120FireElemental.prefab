@@ -920,10 +920,9 @@ MonoBehaviour:
   hunger: 0
   whoamiInt: 0
   whoami: 0
-  walkSpeed: 1
+  walkClipSpeed: 0.77
   confusedSpeed: 2
-  runSpeed: 3
-  fleeSpeed: 4
+  runClipSpeed: 0.77
   flyerBobMagnitude: 0.5
   flyerBobSpeed: 1
   originalHp: 0

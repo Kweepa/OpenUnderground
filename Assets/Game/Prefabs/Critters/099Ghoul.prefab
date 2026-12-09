@@ -1362,10 +1362,10 @@ MonoBehaviour:
   hunger: 0
   whoamiInt: 0
   whoami: 0
-  walkSpeed: 0.6
+  walkClipSpeed: 0.59
   confusedSpeed: 2
-  runSpeed: 3
-  fleeSpeed: 4
+  runClipSpeed: 3.53
+  maxWalkClipRate: 1.3
   flyerBobMagnitude: 0.5
   flyerBobSpeed: 1
   originalHp: 0

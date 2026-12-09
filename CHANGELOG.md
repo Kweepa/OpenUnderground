@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Every creature moves at its own speed, as in the original game, instead of all at one pace: a bat or a mongbat swoops in at three times the pace a goblin wanders at, a goblin chases faster than it wanders, and a slug barely creeps; a fleeing one slows to a walk once far away. Each also rests and roams by its nature, as there: a bat is hardly ever still, a rotworm seldom stirs.
+
 - With a panel open, a click on the compass prints how hungry and tired you are, the level, the day and the time, as it did in the original game; a click on a flask prints your vitality or mana as "20 out of 30", and the poison when poisoned; a right click on an active spell says whether it is stable, unstable or nearly done, and a click on a worn spell's icon names it.
 
 - The two scenes of your death are redrawn in 3D, sharp instead of the grainy old frames, with the same timing and places: the skulls that rise out of the dark, the great skull whose eyes flash red, and on a rebirth the silver tree, which now turns more slowly and the other way round. They can no longer be sped up: dying costs you their whole length.
