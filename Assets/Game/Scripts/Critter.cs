@@ -599,9 +599,21 @@ public class Critter : UUObject
     // Whether this creature is out of the pack alarm both ways (see deafToPackAlarm).
     private bool OutOfPackAlarm => honourDeafToPackAlarm && deafToPackAlarm;
 
-    public float walkSpeed = 1.0f; // 0.6 on the ghoul, 1.25 on the outcast
-    public float runSpeed = 3.0f;
-    public float fleeSpeed = 4.0f;
+    // The speeds the Walk and the Run clips were animated for, in metres a second at the animator's speed 1, its
+    // state's multiplier included: the creature moved at 1 and 3 until mod 2220 (Kweepa fitted the walk of the ghoul,
+    // 0.6, and of the outcast, 1.25), and now moves at its data's (WalkSpeed, RunSpeed) with the clip sped up or slowed
+    // to match (ScaleGait()). The prefabs' values were measured on the clips (9 December 2026): how fast the toes slide
+    // back while on the ground, by forward kinematics of the skeleton in the FBX; a goblin's walk 1.29 and run 3.82.
+    // Flyers, swimmers and crawlers, with no foot on the ground, keep 1 and 3.
+    [UnityEngine.Serialization.FormerlySerializedAs("walkSpeed")]
+    public float walkClipSpeed = 1.0f;
+    [UnityEngine.Serialization.FormerlySerializedAs("runSpeed")]
+    public float runClipSpeed = 3.0f;
+
+    // The fastest the Walk clip may be played, as a share of walkClipSpeed, for a creature whose walk is made to be
+    // slow; 0 for none. 1.3 on the ghoul, whose shamble (0.59 m/s) looked wrong at its data's walk, 2.8 times as
+    // fast: the user's choice of 9 December 2026. It caps WalkSpeed, so the ghoul walks at 0.77 m/s, not 1.65.
+    public float maxWalkClipRate = 0.0f;
 
     public float flyerBobMagnitude = 0.5f; // 0.1 on the bats and the imp, 0.2 on the gazer, 0 on Tyball
     public float flyerBobSpeed = 1.0f; // 3 on the bats and the imp, 4 on the gazer
@@ -1116,7 +1128,7 @@ public class Critter : UUObject
 
         if (finalTileAcceptable && safeTerrain)
         {
-            Vector3 move = mLungeDirection * (runSpeed * 2.0f * Time.deltaTime);
+            Vector3 move = mLungeDirection * (LungeSpeed * Time.deltaTime);
             if (movementType != EMovementType.Flying)
             {
                 move.y += Physics.gravity.y * Time.deltaTime;
@@ -1320,6 +1332,93 @@ public class Critter : UUObject
     private const float CreatureSpeedUnit = 47.0f / 256.0f * Tile.xzScale;
 
     /// <summary>
+    /// The creature's walk, in metres a second: critterStats byte 0x0b, the original's <c>speed</c>, at which it
+    /// wanders (UW.EXE 0x18cb1, crit_drunkwalk, AI.C), goes anywhere but to an attack (UW.EXE 0x18441,
+    /// crit_head_for_loc, PATHFIND.C) and flees from afar (UW.EXE 0x1a0aa, crit_flee, AI.C): a slug 0.55, a
+    /// goblin 2.2, a bat 4.4. At the original's own unit, CreatureSpeedUnit, not scaled to the remake's slower
+    /// walk: the user's choice of 9 December 2026, since the sprint's top is the original's walk.
+    /// </summary>
+    private float WalkSpeed => maxWalkClipRate > 0.0f
+        ? Mathf.Min(DataWalkSpeed, maxWalkClipRate * walkClipSpeed)
+        : DataWalkSpeed;
+
+    private float DataWalkSpeed => (stats.WalkSpeed > 0 ? stats.WalkSpeed : NoDataSpeed) * CreatureSpeedUnit;
+
+    /// <summary>
+    /// The creature's run, in metres a second: critterStats byte 0x0c, the original's <c>run</c>, at which it
+    /// chases (UW.EXE 0x18441, crit_head_for_loc, PATHFIND.C, with goal 5) and flees within 8 tiles (UW.EXE
+    /// 0x1a0aa): a slug 0.55, a goblin 4.4, a bat or a mongbat 6.6. Same unit and fallback as WalkSpeed.
+    /// </summary>
+    private float RunSpeed => (stats.Speed > 0 ? stats.Speed : NoDataSpeed) * CreatureSpeedUnit;
+
+    /// <summary>
+    /// The speed, in the original's units, of the three types whose data has none, 79, 125 and 126, all of them on
+    /// level 9 and all but one with goal 11. The original moves them only there: every tick a new heading at random
+    /// and a speed of 0 or 1 (UW.EXE 0x1b8fa (critter_mv, AI.C), <c>SET_SPEED(meptr, rand() % 2)</c>); with their
+    /// data's 0 anything else leaves them still. Its top, 1, is taken as their walk and run here, the user's choice
+    /// of 9 December 2026; before mod 2220 they moved at 1 and 3 m/s.
+    /// </summary>
+    private const int NoDataSpeed = 1;
+
+    /// <summary>
+    /// A fleeing creature's speed: its run within 8 tiles of the player, its walk beyond (UW.EXE 0x1a0aa,
+    /// crit_flee, AI.C, <c>tdistsqr &lt; 0x40</c> in whole tiles). The original's flight also veers by up to 45
+    /// degrees at random; not carried, the user's choice of 9 December 2026: here the flight follows a path,
+    /// which a veer would turn into a wall.
+    /// </summary>
+    private float FleeSpeed()
+    {
+        Vector2Int own = TileOf(transform.position);
+        Vector2Int player = TileOf(PlayerObject.Player.transform.position);
+        int dx = player.x - own.x;
+        int dy = player.y - own.y;
+        return dx * dx + dy * dy < 64 ? RunSpeed : WalkSpeed;
+    }
+
+    /// <summary>
+    /// The lunge's speed, ours: twice the run every creature had before mod 2220, kept apart from the data's
+    /// run so a slug does not creep at a swing and a bat does not leap 4 m.
+    /// </summary>
+    private const float LungeSpeed = 6.0f;
+
+    /// <summary>
+    /// The clip for moving at <paramref name="speed"/>: the Walk up to WalkToRunRate times its own speed, the Run
+    /// beyond. A goblin wanders (2.2 m/s) on its Walk at 1.7 and chases (4.4) on its Run at 1.15. The user's rule
+    /// of 9 December 2026: the run slowed down looked wrong on the goblin, the walk sped up does not. The ghoul's
+    /// walk is held down instead (maxWalkClipRate).
+    /// </summary>
+    private string GaitClip(float speed)
+    {
+        return speed > WalkToRunRate * walkClipSpeed ? "Run" : "Walk";
+    }
+
+    // The fastest the Walk clip is played before the Run takes over (GaitClip()).
+    private const float WalkToRunRate = 2.5f;
+
+    // The bounds of a clip's rate in ScaleGait(): a bat's run at 6.6 m/s is 2.2 times its clip's.
+    private const float MinGaitRate = 0.4f;
+    private const float MaxGaitRate = 3.0f;
+
+    /// <summary>
+    /// Plays the Walk or Run clip at the rate that matches <paramref name="speed"/>, so the feet keep to the
+    /// ground at the data's speeds. Only on a frame whose animator still runs at 1, as Update() sets it before
+    /// the state machine: a walk backwards (PlayWalkBackward()) holds it at 0 and keeps it.
+    /// </summary>
+    private void ScaleGait(float speed)
+    {
+        if (cachedAnimator == null || cachedAnimator.speed != 1.0f || speed <= 0.0f)
+        {
+            return;
+        }
+
+        float clipSpeed = currentAnimation == "Run" ? runClipSpeed : currentAnimation == "Walk" ? walkClipSpeed : 0.0f;
+        if (clipSpeed > 0.0f)
+        {
+            cachedAnimator.speed = Mathf.Clamp(speed / clipSpeed, MinGaitRate, MaxGaitRate);
+        }
+    }
+
+    /// <summary>
     /// How long a swing that starts during a step keeps the step going. The original's swing writes
     /// no speed or heading, and the physics step goes on moving the creature with those of the
     /// tick it started on for the swing's five ticks and one more (0x1b60f-0x1b732, 0x1b6d7): so a
@@ -1444,7 +1543,7 @@ public class Critter : UUObject
             }
 
             combatStepDirection = away;
-            combatStepSpeed = walkSpeed;
+            combatStepSpeed = WalkSpeed;
             combatStepTime = CombatStepPeriod;
             ChangeAnimation("Walk");
             return true;
@@ -1498,6 +1597,7 @@ public class Critter : UUObject
 
     private void MoveStepFrame()
     {
+        ScaleGait(combatStepSpeed);
         Vector3 motion = combatStepDirection * (combatStepSpeed * Time.deltaTime);
         if (movementType != EMovementType.Flying)
         {
@@ -1816,6 +1916,7 @@ public class Critter : UUObject
         }
         else if (Time.deltaTime > 1e-7f)
         {
+            ScaleGait(moveSpeed);
             float distance = Mathf.Min(moveSpeed * Time.deltaTime, off.magnitude);
             Vector3 motion = distance * off.normalized;
             if (climbFirst)
@@ -2845,6 +2946,12 @@ public class Critter : UUObject
         {
             coverRun = ECoverRun.None;
         }
+        // An idle wander is marked after its turn starts (Update()); every other wander, and every other
+        // state, ends the mark.
+        if (newState is not EState.Wander)
+        {
+            idleWander = false;
+        }
         if (newState is not (EState.Idle or EState.Fidget))
         {
             inCover = false;
@@ -2888,17 +2995,17 @@ public class Critter : UUObject
                 drunkFrame = 0;
                 drunkBumped = false;
                 drunkYaw = transform.eulerAngles.y;
-                ChangeAnimation("Walk");
+                ChangeAnimation(GaitClip(WalkSpeed));
             }
-            else if (returningHome || coverRun != ECoverRun.None)
+            else
             {
-                ChangeAnimation("Run");
+                ChangeAnimation(GaitClip(returningHome || coverRun != ECoverRun.None ? RunSpeed : WalkSpeed));
             }
             break;
         case EState.Approach:
             slot = 7;
             advanceShotTime = 0.0f;
-            ChangeAnimation("Run");
+            ChangeAnimation(GaitClip(RunSpeed));
             wallRubTime = 0.0f;
             flyerBobTime = 0.0f;
             break;
@@ -2987,7 +3094,7 @@ public class Critter : UUObject
             ChangeAnimation("Flinch");
             break;
         case EState.Flee:
-            ChangeAnimation("Run");
+            ChangeAnimation(GaitClip(FleeSpeed()));
             break;
         case EState.Die:
             slot = 12;
@@ -5346,7 +5453,7 @@ public class Critter : UUObject
                 returningHome = false;
                 if (state == EState.Wander && !confused)
                 {
-                    ChangeAnimation("Walk");
+                    ChangeAnimation(GaitClip(WalkSpeed));
                 }
             }
 
@@ -5449,6 +5556,7 @@ public class Critter : UUObject
                 // answer kept for the branch after: asked twice, a creature that failed to notice the
                 // player rolled again, and noticed him up to twice as often (UW.EXE 0x19360).
                 bool toCombat = false;
+                bool setsOff = false;
                 if (isTwilightZone)
                 {
                     // just idle
@@ -5571,7 +5679,9 @@ public class Critter : UUObject
                         SetState(EState.CombatIdle);
                     }
                 }
-                else if (AdvanceAnim(0.8f)) // removed check for upset (want to see fidgets)
+                // Both run on every frame: the idle's clip, and the lazy tick that sets off a wander
+                // (IdleSetsOff()), hence the | rather than ||.
+                else if (AdvanceAnim(0.8f) | (setsOff = IdleSetsOff())) // removed check for upset (want to see fidgets)
                 {
                     // A free wanderer has no home to go back to: where it rests out of its zone, after a
                     // chase or a look, becomes its home, and it wanders there.
@@ -5590,7 +5700,15 @@ public class Critter : UUObject
                             RunHome();
                         }
                     }
-                    else if (!HoldsPost())
+                    else if (HoldsPost())
+                    {
+                        if (returnToPost)
+                        {
+                            WalkBackToPost();
+                        }
+                    }
+                    // A wander when the lazy tick sets off (IdleSetsOff()).
+                    else if (setsOff)
                     {
                         // try a wander
                         Tile target = FindWanderPoint();
@@ -5602,11 +5720,10 @@ public class Critter : UUObject
                         {
                             //path[path.Count - 1] += new Vector3( Random.Range( -1.0f, 1.0f ), 0.0f, Random.Range( -1.0f, 1.0f ) );
                             SetState(EState.TurnToWander);
+                            idleWander = true;
+                            wanderTick = 0.0f;
+                            wanderFrame = 0;
                         }
-                    }
-                    else if (returnToPost)
-                    {
-                        WalkBackToPost();
                     }
                 }
                 else
@@ -5694,10 +5811,17 @@ public class Critter : UUObject
                     break;
                 }
 
+                // An idle wander may stop short of its point, by the lazy value (WanderStops()).
+                if (idleWander && WanderStops())
+                {
+                    SetState(EState.Idle);
+                    break;
+                }
+
                 bool running = returningHome || coverRun != ECoverRun.None;
                 AdvanceAnim(running ? 0.5f : 0.3f);
                 TurnTo(GetLookahead(0.5f), running ? approachTurnSpeed : wanderTurnSpeed, 20.0f);
-                if (MoveAlongPath(running ? runSpeed : walkSpeed,
+                if (MoveAlongPath(running ? RunSpeed : WalkSpeed,
                         0.5f * cachedCharacterController.radius)
                     || wallRubTime > 1.0f)
                 {
@@ -5781,7 +5905,7 @@ public class Critter : UUObject
 
                 // One crossing lava does not stop in it to fight: its path ends out of the lava.
                 bool crossingLava = AvoidsLava() && StandsInLava();
-                if (MoveAlongPath(runSpeed, 0.3f))
+                if (MoveAlongPath(RunSpeed, 0.3f))
                 {
                     // idle will repath
                     SetState(EState.Idle);
@@ -6000,7 +6124,8 @@ public class Critter : UUObject
                 else
                 {
                     TurnTo(GetLookahead(0.5f), fleeTurnSpeed, 20.0f);
-                    ChangeAnimation("Run");
+                    float fleeSpeed = FleeSpeed();
+                    ChangeAnimation(GaitClip(fleeSpeed));
                     arrived = MoveAlongPath(fleeSpeed, 0.3f);
                 }
 
@@ -10095,6 +10220,64 @@ public class Critter : UUObject
         SetState(EState.Wander);
     }
 
+    // The lazy ticks of an idle creature and of its wander (IdleSetsOff(), WanderStops()): the time to the
+    // next, the original's frame of four, and whether the wander is one the idle started.
+    private float idleTick;
+    private int idleFrame;
+    private float wanderTick;
+    private int wanderFrame;
+    private bool idleWander;
+
+    /// <summary>
+    /// Whether an idle creature sets off on a wander now: the original's standing creature (UW.EXE 0x18cb1,
+    /// crit_drunkwalk, AI.C, goal 2, every wanderer's walk there) thinks every 6/16 s, moves on a frame of four
+    /// half the time, and on the fourth sets off with chance lazy/16, lazy the low nibble of critterStats byte
+    /// 0x1f (CritterData.Lazy). On average a bat (14) stands 1.7 s, a goblin (9) 2.7 s, a golem (2) 12 s, the
+    /// reaper (1) 24 s; a type whose data has no lazy value (79, 125, 126) never. It replaces the wander at the
+    /// end of each idle clip, Kweepa's, which every creature took alike; the user's choice of 9 December 2026
+    /// (fix 85).
+    /// </summary>
+    private bool IdleSetsOff()
+    {
+        idleTick -= Time.deltaTime;
+        if (idleTick > 0.0f)
+        {
+            return false;
+        }
+
+        idleTick = Mathf.Max(idleTick + 6.0f / 16.0f, 0.0f);
+        if (idleFrame == 3 && Random.Range(0, 16) < stats.Lazy)
+        {
+            return true;
+        }
+
+        if (Random.Range(0, 2) == 0)
+        {
+            idleFrame = (idleFrame + 1) % 4;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a wander started from the idle stops now, short of its point: the original's walker thinks
+    /// every 4/16 s, moves on a frame each time, and on the fourth stops with chance (15 - lazy)/16 (UW.EXE
+    /// 0x18cb1): once a second a goblin stops six times in sixteen, a bat once. Its veer is not carried: the
+    /// remake's wander walks a path to a point near home, Kweepa's, which a veer would turn into a wall.
+    /// </summary>
+    private bool WanderStops()
+    {
+        wanderTick -= Time.deltaTime;
+        if (wanderTick > 0.0f)
+        {
+            return false;
+        }
+
+        wanderTick = Mathf.Max(wanderTick + 4.0f / 16.0f, 0.0f);
+        bool stops = wanderFrame == 3 && stats.Lazy < Random.Range(0, 16);
+        wanderFrame = (wanderFrame + 1) % 4;
+        return stops;
+    }
+
     // The drunken walk's state: the time to its next step, whether it stands, the original's frame of four,
     // a bump to turn from, and the heading it keeps (DrunkWalk()).
     private float drunkTick;
@@ -10165,7 +10348,7 @@ public class Critter : UUObject
                 slot = drunkStanding ? 32 : 128;
                 frameIndex = 0;
                 frameTime = 0.0f;
-                ChangeAnimation(drunkStanding ? "Idle" : "Walk");
+                ChangeAnimation(drunkStanding ? "Idle" : GaitClip(WalkSpeed));
             }
         }
 
@@ -10183,13 +10366,14 @@ public class Critter : UUObject
         Vector3 dir = transform.forward;
         dir.y = 0.0f;
         dir.Normalize();
-        if (!DrunkMoveAllowed(dir, walkSpeed * Time.deltaTime))
+        if (!DrunkMoveAllowed(dir, WalkSpeed * Time.deltaTime))
         {
             drunkBumped = true;
             return;
         }
 
-        Vector3 motion = walkSpeed * Time.deltaTime * dir;
+        ScaleGait(WalkSpeed);
+        Vector3 motion = WalkSpeed * Time.deltaTime * dir;
         if (movementType != EMovementType.Flying)
         {
             motion -= 3.0f * Time.deltaTime * Vector3.up;

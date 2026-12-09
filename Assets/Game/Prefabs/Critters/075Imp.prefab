@@ -5831,10 +5831,9 @@ MonoBehaviour:
   heading: 0
   hunger: 0
   whoami: 0
-  walkSpeed: 1
+  walkClipSpeed: 1
   confusedSpeed: 2
-  runSpeed: 3
-  fleeSpeed: 4
+  runClipSpeed: 3
   flyerBobMagnitude: 0.1
   flyerBobSpeed: 3
   originalHp: 0
