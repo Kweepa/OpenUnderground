@@ -46,8 +46,6 @@
 
 - Cause Fear, Paralyze, Confusion and Ally now show when they take on a creature, with a sprinkle of small red, yellow, green and blue lights over it as in the original, and a creature that resists one of them is named in the message scroll.
 
-- Goblins with slings throw their stones again: in the last release they went through the whole shot, sound included, and no stone left the sling.
-
 - A friendly creature no longer turns on you for harm you did not do: a fire elemental's fireball that hits it instead of you leaves it as it was, as in the original. And swinging at an enemy that has just stepped back no longer taunts a friendly creature standing by.
 
 - With an item held on the mouse pointer, clicking another item in the pack now swaps the two, as in the original: the one clicked comes onto the pointer. Before, the click was refused unless the two items combine or stack.
@@ -63,6 +61,10 @@
 - A new option in Gameplay, Creature equipment, off by default, lets a creature get the good of what it carries, as you would wearing it: a piece of armour better than its own hide protects it there, the bandit with a ring of Resist Blows takes a point less from every blow, a fighter with a sword of Additional Damage hits harder, and a mail shirt of Missile Protection would stop your arrows. Only those effects count, so a ring of Fly given to a trader has no effect.
 
 - A click in the view describes what you point at as soon as the button goes down, as in the original, instead of when it is let go. A bottle on the floor within reach, a door, a chest, a barrel or a lever is the exception: dragging or holding moves, opens or works it without a description, and a quick click describes it when let go. A right click in the pack, on the trade trays or to put away a spell waiting for its target also acts on the press.
+
+## Release UUBuild5Dec2026.zip
+
+- Goblins with slings throw their stones again: in the last release they went through the whole shot, sound included, and no stone left the sling.
 
 ## Release UUBuild3Dec2026.zip
 
