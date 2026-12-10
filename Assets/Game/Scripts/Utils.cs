@@ -415,17 +415,19 @@ public class Utils
     }
 
     /// <summary>
-    /// The body part a blow aimed at <paramref name="share"/> of a body's height lands on.
-    /// <paramref name="roll"/>, from 0 up to 1, decides between the arms and the torso.
+    /// The body part a blow aimed at <paramref name="share"/> of a body's height lands on: the legs
+    /// below <paramref name="legsBelow"/>, the head above <paramref name="headAbove"/>, and between
+    /// them the arms or the torso, which <paramref name="roll"/>, from 0 up to 1, decides. A creature
+    /// may have lines of its own (<see cref="Critter.GetAimLines"/>).
     /// </summary>
-    public static EBodyPart AimedBodyPart(float share, float roll)
+    public static EBodyPart AimedBodyPart(float share, float roll, float legsBelow = AimLegsBelow, float headAbove = AimHeadAbove)
     {
-        if (share < AimLegsBelow)
+        if (share < legsBelow)
         {
             return EBodyPart.Legs;
         }
 
-        if (share > AimHeadAbove)
+        if (share > headAbove)
         {
             return EBodyPart.Head;
         }
@@ -1051,7 +1053,7 @@ public class Utils
         Vector3 damageCenter = bodyMiddle + 0.1f * characterHeight * Vector3.up;
         float spread = 0.5f;
 
-        // The band of the body the struck part takes.
+        // The band of the body the struck part takes, between the lines of the creature's body.
         float bandLow = 0.0f;
         float bandHigh = 0.0f;
         Vector3 across = PlayerObject.Player.mainCamera.transform.right;
@@ -1060,12 +1062,15 @@ public class Utils
             // the same box the aim was met with, WeaponBase.FindObjectToDamage()
             float boxHeight = Mathf.Max(characterHeight, 2.0f * characterController.radius);
             float bottom = bodyMiddle.y - 0.5f * boxHeight;
+            critter.GetAimLines(out float legsBelow, out float headAbove);
+            legsBelow = Mathf.Clamp01(legsBelow);
+            headAbove = Mathf.Clamp01(headAbove);
             bandLow = struckPart == EBodyPart.Legs ? bottom
-                : struckPart == EBodyPart.Head ? bottom + AimHeadAbove * boxHeight
-                : bottom + AimLegsBelow * boxHeight;
-            bandHigh = struckPart == EBodyPart.Legs ? bottom + AimLegsBelow * boxHeight
+                : struckPart == EBodyPart.Head ? bottom + headAbove * boxHeight
+                : bottom + legsBelow * boxHeight;
+            bandHigh = struckPart == EBodyPart.Legs ? bottom + legsBelow * boxHeight
                 : struckPart == EBodyPart.Head ? bottom + boxHeight
-                : bottom + AimHeadAbove * boxHeight;
+                : bottom + headAbove * boxHeight;
             damageCenter = new Vector3(bodyMiddle.x, Mathf.Clamp(struckPoint.y, bandLow, bandHigh), bodyMiddle.z);
             spread = bandHigh - bandLow;
         }

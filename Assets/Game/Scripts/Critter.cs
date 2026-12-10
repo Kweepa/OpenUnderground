@@ -909,6 +909,8 @@ public class Critter : UUObject
             break;
         }
 
+        ApplyOwnBody();
+
         if (cachedCharacterController != null)
         {
             if ((movementType is EMovementType.Crawling or EMovementType.Creeping or EMovementType.Walking && type != EObjectType.Wisp)
@@ -8806,6 +8808,77 @@ public class Critter : UUObject
     private bool IsAirborne()
     {
         return movementType == EMovementType.Flying || movementType == EMovementType.TwilightZone;
+    }
+
+    /// <summary>
+    /// Gives the capsule the body of <see cref="CreatureBodies"/> where this kind has one: its height,
+    /// its bottom above the origin and, for some, its radius, and grows the model of the few drawn
+    /// bigger. Set whole each time, so a second call changes nothing; the skin width is added after, as
+    /// for every creature.
+    /// </summary>
+    private void ApplyOwnBody()
+    {
+        if (cachedCharacterController == null || !CreatureBodies.TryGet(type, out CreatureBodies.Body body))
+        {
+            return;
+        }
+
+        if (body.radius > 0.0f)
+        {
+            cachedCharacterController.radius = body.radius;
+        }
+        cachedCharacterController.height = body.height;
+        Vector3 centre = cachedCharacterController.center;
+        centre.y = body.bottom + 0.5f * body.height;
+        cachedCharacterController.center = centre;
+
+        if (!Mathf.Approximately(body.modelScale, 1.0f))
+        {
+            GrowModel(body.modelScale);
+        }
+    }
+
+    /// <summary>
+    /// Draws the model <paramref name="scale"/> times bigger: every child of the creature's root, the
+    /// skeleton and the meshes, scaled about the root, so the feet stay on the floor. Each is set from
+    /// the prefab's own child of the same name, not from what it is now, so a second call, or a
+    /// creature copied from one already grown, comes out the same.
+    /// </summary>
+    private void GrowModel(float scale)
+    {
+        LevelLoader loader = LevelLoader.sLevelLoader;
+        GameObject prefab = loader != null && loader.objectModelMap != null ? loader.objectModelMap.objects[(int)type] : null;
+        if (prefab == null)
+        {
+            return;
+        }
+
+        foreach (Transform child in transform)
+        {
+            Transform asMade = prefab.transform.Find(child.name);
+            if (asMade != null)
+            {
+                child.localScale = scale * asMade.localScale;
+                child.localPosition = scale * asMade.localPosition;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The two lines between the parts of this creature's body, as shares of its height, for the
+    /// player's aimed blow (<see cref="Utils.AimedBodyPart"/>): legs below the first, head above the
+    /// second. Most bodies take the common ones; a few have their own (<see cref="CreatureBodies"/>).
+    /// </summary>
+    public void GetAimLines(out float legsBelow, out float headAbove)
+    {
+        if (CreatureBodies.TryGet(type, out CreatureBodies.Body body))
+        {
+            legsBelow = body.legsBelow;
+            headAbove = body.headAbove;
+            return;
+        }
+        legsBelow = Utils.AimLegsBelow;
+        headAbove = Utils.AimHeadAbove;
     }
 
     /// <summary>
