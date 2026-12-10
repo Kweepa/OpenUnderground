@@ -271,7 +271,13 @@ public class WeaponBase : UUObject
             bestShare = bestAllyShare;
             aimedPoint = bestAllyPoint;
         }
-        aimedPart = best != null ? Utils.AimedBodyPart(bestShare, Random.value) : EBodyPart.Torso;
+        float legsBelow = Utils.AimLegsBelow;
+        float headAbove = Utils.AimHeadAbove;
+        if (best is Critter aimedCritter)
+        {
+            aimedCritter.GetAimLines(out legsBelow, out headAbove);
+        }
+        aimedPart = best != null ? Utils.AimedBodyPart(bestShare, Random.value, legsBelow, headAbove) : EBodyPart.Torso;
         return best;
     }
 

@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Creatures are struck where they are seen: each one's body now fits its model as it fights, so a slug or a rat no longer stands a full metre tall to your sword, a ghost has no body under its floating robe, and a dwarf's head starts lower than a man's. Lizardmen, trolls, golems, ghouls and the headless are drawn bigger, closer to their size in the original game, and a troll is now smaller than a feral troll and a great troll, as an earth golem is than a stone or a metal one.
+
 - Every creature moves at its own speed, as in the original game, instead of all at one pace: a bat or a mongbat swoops in at three times the pace a goblin wanders at, a goblin chases faster than it wanders, and a slug barely creeps; a fleeing one slows to a walk once far away. Each also rests and roams by its nature, as there: a bat is hardly ever still, a rotworm seldom stirs.
 
 - With a panel open, a click on the compass prints how hungry and tired you are, the level, the day and the time, as it did in the original game; a click on a flask prints your vitality or mana as "20 out of 30", and the poison when poisoned; a right click on an active spell says whether it is stable, unstable or nearly done, and a click on a worn spell's icon names it.
