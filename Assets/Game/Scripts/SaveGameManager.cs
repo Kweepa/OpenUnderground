@@ -1956,8 +1956,13 @@ public class SaveGameManager : MonoBehaviour
                 item.PostLoadInitialize(restoredFromSave: true);
                 Inventory.sInv.invSlotContents[i] = item;
                 
-                // Equip the item to properly parent it to the camera and disable colliders
-                item.Equip();
+                // Equip the item to properly parent it to the camera and disable colliders; one only held on a
+                // shoulder or in the shield hand is not used, as in the pack, and a light keeps the lit state it was
+                // saved with, where its Equip() would light it (fix 745)
+                if (Inventory.sInv.ActsInSlot(item, i) && item is not LightSource)
+                {
+                    item.Equip();
+                }
             }
         }
 

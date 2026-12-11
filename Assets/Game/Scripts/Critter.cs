@@ -2522,7 +2522,7 @@ public class Critter : UUObject
             EBodyPart.Arms => IsMetal(worn[(int)EInvSlot.Hands]),
             _ => IsMetal(worn[(int)EInvSlot.Legs]) || IsMetal(worn[(int)EInvSlot.Feet]),
         };
-        return metal || (bodyPart is EBodyPart.Torso or EBodyPart.Arms && IsMetal(Inventory.sInv.GetShieldHandPiece(armourOnly: true)));
+        return metal || (bodyPart is EBodyPart.Torso or EBodyPart.Arms && IsMetal(Inventory.sInv.GetShieldHandPiece()));
     }
 
     private static bool IsMetal(UUObject piece)

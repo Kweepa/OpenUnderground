@@ -420,11 +420,12 @@ public class Cheats : MonoBehaviour
         UUObject inLeft = inv.invSlotContents[left];
         bool fistOut = inv.fist != null && inv.fist.isActiveAndEnabled;
 
-        // Only what is worn in a hand is taken off and put on again: a weapon or a shield. Equip()
-        // on anything else is its use, and would eat it or light it.
-        static bool Worn(UUObject o) => o is WeaponBase || o is Armour;
-        if (Worn(inRight)) inRight.Unequip();
-        if (Worn(inLeft)) inLeft.Unequip();
+        // Only what acts in a hand is taken off and put on again: a weapon, a shield in the shield hand.
+        // Equip() on anything else is its use, and would eat it or light it; a light keeps burning.
+        bool actsRight = !(inRight is LightSource) && inv.ActsInSlot(inRight, right);
+        bool actsLeft = !(inLeft is LightSource) && inv.ActsInSlot(inLeft, left);
+        if (actsRight) inRight.Unequip();
+        if (actsLeft) inLeft.Unequip();
         if (fistOut)
         {
             inv.fist.Unequip();
@@ -434,8 +435,8 @@ public class Cheats : MonoBehaviour
         inv.invSlotContents[right] = inLeft;
         inv.invSlotContents[left] = inRight;
 
-        if (Worn(inRight)) inRight.Equip();
-        if (Worn(inLeft)) inLeft.Equip();
+        if (actsRight) inRight.Equip();
+        if (actsLeft) inLeft.Equip();
         if (fistOut)
         {
             inv.fist.Equip();

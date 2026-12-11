@@ -123,7 +123,7 @@ public abstract class Lockable : UUObject
             {
                 if (PlayerInput.UseKeyAutomatically)
                 {
-                    foreach (UUObject invItem in Inventory.GetAllItems())
+                    foreach (UUObject invItem in Inventory.GetAllCarriedItems())
                     {
                         if (TryUnlock(invItem, GetKeyholePos()))
                         {

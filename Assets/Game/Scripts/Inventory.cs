@@ -249,7 +249,7 @@ public class Inventory : MonoBehaviour
     /// <summary>If the float was bridged into <see cref="usingItem"/> and code left an orphaned floated object, put it back on the mouse cursor.</summary>
     private void SealBridgedFloatIfUsingItemOrphaned(bool bridgedPortableFromCursor)
     {
-        if (!bridgedPortableFromCursor || usingItem == null || FindObjectInInventory(usingItem) != null)
+        if (!bridgedPortableFromCursor || usingItem == null || Carries(usingItem))
         {
             return;
         }
@@ -277,7 +277,8 @@ public class Inventory : MonoBehaviour
             bridgedPortableFromCursor = true;
         }
 
-        if (usingItem == null || FindObjectInInventory(usingItem) != null)
+        // an item held on the pad lies in its place, a cell or a slot: not the mouse's
+        if (usingItem == null || Carries(usingItem))
         {
             RestoreBridgedCursorPortable(bridgedPortableFromCursor);
             return false;
@@ -679,15 +680,204 @@ public class Inventory : MonoBehaviour
 
     private static EInvSlot ShieldHandSlot => PlayerData.sData.leftHanded ? EInvSlot.RightHand : EInvSlot.LeftHand;
 
+    private static EInvSlot WeaponHandSlot => PlayerData.sData.leftHanded ? EInvSlot.LeftHand : EInvSlot.RightHand;
+
     /// <summary>
-    /// The slots a light or the Standard of Honor can be put in: the two shoulders and the shield
-    /// hand. The original takes any portable object on the shoulders and in both hands (UW.EXE
-    /// 0x7aaeb, bit 5 of COMOBJ byte 3); the weapon hand is left out here because an object there
-    /// that is not a weapon would leave the player no fist to fight with.
+    /// The slots that hold any object, a pile too, as a cell of the pack does: the two shoulders and the shield hand. The
+    /// original takes any portable object on the shoulders and in both hands (UW.EXE 0x7aaeb, ItemFitsSlot, INVPANEL.C);
+    /// the weapon hand is left out here, and takes only a weapon, because an object there that is not a weapon would
+    /// leave the player no fist to fight with.
     /// </summary>
     private static bool IsHoldingSlot(int slotIndex)
     {
         return IsShoulderPaperdollSlot(slotIndex) || slotIndex == (int)ShieldHandSlot;
+    }
+
+    /// <summary>The five shields, and the shiny shield, which counts as one by a choice of ours (see GetShieldHandPiece()).</summary>
+    private static bool IsShield(UUObject obj)
+    {
+        return obj != null && obj.type is >= EObjectType.TowerShield and <= EObjectType.JeweledShield or EObjectType.ShinyShield;
+    }
+
+    /// <summary>
+    /// Whether an object in this slot is worn or wielded: anything in the slots of the body and the weapon hand, and of
+    /// what a holding slot holds only a shield in the shield hand, which is drawn worn, put on with the sound of putting
+    /// on and taken off into the pack by the right click or the pad's Y (the user's rule of 10 December 2026).
+    /// </summary>
+    private static bool WornInSlot(UUObject obj, int slotIndex)
+    {
+        return obj != null && (!IsHoldingSlot(slotIndex) || slotIndex == (int)ShieldHandSlot && IsShield(obj));
+    }
+
+    /// <summary>
+    /// Whether an object in this slot acts there: what is worn (WornInSlot()), and a light in a holding slot, which
+    /// burns there (the user's rule of 10 December 2026). Anything else on a shoulder or in the shield hand is only held,
+    /// as in a cell of the pack: putting it there does not use it, and it gives no protection, no enchantment and no blow
+    /// (UW.EXE 0x79c12, ObjWorn, INVDATA.C; 0x7e444, FixPlayerEquips, PLAYDATA.C). Only of an object that acts are its
+    /// Equip() and Unequip() asked when it comes and goes.
+    /// </summary>
+    public bool ActsInSlot(UUObject obj, int slotIndex)
+    {
+        return WornInSlot(obj, slotIndex) || obj is LightSource && IsHoldingSlot(slotIndex);
+    }
+
+    /// <summary>
+    /// A place an item lies in the panel: a cell of a list, the pack's or a bag's, or a slot of the paperdoll. The pack's
+    /// ways of putting down, combining, swapping, storing, using, trading and throwing an item work on a place, so that a
+    /// holding slot is served by them as a cell is (the user's design, 10 December 2026).
+    /// </summary>
+    private readonly struct Place : System.IEquatable<Place>
+    {
+        public readonly List<UUObject> list;
+        public readonly int index;
+        public readonly int slot;
+
+        private Place(List<UUObject> list, int index, int slot)
+        {
+            this.list = list;
+            this.index = index;
+            this.slot = slot;
+        }
+
+        /// <summary>A cell of a list; <paramref name="index"/> may be the free cell after its last item.</summary>
+        public static Place Cell(List<UUObject> list, int index) => new Place(list, index, -1);
+
+        public static Place Slot(int slot) => new Place(null, -1, slot);
+
+        public static readonly Place None = new Place(null, -1, -1);
+
+        public bool IsSlot => slot >= 0;
+        public bool IsNone => list == null && slot < 0;
+
+        public bool Equals(Place other) => list == other.list && index == other.index && slot == other.slot;
+    }
+
+    /// <summary>The cell <paramref name="i"/> of the open list.</summary>
+    private Place CellAt(int i) => Place.Cell(GetCurrentListInternal(), i);
+
+    private UUObject ItemAt(Place p)
+    {
+        if (p.IsSlot)
+            return invSlotContents[p.slot];
+        return p.list != null && p.index >= 0 && p.index < p.list.Count ? p.list[p.index] : null;
+    }
+
+    /// <summary>
+    /// <paramref name="obj"/>, or nothing, in the place of what is there. In a slot what leaves stops acting and what comes
+    /// starts (ActsInSlot()), and the fist comes back only to an emptied weapon hand.
+    /// </summary>
+    private void SetItemAt(Place p, UUObject obj)
+    {
+        if (!p.IsSlot)
+        {
+            p.list[p.index] = obj;
+            return;
+        }
+
+        UUObject old = invSlotContents[p.slot];
+        if (old == obj)
+            return;
+
+        if (old != null)
+            TakeOffFromSlot(old, p.slot);
+        invSlotContents[p.slot] = obj;
+        if (obj != null && ActsInSlot(obj, p.slot))
+            obj.Equip();
+
+        if (p.slot == (int)WeaponHandSlot && fist != null && fist.isActiveAndEnabled != (obj == null))
+        {
+            if (obj == null)
+                fist.Equip();
+            else
+                fist.Unequip();
+        }
+    }
+
+    /// <summary>The item taken out of its place: its cell closes up, its slot empties.</summary>
+    private void RemoveAt(Place p)
+    {
+        if (p.IsSlot)
+            SetItemAt(p, null);
+        else
+            p.list.RemoveAt(p.index);
+    }
+
+    /// <summary><paramref name="obj"/> into an empty place: a slot, or a cell of a list, the free one after its last item too.</summary>
+    private void InsertAt(Place p, UUObject obj)
+    {
+        if (p.IsSlot)
+            SetItemAt(p, obj);
+        else
+            p.list.Insert(Mathf.Clamp(p.index, 0, p.list.Count), obj);
+    }
+
+    /// <summary>Where the object lies: a slot of the paperdoll, or a cell of the pack or of a bag it carries; None for none.</summary>
+    private Place PlaceOf(UUObject obj)
+    {
+        int slot = obj != null ? System.Array.IndexOf(invSlotContents, obj) : -1;
+        if (slot >= 0)
+            return Place.Slot(slot);
+        List<UUObject> list = obj != null ? FindObjectInInventory(obj) : null;
+        return list != null ? Place.Cell(list, list.IndexOf(obj)) : Place.None;
+    }
+
+    /// <summary>The object in a slot taken off: what it does there stops, and a bag held there that is open is closed.</summary>
+    private void TakeOffFromSlot(UUObject obj, int slotIndex)
+    {
+        if (ActsInSlot(obj, slotIndex))
+            obj.Unequip();
+        CloseBagIfOpen(obj);
+    }
+
+    /// <summary>A bag that leaves its place while it, or a bag inside it, is open in the panel: the panel goes back to the pack.</summary>
+    private void CloseBagIfOpen(UUObject bag)
+    {
+        if (bag != null && stack.Contains(bag))
+        {
+            ClearStack();
+            index = 0;
+            viewIndex = 0;
+        }
+    }
+
+    /// <summary>
+    /// The bag in a place opened in the panel. One held on a shoulder or in the shield hand closes the other open bags
+    /// first, as the original's OpenTheBag does for one in the paperdoll or the hands (UW.EXE 0x7778c, BAGS.C).
+    /// </summary>
+    private void OpenBagAt(Place p, UUObject bag)
+    {
+        if (p.IsSlot)
+        {
+            ClearStack();
+            viewIndex = 0;
+            currentArea = EInventoryArea.Stuff;
+        }
+
+        bag.contents ??= new List<UUObject>();
+        OpenContainer(bag);
+    }
+
+    /// <summary>
+    /// After an item is put down: a rune stowed in the open rune bag is registered, with its own sound; else the sound of
+    /// the place, the pack's, or of putting on where it is worn.
+    /// </summary>
+    private void NotePutDown(UUObject obj, Place p)
+    {
+        if (!p.IsSlot && GetCurrentContainerInternal()?.type == EObjectType.RuneBag && obj is RuneStone)
+        {
+            Magic.AddRunestone(obj.type);
+            RuneStone.PlayStowSound(obj);
+        }
+        else
+        {
+            Utils.PlayClip2d(p.IsSlot ? PutOnSound(obj, p.slot) : place);
+        }
+    }
+
+    /// <summary>The sound of an object put in a slot: the pack's where it is only held or burns, of putting on where it is worn.</summary>
+    private AudioClip PutOnSound(UUObject obj, int slotIndex)
+    {
+        return WornInSlot(obj, slotIndex) ? PlayerObject.Player.pickupClip : place;
     }
 
     /// <summary>The first free holding slot, in the original's order (shoulders, then hand), or None.</summary>
@@ -710,10 +900,6 @@ public class Inventory : MonoBehaviour
     }
 
     /// <summary>
-    /// Puts an object from the pack, or the cursor, into the first free holding slot and equips it;
-    /// false, with nothing moved, when all three are taken. A light lights there.
-    /// </summary>
-    /// <summary>
     /// One light off a pile in the pack, worn and lit in the first free shoulder or hand, the rest of the pile left
     /// where it is (UW.EXE 0x37266, UseLight, USEITEMS.C, through InvRemoveOneObject). False with no slot free.
     /// </summary>
@@ -725,6 +911,10 @@ public class Inventory : MonoBehaviour
         return TryWearFromPack(Split(pile));
     }
 
+    /// <summary>
+    /// Puts an object from the pack into the first free holding slot, where a light lights; false, with nothing moved,
+    /// when all three are taken.
+    /// </summary>
     public bool TryWearFromPack(UUObject obj)
     {
         EInvSlot slot = FreeHoldingSlot();
@@ -732,9 +922,8 @@ public class Inventory : MonoBehaviour
             return false;
 
         RemoveItemFromInventory(obj);
-        invSlotContents[(int)slot] = obj;
-        obj.Equip();
-        Utils.PlayClip2d(PlayerObject.Player.pickupClip);
+        SetItemAt(Place.Slot((int)slot), obj);
+        Utils.PlayClip2d(PutOnSound(obj, (int)slot));
         index = Mathf.Max(0, Mathf.Min(index, GetCurrentListInternal().Count - 1));
         return true;
     }
@@ -745,14 +934,17 @@ public class Inventory : MonoBehaviour
         if (obj == null)
             return false;
 
+        // anything, as a cell of the pack
+        if (IsHoldingSlot(slotIndex))
+            return true;
+
         EInvSlot desired = GetDesiredPaperdollSlotForItem(obj);
         if (desired != EInvSlot.None && (int)desired == slotIndex)
             return true;
 
-        if (obj.getClass == UUObject.EClass.LampsAndWands && IsShoulderPaperdollSlot(slotIndex))
-            return true;
-
-        if ((obj is LightSource || obj is Standard) && IsHoldingSlot(slotIndex))
+        // either ring slot takes a ring, whichever the other holds (UW.EXE 0x7aaeb, ItemFitsSlot, INVPANEL.C; fix 494)
+        if (desired is EInvSlot.RightFinger or EInvSlot.LeftFinger
+            && slotIndex is (int)EInvSlot.RightFinger or (int)EInvSlot.LeftFinger)
             return true;
 
         if ((obj is Food || obj is Potion) && IsEatOrQuaffPaperdollSlot(slotIndex))
@@ -816,8 +1008,8 @@ public class Inventory : MonoBehaviour
             CopyPeeledStackProperties(held, peeled);
             peeled.PostLoadInitialize();
             --held.quantity;
-            // the rest of the pile into the pack, unless it is in a list already
-            if (FindObjectInInventory(held) == null)
+            // the rest of the pile into the pack, unless it is in its place already
+            if (!Carries(held))
             {
                 GetCurrentListInternal().Add(held);
             }
@@ -878,154 +1070,15 @@ public class Inventory : MonoBehaviour
         return false;
     }
 
-    /// <summary>
-    /// A held item on a worn one, by the CMB.DAT table: an ear of corn on the lit torch makes popcorn (fix 490). The
-    /// original tries the table on any occupied slot, the paperdoll's too, and the product goes on the cursor while
-    /// the worn one stays (UW.EXE 0x7b2bb, AddToOccupiedSlot, INVPANEL.C; 0x6e156, ObjsBeCombinable, COMBINE.C).
-    /// Only the recipes that use up the held item and keep the worn one. A held pile gives one, the rest staying in the
-    /// pack, as the pack's own recipes peel a pile (TryCombineObjects()); the original refuses a pile. False when the
-    /// pair is no such recipe, for the caller to go on.
-    /// </summary>
-    private bool TryPaperdollRecipe(UUObject slotObj)
-    {
-        if (usingItem == null || slotObj == null)
-        {
-            return false;
-        }
-
-        ObjectCombination comb = CombineObjects.FindCombination(slotObj, usingItem);
-        if (comb == null || comb.GetResult() == 0 || comb.Object1Destroyed() || !comb.Object2Destroyed())
-        {
-            return false;
-        }
-
-        if (!CanCraftInInventory())
-        {
-            NormalizeUnusedCombineHeldItem(true);
-            return true;
-        }
-
-        UUObject held = usingItem;
-        bool inPack = FindObjectInInventory(held) != null;
-        UUObject result = LevelLoader.CreateObjectOfType((EObjectType)comb.GetResult());
-        result.PostLoadInitialize();
-        Utils.PlayClip2d(GetCombinationSound(slotObj.type, held.type) ?? combine);
-        if (held.quantity > 1)
-        {
-            // one off the pile is used; the rest stays in the pack, or goes there from the pointer
-            --held.quantity;
-            if (!inPack)
-            {
-                GetCurrentListInternal().Add(held);
-            }
-
-            if (inPack)
-            {
-                // the product joins a pile of its kind in the same list, which a drop of it there would do with the
-                // mouse; else it goes beside the pile
-                List<UUObject> list = FindObjectInInventory(held);
-                UUObject pile = FindStackToJoin(list, result, result.quantity);
-                if (pile != null)
-                {
-                    JoinStack(pile, result, result.quantity);
-                    Utils.DestroyItem(result);
-                }
-                else
-                {
-                    list.Insert(list.IndexOf(held) + 1, result);
-                }
-            }
-            else
-            {
-                mouseCursorCarriedPortable = result;
-            }
-        }
-        else
-        {
-            if (inPack)
-            {
-                // held from the pack (the pad): the product joins a pile of its kind in the same list, or else takes
-                // the held item's place there
-                UUObject pile = FindStackToJoin(FindObjectInInventory(held), result, result.quantity);
-                if (pile != null)
-                {
-                    JoinStack(pile, result, result.quantity);
-                    Utils.DestroyItem(result);
-                    RemoveItemFromInventory(held);
-                }
-                else
-                {
-                    ReplaceItemInInventory(held, result);
-                }
-            }
-            else
-            {
-                // held on the pointer: the product goes on it
-                mouseCursorCarriedPortable = result;
-            }
-
-            Utils.DestroyItem(held);
-        }
-
-        usingItem = null;
-        return true;
-    }
-
-    /// <summary>
-    /// Held oil flask on an equipped torch/lantern (paperdoll). Handles success, lit/full refusal, and craft lockout.
-    /// Returns false when the pair is not oil + torch/lantern (caller should continue).
-    /// </summary>
-    private bool TryCombineHeldOilWithPaperdollLight(UUObject slotObj)
-    {
-        if (usingItem == null || slotObj == null || usingItem.type != EObjectType.OilFlask)
-        {
-            return false;
-        }
-
-        if (slotObj.type != EObjectType.Torch && slotObj.type != EObjectType.Lantern)
-        {
-            return false;
-        }
-
-        if (!CanCraftInInventory())
-        {
-            NormalizeUnusedCombineHeldItem(true);
-            return true;
-        }
-
-        if (usingItem.TryCombine(slotObj))
-        {
-            if (usingItem != null && FindObjectInInventory(usingItem) == null)
-            {
-                mouseCursorCarriedPortable = usingItem;
-            }
-            usingItem = null;
-            return true;
-        }
-
-        // Lit / already full — message already shown; restore held oil without fail beep.
-        NormalizeUnusedCombineHeldItem(false);
-        return true;
-    }
-
     private bool TryPaperdollPlaceWorldPickup(int slotIndex)
     {
         if (usingItem == null)
             return false;
 
-        UUObject slotObj = invSlotContents[slotIndex];
-        if (slotObj != null && TryIncenseBurnInteraction(usingItem, slotObj))
+        // a shoulder or the shield hand takes it as a cell of the pack does
+        if (IsHoldingSlot(slotIndex))
         {
-            return true;
-        }
-
-        if (slotObj != null && TryCombineHeldOilWithPaperdollLight(slotObj))
-        {
-            return true;
-        }
-
-        if (slotObj != null && TryPaperdollRecipe(slotObj))
-        {
+            PutHeldAt(Place.Slot(slotIndex));
             return true;
         }
 
@@ -1401,101 +1454,106 @@ public class Inventory : MonoBehaviour
 
     private bool TryStuffPlaceFloatingItemAtListIndex(int listIndex)
     {
-        List<UUObject> currentList = GetCurrentListInternal();
-        index = Mathf.Clamp(listIndex, 0, currentList.Count);
+        index = Mathf.Clamp(listIndex, 0, GetCurrentListInternal().Count);
         currentArea = EInventoryArea.Stuff;
-
-        if (index < currentList.Count && currentList[index] != null
-            && currentList[index].getClass == UUObject.EClass.Containers)
-        {
-            UUObject container = currentList[index];
-            if (usingItem == container)
-            {
-                Utils.PlayClip2d(fail);
-                if (usingItem != null && FindObjectInInventory(usingItem) == null)
-                {
-                    mouseCursorCarriedPortable = usingItem;
-                }
-                usingItem = null;
-                return true;
-            }
-
-            if (container.contents == null)
-            {
-                container.contents = new List<UUObject>();
-            }
-
-            if (usingItem != null)
-            {
-                if (!ValidatePutUsingItemInContainer(container, usingItem))
-                {
-                    if (FindObjectInInventory(usingItem) == null)
-                    {
-                        mouseCursorCarriedPortable = usingItem;
-                    }
-                    usingItem = null;
-                    return true;
-                }
-
-                // Cursor-held drop: if the item *could* be stored, open the container and keep holding it (same as click-to-open with empty hand).
-                bool openToStow = container.type is EObjectType.Sack or EObjectType.Pack or EObjectType.Box;
-                if (openToStow)
-                {
-                    OpenContainer(container);
-                    mouseCursorCarriedPortable = usingItem;
-                    usingItem = null;
-                    return true;
-                }
-
-                TryPutUsingItemInContainer(skipValidation: true);
-            }
-            return true;
-        }
-
-        if (index < currentList.Count && currentList[index] != null && usingItem != null)
-        {
-            TryCombineObjects(swapWhenUnused: true);
-            return true;
-        }
-
-        if (usingItem != null && index == currentList.Count)
-        {
-            if (!TryValidateFloatingPlaceIntoOpenContainer(usingItem, currentList))
-            {
-                if (FindObjectInInventory(usingItem) == null)
-                {
-                    mouseCursorCarriedPortable = usingItem;
-                }
-                usingItem = null;
-                return true;
-            }
-
-            FinishDropIntoOpenContainer(usingItem, currentList);
-            return true;
-        }
-
-        Utils.PlayClip2d(fail);
-        if (usingItem != null && FindObjectInInventory(usingItem) == null)
-            mouseCursorCarriedPortable = usingItem;
-        usingItem = null;
+        PutHeldAt(CellAt(index));
         return true;
     }
 
-    private void FinishDropIntoOpenContainer(UUObject movingItem, List<UUObject> currentList)
+    /// <summary>
+    /// The held item - on the mouse's cursor, or on the pad's Move still in its place - put down on a place, a cell of
+    /// the open list or a holding slot. Back on its own place it is let go there. On a bag it is refused with the bag's
+    /// own message, or the bag opens with the item still held, and a right click or the pad's Y stores it instead;
+    /// a rune on the rune bag goes in (fix 673, the user's rule of 10 December 2026: every bag opens, where only the sack,
+    /// the pack and the box did and the pad stored at once). On another item it joins, combines or swaps
+    /// (TryCombineObjects()); in an empty place it lies there.
+    /// </summary>
+    private void PutHeldAt(Place target)
     {
-        RemoveItemFromInventory(movingItem);
-        currentList.Add(movingItem);
-        if (GetCurrentContainerInternal()?.type == EObjectType.RuneBag && movingItem is RuneStone)
+        UUObject obj = ItemAt(target);
+        if (obj != null && obj == usingItem)
         {
-            Magic.AddRunestone(movingItem.type);
-            RuneStone.PlayStowSound(movingItem);
-        }
-        else
-        {
+            usingItem = null;
+            HowMany.sHowMany.howMany = 1;
             Utils.PlayClip2d(place);
+            return;
         }
 
+        if (obj != null && obj.getClass == UUObject.EClass.Containers)
+        {
+            obj.contents ??= new List<UUObject>();
+            if (ValidatePutUsingItemInContainer(obj, usingItem))
+            {
+                if (IsRuneBagDirectStowTarget(obj, usingItem))
+                    TryPutUsingItemInContainer(obj, skipValidation: true);
+                else
+                    OpenBagAt(target, obj);
+            }
+
+            KeepHeld();
+            return;
+        }
+
+        if (obj != null)
+        {
+            TryCombineObjects(target, swapWhenUnused: true);
+            return;
+        }
+
+        if (target.IsSlot || target.index == target.list.Count)
+        {
+            if (!target.IsSlot && !TryValidateFloatingPlaceIntoOpenContainer(usingItem, target.list))
+            {
+                KeepHeld();
+                return;
+            }
+
+            PutHeldDown(target);
+            return;
+        }
+
+        NormalizeUnusedCombineHeldItem(true);
+    }
+
+    /// <summary>
+    /// The held item into an empty place, out of the place it came from. Of a pile held on the pad only the How many?'s
+    /// part goes, the rest staying where it was, as the mouse's drag peels it (CompleteMoveStuffMouseAfterHowMany()); of
+    /// one that acts in a slot only one goes, as one is worn (DoEquipFromWorldPickup()), the rest staying held.
+    /// </summary>
+    private void PutHeldDown(Place target)
+    {
+        UUObject moving = usingItem;
+        int part = PadHeldPart(moving);
+        int count = target.IsSlot && ActsInSlot(moving, target.slot) ? 1 : part > 0 ? part : moving.quantity;
+        if (count < moving.quantity)
+        {
+            UUObject peeled = LevelLoader.CreateObjectOfType(moving.type);
+            CopyPeeledStackProperties(moving, peeled);
+            peeled.quantity = count;
+            peeled.PostLoadInitialize();
+            moving.quantity -= count;
+            InsertAt(target, peeled);
+            NotePutDown(peeled, target);
+            NormalizeUnusedCombineHeldItem(false);
+            return;
+        }
+
+        RemoveItemFromInventory(moving);
+        InsertAt(target, moving);
+        index = Mathf.Min(index, GetCurrentListInternal().Count);
+        NotePutDown(moving, target);
         usingItem = null;
+        mouseCursorCarriedPortable = null;
+    }
+
+    /// <summary>A held item that stays held: on the mouse's cursor, or on the pad's Move in its place.</summary>
+    private void KeepHeld()
+    {
+        if (usingItem != null && !Carries(usingItem))
+        {
+            mouseCursorCarriedPortable = usingItem;
+            usingItem = null;
+        }
     }
 
     /// <summary>The panel in screen pixels; everything else here is in reference pixels (UiScale).</summary>
@@ -1551,6 +1609,21 @@ public class Inventory : MonoBehaviour
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// A bag clicked while Name Enchantment waits opens instead, the spell still waiting, as the pad's A does (fix 463):
+    /// what is to be named is inside it, never the bag (the user's rule, 10 December 2026). False for anything else.
+    /// </summary>
+    public bool TryOpenBagForNaming(UUObject obj)
+    {
+        Place p = PlaceOf(obj);
+        if (obj == null || obj.getClass != UUObject.EClass.Containers || p.IsNone)
+            return false;
+
+        OpenBagAt(p, obj);
+        SuppressInventoryMousePrimaryShortReleaseOnce();
+        return true;
     }
 
     /// <summary>
@@ -2034,7 +2107,8 @@ public class Inventory : MonoBehaviour
         {
             if (invSlotContents[i] != null)
             {
-                invSlotContents[i].Unequip();
+                if (ActsInSlot(invSlotContents[i], i))
+                    invSlotContents[i].Unequip();
                 invSlotContents[i] = null;
             }
         }
@@ -2145,10 +2219,16 @@ public class Inventory : MonoBehaviour
         viewIndexWhenClosed[bag] = viewIndex;
         stack.Remove(bag);
         index = GetCurrentListInternal().IndexOf(bag);
+        // A bag held on a shoulder or in the shield hand is in no list: the pack comes back at its top.
+        if (index < 0)
+        {
+            index = 0;
+            viewIndex = 0;
+        }
         // The list comes back as it was when the container was opened, with the container where it
         // was; only if the list has changed so that it would be out of sight is it brought to the
         // last row.
-        if (viewIndexWhenOpened.TryGetValue(bag, out int opened) && index >= opened && index < opened + 16
+        else if (viewIndexWhenOpened.TryGetValue(bag, out int opened) && index >= opened && index < opened + 16
             && opened <= MaxViewIndex(GetCurrentListInternal().Count))
             viewIndex = opened;
         else
@@ -2367,17 +2447,7 @@ public class Inventory : MonoBehaviour
 
     private bool ContainsInternal(EObjectType type)
     {
-        bool found = false;
-        foreach (UUObject obj in inventory)
-        {
-            if (obj.ContainsRecursive(type))
-            {
-                found = true;
-                break;
-            }
-        }
-
-        return found;
+        return FindObjectInInventory(type) != null;
     }
 
     public static List<UUObject> GetAllItems()
@@ -2417,22 +2487,36 @@ public class Inventory : MonoBehaviour
         return null;
     }
 
-    private void DoEquip(UUObject obj, List<UUObject> currentList)
+    /// <summary>
+    /// The piece used from a place, its Equip() run, put on in its own slot; what was there comes off into the place the
+    /// piece leaves. Of a pile one goes, the rest staying in its place, and what came off then goes into the open list
+    /// if the place is a slot, beside the rest if it is a cell.
+    /// </summary>
+    private void DoEquip(UUObject obj, Place from)
     {
+        UUObject rest = null;
         if (obj.quantity > 1)
         {
             int quantityRemaining = obj.quantity - 1;
             obj.quantity = 1;
-            UUObject newItem = LevelLoader.CreateObjectOfType(obj.type);
-            newItem.quantity = quantityRemaining;
-            CopyPeeledStackProperties(obj, newItem);
+            rest = LevelLoader.CreateObjectOfType(obj.type);
+            rest.quantity = quantityRemaining;
+            CopyPeeledStackProperties(obj, rest);
             // Same as Split(): remainder must get name strings for GetLookName()
-            newItem.PostLoadInitialize();
-            currentList.Insert(index, newItem);
+            rest.PostLoadInitialize();
         }
-        int swapInsertIndex = index;
-        currentList.Remove(obj);
-        
+
+        if (from.IsSlot)
+        {
+            SetItemAt(from, rest);
+        }
+        else
+        {
+            if (rest != null)
+                from.list.Insert(from.index, rest);
+            from.list.Remove(obj);
+        }
+
         EInvSlot invSlot = EInvSlot.None;
         if (obj is Standard || obj is LightSource)
         {
@@ -2458,7 +2542,7 @@ public class Inventory : MonoBehaviour
             break;
         case UUObject.EClass.Weapons:
             // try to put in weapon hand
-            invSlot = PlayerData.sData.leftHanded ? EInvSlot.LeftHand : EInvSlot.RightHand;
+            invSlot = WeaponHandSlot;
             if (fist.isActiveAndEnabled)
             {
                 fist.Unequip();
@@ -2477,11 +2561,21 @@ public class Inventory : MonoBehaviour
         if (invSlot != EInvSlot.None)
         {
             // swap for what's there already
-            if (invSlotContents[(int)invSlot] != null)
+            UUObject oldObj = invSlotContents[(int)invSlot];
+            if (oldObj != null)
             {
-                UUObject oldObj = invSlotContents[(int)invSlot];
-                oldObj.Unequip();
-                currentList.Insert(swapInsertIndex, oldObj);
+                // a bag open in the panel, the light used from inside it: it comes off into the pack, not into itself
+                bool bagOpen = stack.Contains(oldObj);
+                TakeOffFromSlot(oldObj, (int)invSlot);
+                invSlotContents[(int)invSlot] = null;
+                if (bagOpen)
+                    inventory.Add(oldObj);
+                else if (!from.IsSlot)
+                    from.list.Insert(from.index, oldObj);
+                else if (invSlotContents[from.slot] == null)
+                    SetItemAt(from, oldObj);
+                else
+                    GetCurrentListInternal().Add(oldObj);
             }
 
             invSlotContents[(int)invSlot] = obj;
@@ -2489,24 +2583,18 @@ public class Inventory : MonoBehaviour
             // I tried modifying the pitch based on armor/weapon rating
             // but that was confusing as the sound length changed and longer sounds seemed stronger
 
-            Utils.PlayClip2d(PlayerObject.Player.pickupClip);
+            Utils.PlayClip2d(PutOnSound(obj, (int)invSlot));
         }
         else
         {
             Utils.PlayClip2d(PlayerObject.Player.pickupClip);
         }
-
-        index = Mathf.Max(0, Mathf.Min(index, currentList.Count - 1));
     }
 
-    private void TryEquipSelection(List<UUObject> currentList)
+    /// <summary>The item in a place used, as the pack uses it: eaten, read, cast, or put on (DoEquip()).</summary>
+    private void TryEquipSelection(Place p)
     {
-        if (index >= currentList.Count)
-        {
-            return;
-        }
-
-        UUObject obj = currentList[index];
+        UUObject obj = ItemAt(p);
         if (obj == null)
         {
             return;
@@ -2532,12 +2620,11 @@ public class Inventory : MonoBehaviour
             }
             else
             {
-                currentList.Remove(obj);
-                index = Mathf.Clamp(index, 0, currentList.Count - 1);
+                RemoveItemFromInventory(obj);
             }
             break;
         case EEquipAction.Equip:
-            DoEquip(obj, currentList);
+            DoEquip(obj, p);
             break;
         }
         usingItem = null;
@@ -2581,50 +2668,77 @@ public class Inventory : MonoBehaviour
         return !string.IsNullOrEmpty(hint);
     }
 
-    /// <summary>Same as gamepad Y on the stuff list: trade / equip / eat / map Equip side-effects (<see cref="TryEquipSelection"/>).</summary>
-    private void RunStuffYButtonActionAtIndex(List<UUObject> currentList, int cellIdx)
+    /// <summary>
+    /// The hint of the use (the right click, the pad's Y) of the item in a place: the pack's (TryGetStuffSecondaryUseHint()),
+    /// but in a slot what is worn comes off, and outside a conversation a light burning in a holding slot is lit or put out
+    /// there, with its look's text, and the Standard does nothing, its use being only to go to a holding slot.
+    /// </summary>
+    private bool TryGetUseHint(Place p, out string hint)
     {
-        if (cellIdx < 0 || cellIdx >= currentList.Count || currentList[cellIdx] == null)
+        hint = null;
+        UUObject obj = ItemAt(p);
+        bool talking = Conversations.runningConversation != null;
+        if (obj != null && p.IsSlot && WornInSlot(obj, p.slot))
+        {
+            hint = "Unequip";
+            return true;
+        }
+
+        if (obj != null && p.IsSlot && !talking && ActsInSlot(obj, p.slot))
+        {
+            hint = obj.GetLookText();
+            return true;
+        }
+
+        if (obj is Standard && p.IsSlot && !talking)
+        {
+            return false;
+        }
+
+        return TryGetStuffSecondaryUseHint(obj, hoverPaperdoll: false, out hint);
+    }
+
+    /// <summary>
+    /// The use of the item in a place, the pad's Y or the right click: in a conversation it is offered (How many? for a
+    /// pile), else the rune bag opens the magic panel and anything with a use is used (TryEquipSelection()); in a slot
+    /// what is worn comes off into the pack and a light burning in a holding slot is lit or put out there.
+    /// </summary>
+    private void RunUseAt(Place p)
+    {
+        UUObject obj = ItemAt(p);
+        if (obj == null)
             return;
 
-        int savedIndex = index;
-        index = cellIdx;
-        try
+        bool talking = Conversations.runningConversation != null;
+        if (p.IsSlot && WornInSlot(obj, p.slot))
         {
-            if (Conversations.runningConversation != null)
+            RunPaperdollUnequipToStuffList(p.slot);
+        }
+        else if (p.IsSlot && !talking && ActsInSlot(obj, p.slot))
+        {
+            ((LightSource)obj).ToggleLitPaperdollClick();
+        }
+        else if (talking)
+        {
+            HowMany.sHowMany.howMany = 1;
+            if (obj.quantity > 1)
             {
-                UUObject obj = GetCurrentItemInternal();
-                if (obj != null)
-                {
-                    HowMany.sHowMany.howMany = 1;
-                    if (obj.quantity > 1)
-                    {
-                        HowMany.AskHowMany(EHowManyReason.Trade, obj);
-                    }
-                    else
-                    {
-                        TryPutSelectionInTradeTray();
-                    }
-                }
+                HowMany.AskHowMany(EHowManyReason.Trade, obj);
             }
             else
             {
-                UUObject obj = GetCurrentItemInternal();
-                if (obj != null && obj.type == EObjectType.RuneBag)
-                {
-                    // a right click (Y) on the rune bag opens the magic panel (mod 1080, the user's of 4 November
-                    // 2026): its way when the key is taken away, as with the Classic keys
-                    PlayerPanelInput.OpenMagicPanel();
-                }
-                else if (obj != null && TryGetStuffSecondaryUseHint(obj, hoverPaperdoll: false, out _))
-                {
-                    TryEquipSelection(currentList);
-                }
+                PutInTradeTray(p);
             }
         }
-        finally
+        else if (obj.type == EObjectType.RuneBag)
         {
-            index = savedIndex;
+            // a right click (Y) on the rune bag opens the magic panel (mod 1080, the user's of 4 November
+            // 2026): its way when the key is taken away, as with the Classic keys
+            PlayerPanelInput.OpenMagicPanel();
+        }
+        else if (TryGetUseHint(p, out _))
+        {
+            TryEquipSelection(p);
         }
     }
 
@@ -2646,12 +2760,13 @@ public class Inventory : MonoBehaviour
         return null;
     }
 
+    /// <summary>The object taken out of the pack, a bag, or a slot of the paperdoll (arrows used up from a shoulder).</summary>
     public void RemoveItemFromInventory(UUObject obj)
     {
-        List<UUObject> list = FindListContainingItem(inventory, obj);
-        if (list != null)
+        Place p = PlaceOf(obj);
+        if (!p.IsNone)
         {
-            list.Remove(obj);
+            RemoveAt(p);
         }
         if (obj == usingItem)
         {
@@ -2662,13 +2777,13 @@ public class Inventory : MonoBehaviour
             mouseCursorCarriedPortable = null;
     }
 
+    /// <summary>The object replaced in its place, in the pack, a bag or a slot of the paperdoll.</summary>
     public void ReplaceItemInInventory(UUObject obj, UUObject rep)
     {
-        List<UUObject> list = FindListContainingItem(inventory, obj);
-        if (list != null)
+        Place p = PlaceOf(obj);
+        if (!p.IsNone)
         {
-            int i = list.IndexOf(obj);
-            list[i] = rep;
+            SetItemAt(p, rep);
         }
     }
 
@@ -2879,38 +2994,14 @@ public class Inventory : MonoBehaviour
 
     private void RunPaperdollShortPrimaryReleaseAtSlot(int slotIndex)
     {
-        UUObject obj = invSlotContents[slotIndex];
-        // an item held on the pad and used on what is worn: incense or corn on the lit torch, oil on the lantern;
-        // incense no longer puts the torch out (fix 490)
-        if (obj != null && usingItem != null
-            && (TryIncenseBurnInteraction(usingItem, obj) || TryCombineHeldOilWithPaperdollLight(obj) || TryPaperdollRecipe(obj)))
+        // a shoulder or the shield hand, as a cell of the pack
+        if (IsHoldingSlot(slotIndex))
         {
+            RunShortPrimaryRelease(Place.Slot(slotIndex));
             return;
         }
 
-        if (obj != null)
-        {
-            if (obj is LightSource ls)
-            {
-                if (!CanCraftInInventory())
-                {
-                    return;
-                }
-
-                if (ls.IsLit())
-                {
-                    ls.SetLit(false);
-                }
-                else
-                {
-                    obj.InventoryLook();
-                }
-            }
-            else
-            {
-                obj.InventoryLook();
-            }
-        }
+        invSlotContents[slotIndex]?.InventoryLook();
     }
 
     /// <summary>Unequip into main stuff list (gamepad Y).</summary>
@@ -2944,20 +3035,27 @@ public class Inventory : MonoBehaviour
     {
         skipTradeHowManyOnNextFloatingDrop = false;
         UUObject obj = invSlotContents[slotIndex];
-        if (obj == null)
+        // a bag open in the panel is not taken up, as the pack cannot take up the bag it shows
+        if (obj == null || stack.Contains(obj))
             return;
 
-        // a lit light taken off is snuffed, and its sound is the one heard: the move's would cover it
+        // a pile held there asks How many?, as one in the pack (CompleteMoveStuffMouseAfterHowMany())
+        if (obj.quantity > 1)
+        {
+            HowMany.sHowMany.howMany = 1;
+            HowMany.AskHowMany(EHowManyReason.MoveStuffMouse, obj);
+            return;
+        }
+
+        // a lit light taken off is snuffed, and its sound is the one heard: the move's would cover it. What is only
+        // held there comes off silently, as from the pack.
         bool snuffed = obj is LightSource light && light.IsLit();
-        obj.Unequip();
-        if (!snuffed)
+        bool acts = ActsInSlot(obj, slotIndex);
+        RemoveAt(Place.Slot(slotIndex));
+        if (acts && !snuffed)
         {
             Utils.PlayClip2d(unequip);
         }
-
-        invSlotContents[slotIndex] = null;
-        if (obj is WeaponBase)
-            fist.Equip();
 
         usingItem = null;
         mouseCursorCarriedPortable = obj;
@@ -2970,6 +3068,11 @@ public class Inventory : MonoBehaviour
 
     private void UpdatePaperdoll()
     {
+        if (IsGamepadStuffYChargeBlockingNavigation())
+        {
+            return;
+        }
+
         if (ShouldInventoryMoveRepeat(ref invMoveNextFireLeft, InvMoveLeftHeld(), InvMoveLeftPressedThisFrame()))
         {
             // The weight in hand sits just left of the right ring, as the carry weight sits right of the left one,
@@ -3034,14 +3137,18 @@ public class Inventory : MonoBehaviour
                 currentArea = EInventoryArea.Stuff;
             }
         }
-        else if (GameActions.PadInventory.SecondaryUse.WasPressedThisFrame())
+        else if (aPressedTime >= 0.2f && IsHoldingSlot(equipSlot))
         {
-            RunPaperdollUnequipToStuffList(equipSlot);
+            // a held A takes up what a shoulder or the shield hand holds, as in the pack (the Y is
+            // UpdateGamepadStuffYUseChargeState()'s, there for both)
+            TakeUpWithPad(invSlotContents[equipSlot]);
         }
         else if (GameActions.PadInventory.Select.WasReleasedThisFrame() && aPressedTime < 0.2f)
         {
-            // Name Enchantment readied on the pad names the item worn there (mod 800)
-            if (!(Magic.sMagic != null && Magic.sMagic.TryFinalizePadPrimedSpellOnItem(invSlotContents[equipSlot])))
+            // Name Enchantment readied on the pad names the item worn there (mod 800); a bag opens instead, as in the pack
+            UUObject picked = invSlotContents[equipSlot];
+            bool bag = picked != null && picked.getClass == UUObject.EClass.Containers;
+            if (bag || !(Magic.sMagic != null && Magic.sMagic.TryFinalizePadPrimedSpellOnItem(picked)))
             {
                 RunPaperdollShortPrimaryReleaseAtSlot(equipSlot);
             }
@@ -3209,18 +3316,24 @@ public class Inventory : MonoBehaviour
     {
         // need to split out into stack and single object, so we can destroy the single object.
         // add the single object immediately after the stack in the current list, so that if it's
-        // replaced, it's next to the stack
+        // replaced, it's next to the stack; off a pile held on the paperdoll, at the end of the list
         UUObject splitObj = LevelLoader.CreateObjectOfType(obj.type);
         CopyPeeledStackProperties(obj, splitObj);
         // Initialize name and inventory-related properties for the peeled-off item
         splitObj.PostLoadInitialize();
         --obj.quantity;
+        if (IsInEquipmentSlot(obj))
+        {
+            GetCurrentListInternal().Add(splitObj);
+            return splitObj;
+        }
+
         ++index;
         GetCurrentListInternal().Insert(index, splitObj);
         return splitObj;
     }
 
-    /// <summary>Clears combine "held" item; refloats to mouse cursor when not in any list (mouse drag path).</summary>
+    /// <summary>Clears combine "held" item; refloats to mouse cursor when not in its place (mouse drag path).</summary>
     private void NormalizeUnusedCombineHeldItem(bool playFailSound)
     {
         if (usingItem == null)
@@ -3233,7 +3346,7 @@ public class Inventory : MonoBehaviour
             Utils.PlayClip2d(fail);
         }
 
-        if (FindObjectInInventory(usingItem) == null)
+        if (!Carries(usingItem))
         {
             mouseCursorCarriedPortable = usingItem;
         }
@@ -3241,24 +3354,26 @@ public class Inventory : MonoBehaviour
         usingItem = null;
     }
 
-    /// <param name="swapWhenUnused">An item held on the mouse pointer, put down on a pack item it neither joins nor
-    /// combines with, takes that item's place, and the item there comes onto the pointer (TrySwapFloatingWithListItem()).</param>
-    private void TryCombineObjects(bool swapWhenUnused = false)
+    /// <summary>The held item on the item in <paramref name="target"/>, a cell of the open list or a holding slot: it burns,
+    /// combines by CMB.DAT, joins it, or is used on it (UUObject.TryCombine()). The original tries the table on any occupied
+    /// slot, the paperdoll's too (UW.EXE 0x7b2bb, AddToOccupiedSlot, INVPANEL.C).</summary>
+    /// <param name="swapWhenUnused">The held item, put down on an item it neither joins nor combines with, takes that item's
+    /// place, and the item there comes into the place it leaves (TrySwapHeldWith()).</param>
+    private void TryCombineObjects(Place target, bool swapWhenUnused = false)
     {
-        List<UUObject> currentList = GetCurrentListInternal();
+        UUObject onto = ItemAt(target);
 
-        if (index < currentList.Count && currentList[index] != null && usingItem != null
-            && TryIncenseBurnInteraction(usingItem, currentList[index]))
+        if (onto != null && usingItem != null && TryIncenseBurnInteraction(usingItem, onto))
         {
             return;
         }
 
-        // cmb.dat recipes, with one held ingredient. Asked of the object itself, not of the last How many? answer,
-        // which a pile taken earlier may have left above 1 (fix 491): the original refuses a pile on either side
-        // (UW.EXE 0x6e156, ObjsBeCombinable, COMBINE.C); a pile in the pack is peeled below, the remake's.
-        if (usingItem.quantity == 1)
+        // cmb.dat recipes, with one held ingredient. Asked of the objects themselves, not of the last How many? answer
+        // (fix 491). The original refuses a pile on either side (UW.EXE 0x6e156, ObjsBeCombinable, COMBINE.C); here one
+        // of a pile is used, the rest staying, the remake's: of the pile put on since ever, of the pile held since 10
+        // December 2026 (the user's test ak.: a pile of corn on the lit torch makes popcorn, as it did on the paperdoll).
         {
-            UUObject obj1 = currentList[index];
+            UUObject obj1 = onto;
             UUObject obj2 = usingItem;
             ObjectCombination comb = CombineObjects.FindCombination(obj1, obj2);
             if (comb != null)
@@ -3272,16 +3387,17 @@ public class Inventory : MonoBehaviour
                 if (obj1.quantity > 1 && (comb.Object1Destroyed() || obj1.type == EObjectType.BlockOfIncense))
                 {
                     obj1 = Split(obj1);
+                    target = PlaceOf(obj1);
                 }
-                if (obj2.quantity > 1 && (comb.Object2Destroyed() || obj2.type == EObjectType.BlockOfIncense))
+                bool heldPile = obj2.quantity > 1 && (comb.Object2Destroyed() || obj2.type == EObjectType.BlockOfIncense);
+                if (heldPile)
                 {
+                    // one off the held pile, in no list; the rest stays held
                     UUObject obj = LevelLoader.CreateObjectOfType(obj2.type);
                     CopyPeeledStackProperties(obj2, obj);
                     // Mirror Split(obj1): peeled single needs name strings (GetLookName, etc.)
                     obj.PostLoadInitialize();
                     --obj2.quantity;
-                    List<UUObject> obj2List = FindObjectInInventory(obj2);
-                    obj2List.Add(obj);
                     obj2 = obj;
                 }
                 if (obj1.type == EObjectType.BlockOfIncense || obj2.type == EObjectType.BlockOfIncense)
@@ -3302,13 +3418,13 @@ public class Inventory : MonoBehaviour
                     }
 
                     (obj2 as Incense).TryBurn();
-                    if (Utils.CanSleepHere())
+                    if (Utils.CanSleepHere() && !heldPile)
                     {
                         usingItem = null;
                     }
                     else
                     {
-                        NormalizeUnusedCombineHeldItem(true);
+                        NormalizeUnusedCombineHeldItem(!heldPile);
                     }
 
                     return;
@@ -3332,17 +3448,29 @@ public class Inventory : MonoBehaviour
                 if (comb.Object1Destroyed() && comb.Object2Destroyed())
                 {
                     // destroy both
-                    // replace list item with result
+                    // replace list item with result (in a slot, the slot's: AddToOccupiedSlot)
                     // remove using item from inventory
-                    currentList[index] = result;
+                    SetItemAt(target, result);
                     Utils.DestroyItem(obj1);
                     Utils.DestroyItem(obj2);
-                    usingItem = null;
+                    if (heldPile)
+                    {
+                        NormalizeUnusedCombineHeldItem(false);
+                    }
+                    else
+                    {
+                        usingItem = null;
+                    }
                 }
                 else if (comb.Object1Destroyed()) // list item destroyed
                 {
-                    currentList[index] = result;
+                    SetItemAt(target, result);
                     Utils.DestroyItem(obj1);
+                }
+                else if (heldPile)
+                {
+                    Utils.DestroyItem(obj2);
+                    PutProductBesideHeldPile(result);
                 }
                 else
                 {
@@ -3360,28 +3488,29 @@ public class Inventory : MonoBehaviour
         // Before the custom combinations, which are never between two objects of one type: in a conversation their
         // refusal below read a How many? answer of 1 left by the last pile taken, and a coin taken off the trade
         // table would not join its pile in the pack until the conversation was over.
-        if (currentList[index].type == usingItem.type && usingItem.stackable && usingItem != currentList[index])
+        // not onto one that acts in a slot, as a lit torch on a shoulder: what acts there goes one at a time
+        if (onto.type == usingItem.type && usingItem.stackable && usingItem != onto && !(target.IsSlot && ActsInSlot(onto, target.slot)))
         {
             // all of it, or of a pile picked up with A on the pad the how many's part (PadHeldPart())
             int padPart = PadHeldPart(usingItem);
             int howMany = padPart > 0 ? padPart : usingItem.quantity;
-            UUObject openBag = GetCurrentContainerInternal();
+            UUObject openBag = target.IsSlot ? null : GetCurrentContainerInternal();
             UUObject full = openBag != null ? ContainerTooFull(openBag, usingItem, usingItem.carryWeight * howMany) : null;
             if (full != null)
             {
                 Messages.Add($"The {full.singularName} is too full.");
                 Utils.PlayClip2d(fail);
-                if (FindObjectInInventory(usingItem) == null)
+                if (!Carries(usingItem))
                 {
                     mouseCursorCarriedPortable = usingItem;
                 }
 
                 usingItem = null;
             }
-            else if (CanJoinStack(currentList[index], usingItem, howMany))
+            else if (CanJoinStack(onto, usingItem, howMany))
             {
                 Utils.PlayClip2d(combine);
-                JoinStack(currentList[index], usingItem, howMany);
+                JoinStack(onto, usingItem, howMany);
                 if (howMany == usingItem.quantity)
                 {
                     Utils.DestroyItem(usingItem);
@@ -3391,14 +3520,14 @@ public class Inventory : MonoBehaviour
                     usingItem.quantity -= howMany;
                 }
             }
-            else if (swapWhenUnused && TrySwapFloatingWithListItem())
+            else if (swapWhenUnused && TrySwapHeldWith(target))
             {
                 return;
             }
             else
             {
                 Utils.PlayClip2d(fail);
-                if (FindObjectInInventory(usingItem) == null)
+                if (!Carries(usingItem))
                 {
                     mouseCursorCarriedPortable = usingItem;
                 }
@@ -3413,7 +3542,7 @@ public class Inventory : MonoBehaviour
         if (!CanCraftInInventory())
         {
             // the oil flask is the one custom combination, refused in a conversation; anything else swaps
-            if (swapWhenUnused && usingItem is not OilFlask && TrySwapFloatingWithListItem())
+            if (swapWhenUnused && usingItem is not OilFlask && TrySwapHeldWith(target))
             {
                 return;
             }
@@ -3424,10 +3553,10 @@ public class Inventory : MonoBehaviour
                 return;
             }
         }
-        else if (usingItem.TryCombine(currentList[index]))
+        else if (usingItem.TryCombine(onto))
         {
             // Partial consume left a cursor-held stack (e.g. multi oil flask); keep it on the mouse.
-            if (usingItem != null && FindObjectInInventory(usingItem) == null)
+            if (usingItem != null && !Carries(usingItem))
             {
                 mouseCursorCarriedPortable = usingItem;
             }
@@ -3435,12 +3564,12 @@ public class Inventory : MonoBehaviour
             return;
         }
 
-        if (swapWhenUnused && (CanCraftInInventory() || usingItem is not OilFlask) && TrySwapFloatingWithListItem())
+        if (swapWhenUnused && (CanCraftInInventory() || usingItem is not OilFlask) && TrySwapHeldWith(target))
         {
             return;
         }
 
-        if (currentList[index].type == EObjectType.Torch)
+        if (onto.type == EObjectType.Torch)
         {
             Messages.Add(1, 132); // no effect
             NormalizeUnusedCombineHeldItem(false);
@@ -3451,56 +3580,116 @@ public class Inventory : MonoBehaviour
     }
 
     /// <summary>
-    /// The held item (<see cref="usingItem"/>, off the mouse pointer and in no list) takes the place of the list item at
-    /// <see cref="index"/>, and that item comes onto the pointer whole: the original swaps an item put down on another it
-    /// does not join, combine with or go into (UW.EXE 0x7b2bb (AddToOccupiedSlot, INVPANEL.C)). In an open container only
-    /// if the container takes the held item, else nothing changes and the refusal is told (UW.EXE 0x77f59 (SwapItemsInBag,
-    /// BAGS.C)). False when there is nothing to swap, and the caller refuses as before.
+    /// The product of one taken off a held pile, the pile used up by the recipe: on the mouse's cursor, the rest of the
+    /// pile going into the open list; held on the pad, it joins a pile of its kind in the rest's list or goes beside the
+    /// rest, into the open list for a rest held on the paperdoll. As the paperdoll did before (fix 490).
     /// </summary>
-    private bool TrySwapFloatingWithListItem()
+    private void PutProductBesideHeldPile(UUObject result)
     {
-        List<UUObject> currentList = GetCurrentListInternal();
+        UUObject rest = usingItem;
+        Place restPlace = PlaceOf(rest);
+        usingItem = null;
+        if (restPlace.IsNone)
+        {
+            GetCurrentListInternal().Add(rest);
+            mouseCursorCarriedPortable = result;
+            return;
+        }
+
+        List<UUObject> list = restPlace.IsSlot ? GetCurrentListInternal() : restPlace.list;
+        if (!TryJoinStackIn(list, result))
+        {
+            list.Insert(restPlace.IsSlot ? list.Count : restPlace.index + 1, result);
+        }
+    }
+
+    /// <summary>
+    /// The held item takes the place of the item in <paramref name="target"/>, and that item comes into the place the held
+    /// one leaves: onto the mouse's cursor, or, of the pad's whole item, into its cell or slot (the pad's swap, the user's
+    /// rule of 10 December 2026; a part of a pile held is not swapped). The original swaps an item put down on another it
+    /// does not join, combine with or go into (UW.EXE 0x7b2bb (AddToOccupiedSlot, INVPANEL.C)). Into or out of a bag only if
+    /// the bag takes what comes in, else nothing changes and the refusal is told (UW.EXE 0x77f59 (SwapItemsInBag, BAGS.C)).
+    /// What leaves a slot stops acting there and what comes starts (SetItemAt()). False when there is nothing to swap, and
+    /// the caller refuses as before.
+    /// </summary>
+    private bool TrySwapHeldWith(Place target)
+    {
         UUObject held = usingItem;
-        if (held == null || index < 0 || index >= currentList.Count || currentList[index] == null
-            || currentList[index] == held || FindObjectInInventory(held) != null)
+        UUObject old = ItemAt(target);
+        if (held == null || old == null || old == held)
         {
             return false;
         }
 
-        if (!TryValidateFloatingPlaceIntoOpenContainer(held, currentList))
+        Place from = PlaceOf(held);
+        int part = PadHeldPart(held);
+        // nor a pile into a slot it would act in: what acts there goes one at a time (PutHeldDown())
+        if (!from.IsNone && part > 0 && part < held.quantity
+            || from.IsSlot && old.quantity > 1 && ActsInSlot(old, from.slot))
+        {
+            return false;
+        }
+
+        UUObject fromBag = from.IsSlot || from.IsNone ? null : FindContainerOf(held);
+        if (!target.IsSlot && !TryValidateFloatingPlaceIntoOpenContainer(held, target.list)
+            || fromBag != null && !(target.list == from.list || ValidatePutUsingItemInContainer(fromBag, old)))
         {
             // ValidatePutUsingItemInContainer() has said why and played the refusal
-            mouseCursorCarriedPortable = held;
-            usingItem = null;
+            KeepHeld();
             return true;
         }
 
-        UUObject old = currentList[index];
-        currentList[index] = held;
-        usingItem = null;
-        mouseCursorCarriedPortable = old;
-        currentArea = EInventoryArea.Stuff;
-        if (GetCurrentContainerInternal()?.type == EObjectType.RuneBag && held is RuneStone)
+        // one off a pile that acts in the slot, as one is worn (DoEquipFromWorldPickup()): the rest goes into the pack
+        // from the cursor, or stays in its place, and what was in the slot into the open list
+        if (target.IsSlot && held.quantity > 1 && ActsInSlot(held, target.slot))
         {
-            Magic.AddRunestone(held.type);
-            RuneStone.PlayStowSound(held);
+            UUObject one = LevelLoader.CreateObjectOfType(held.type);
+            CopyPeeledStackProperties(held, one);
+            one.PostLoadInitialize();
+            --held.quantity;
+            usingItem = null;
+            if (from.IsNone)
+                AddRecursive(held);
+            SetItemAt(target, one);
+            if (from.IsNone)
+                mouseCursorCarriedPortable = old;
+            else
+                GetCurrentListInternal().Add(old);
+            NotePutDown(one, target);
+            return true;
+        }
+
+        // off its own place first, so that a light moved from one slot to another is lit again where it lands
+        if (!from.IsNone)
+            SetItemAt(from, null);
+        SetItemAt(target, held);
+        if (!from.IsNone)
+            SetItemAt(from, old);
+
+        usingItem = null;
+        if (from.IsNone)
+        {
+            mouseCursorCarriedPortable = old;
+            currentArea = EInventoryArea.Stuff;
         }
         else
         {
-            Utils.PlayClip2d(place);
+            HowMany.sHowMany.howMany = 1;
         }
 
+        NotePutDown(held, target);
         return true;
     }
 
     private static bool IsRuneBagDirectStowTarget(UUObject container, UUObject carried) =>
         container != null && container.type == EObjectType.RuneBag && carried is RuneStone;
 
+    /// <summary>Whether a right click, or the pad's Y, stores the held item in the bag; a rune in the rune bag too.</summary>
     private bool CanMouseStoreCarriedInContainer(UUObject container, UUObject carried) =>
         container != null
         && carried != null
+        && container != carried
         && container.getClass == UUObject.EClass.Containers
-        && !IsRuneBagDirectStowTarget(container, carried)
         && ValidatePutUsingItemInContainer(container, carried, playFeedback: false);
 
     /// <summary>When viewing container contents, block placing a new item that fails container rules.</summary>
@@ -3610,24 +3799,18 @@ public class Inventory : MonoBehaviour
         return true;
     }
 
-    private void TryPutUsingItemInContainer(bool skipValidation = false)
+    /// <summary>The held item stored in a closed bag, in a cell of the pack or a holding slot, out of the place it was in.</summary>
+    private void TryPutUsingItemInContainer(UUObject targetContainer, bool skipValidation = false)
     {
-        List<UUObject> currentList = GetCurrentListInternal();
-        UUObject targetContainer = currentList[index];
-
         if (!skipValidation && !ValidatePutUsingItemInContainer(targetContainer, usingItem))
             return;
 
         // --- IF ALL CHECKS PASS, MOVE THE ITEM ---
         
-        // Find the using item, place in new container then remove from old container
-        List<UUObject> sourceContainer = FindObjectInInventoryRecursive(inventory, usingItem);
+        targetContainer.contents ??= new List<UUObject>();
         // Cursor-held / peeled items use their quantity; gamepad MoveStuff partial deposit uses HowMany while stack stays in list.
-        int howMany = usingItem.quantity;
-        if (sourceContainer != null && usingItem.stackable)
-        {
-            howMany = Mathf.Clamp(HowMany.sHowMany.howMany, 1, usingItem.quantity);
-        }
+        int part = PadHeldPart(usingItem);
+        int howMany = part > 0 ? part : usingItem.quantity;
 
         // A stack put into a closed container joins the same stack inside, as it does when it is
         // dropped on that stack with the container open.
@@ -3660,11 +3843,11 @@ public class Inventory : MonoBehaviour
         }
         else
         {
+            // out of its place first: a search from the pack could find it in the bag it goes into
+            UUObject moving = usingItem;
+            RemoveItemFromInventory(moving);
+            usingItem = moving;
             targetContainer.contents.Add(usingItem);
-            if (sourceContainer != null)
-            {
-                sourceContainer.Remove(usingItem);
-            }
             if (targetContainer.type == EObjectType.RuneBag && usingItem is RuneStone)
             {
                 Magic.AddRunestone(usingItem.type);
@@ -3691,36 +3874,24 @@ public class Inventory : MonoBehaviour
     public static int[] playerTradeIndices = { 2, 3, 6, 7 };
 
     /// <summary>
-    /// <paramref name="obj"/>, an item of the open list, offered on the trade table: what a right click on a pile asks
-    /// How many? for. The selection is pointed at it first, since the box is answered later, when the selection is the
-    /// item last clicked or dragged, or none.
+    /// <paramref name="obj"/>, an item of the open list or of a slot, offered on the trade table: what a right click on a
+    /// pile asks How many? for, answered later.
     /// </summary>
     public void PutInTradeTray(UUObject obj)
     {
-        int at = GetCurrentListInternal().IndexOf(obj);
-        if (at < 0)
+        Place p = PlaceOf(obj);
+        if (!p.IsNone)
         {
-            return;
-        }
-
-        int savedIndex = index;
-        index = at;
-        try
-        {
-            TryPutSelectionInTradeTray();
-        }
-        finally
-        {
-            index = savedIndex;
+            PutInTradeTray(p);
         }
     }
 
-    public void TryPutSelectionInTradeTray()
+    /// <summary>The item in a place offered on the trade table, the How many?'s part of a pile; it leaves its place only whole.</summary>
+    private void PutInTradeTray(Place p)
     {
-        List<UUObject> currentList = GetCurrentListInternal();
-        if (index >= 0 && index < currentList.Count)
+        if (!p.IsNone)
         {
-            UUObject obj = currentList[index];
+            UUObject obj = ItemAt(p);
             if (obj != null)
             {
                 // first try to stack with item in trade tray
@@ -3772,7 +3943,7 @@ public class Inventory : MonoBehaviour
                             else
                             {
                                 tradeSlots[i] = obj;
-                                currentList.RemoveAt(index);
+                                RemoveAt(p);
                             }
                             tradeSlotSelected[i] = true;
                             usingItem = null;
@@ -3929,66 +4100,30 @@ public class Inventory : MonoBehaviour
 
     private void RunStuffShortPrimaryRelease()
     {
+        RunShortPrimaryRelease(CellAt(index));
+    }
+
+    /// <summary>
+    /// The pad's A let go at once, or the mouse's left click, on a place, a cell of the open list or a holding slot: with
+    /// an item held on the pad it is put down there (PutHeldAt()); else a bag opens, a lit light is put out, and anything
+    /// else is looked at (UUObject.InventoryLook()).
+    /// </summary>
+    private void RunShortPrimaryRelease(Place p)
+    {
         if (mouseCursorCarriedPortable != null)
             return;
 
-        List<UUObject> currentList = GetCurrentListInternal();
-        if (index < currentList.Count && currentList[index] != null
-            && currentList[index].getClass == UUObject.EClass.Containers)
+        UUObject obj = ItemAt(p);
+        if (usingItem != null)
         {
-            // try putting item on itself
-            if (usingItem == currentList[index])
-            {
-                usingItem = null;
-                Utils.PlayClip2d(fail);
-            }
-
-            if (currentList[index].contents == null)
-            {
-                currentList[index].contents = new();
-            }
-
-            if (usingItem != null)
-            {
-                TryPutUsingItemInContainer();
-            }
-            else
-            {
-                OpenContainer(currentList[index]);
-            }
+            PutHeldAt(p);
         }
-        else if (index < currentList.Count && currentList[index] != null && usingItem != null)
+        else if (obj != null && obj.getClass == UUObject.EClass.Containers)
         {
-            TryCombineObjects();
+            OpenBagAt(p, obj);
         }
-        else if (usingItem != null && index == currentList.Count)
+        else if (obj != null)
         {
-            if (!TryValidateFloatingPlaceIntoOpenContainer(usingItem, currentList))
-            {
-                return;
-            }
-
-            // Part of a pile, the how many's answer: it goes to the free slot as a pile of its own, and the rest stays
-            // where it was, as the mouse's drag does (CompleteMoveStuffMouseAfterHowMany()). Before, the whole pile went.
-            int part = PadHeldPart(usingItem);
-            if (part > 0 && part < usingItem.quantity)
-            {
-                UUObject peeled = LevelLoader.CreateObjectOfType(usingItem.type);
-                CopyPeeledStackProperties(usingItem, peeled);
-                peeled.quantity = part;
-                peeled.PostLoadInitialize();
-                usingItem.quantity -= part;
-                currentList.Add(peeled);
-                Utils.PlayClip2d(place);
-                usingItem = null;
-                return;
-            }
-
-            FinishDropIntoOpenContainer(usingItem, currentList);
-        }
-        else if (index < currentList.Count && currentList[index] != null)
-        {
-            UUObject obj = currentList[index];
             if (obj is LightSource ls)
             {
                 if (!CanCraftInInventory())
@@ -4014,8 +4149,16 @@ public class Inventory : MonoBehaviour
 
     private void RunStuffDragPickupFromSelection()
     {
-        UUObject obj = GetCurrentItemInternal();
-        if (obj == null)
+        TakeUpWithPad(GetCurrentItemInternal());
+    }
+
+    /// <summary>
+    /// The pad's held A on an item, of the pack or of a holding slot: it is taken up, staying in its place until it is put
+    /// down, a pile asking How many? first. A bag open in the panel is not taken up.
+    /// </summary>
+    private void TakeUpWithPad(UUObject obj)
+    {
+        if (obj == null || stack.Contains(obj))
             return;
         HowMany.sHowMany.howMany = 1;
         if (obj.quantity > 1)
@@ -4059,14 +4202,15 @@ public class Inventory : MonoBehaviour
             return;
         }
 
-        List<UUObject> list = GetCurrentListInternal();
-        int idx = list.IndexOf(stackItem);
-        if (idx < 0)
+        // a pile of the open list, or held on a shoulder or in the shield hand
+        Place from = PlaceOf(stackItem);
+        if (from.IsNone)
             return;
 
+        List<UUObject> list = GetCurrentListInternal();
         if (takeQty >= stackItem.quantity)
         {
-            list.RemoveAt(idx);
+            RemoveAt(from);
             mouseCursorCarriedPortable = stackItem;
         }
         else
@@ -4114,13 +4258,30 @@ public class Inventory : MonoBehaviour
 
     private void ClearGamepadStuffYUseChargeState()
     {
-        gamepadYUseChargeIndex = -1;
+        gamepadYUseChargePlace = Place.None;
         gamepadYUseChargeNormalized = 0f;
     }
 
+    /// <summary>The place the pad's cursor is on: a cell of the open list, a slot of the paperdoll, or None.</summary>
+    private Place PadSelectedPlace()
+    {
+        return currentArea switch
+        {
+            EInventoryArea.Stuff => CellAt(index),
+            EInventoryArea.Paperdoll => Place.Slot(equipSlot),
+            _ => Place.None,
+        };
+    }
+
+    /// <summary>
+    /// The pad's Y, on a cell of the pack or a slot of the paperdoll. With an item held, on a bag, it stores it at once, as
+    /// the mouse's right click does (fix 673). On what is worn it takes it off at once, as before. Else the use waits for a
+    /// hold of half a second, its ring filling (in a conversation it trades at once).
+    /// </summary>
     private void UpdateGamepadStuffYUseChargeState()
     {
-        if (currentArea != EInventoryArea.Stuff)
+        Place here = PadSelectedPlace();
+        if (here.IsNone)
         {
             ClearGamepadStuffYUseChargeState();
             gamepadYUseAwaitingRelease = false;
@@ -4134,8 +4295,6 @@ public class Inventory : MonoBehaviour
             return;
         }
 
-        List<UUObject> currentList = GetCurrentListInternal();
-
         // a Y let go where the pack did not see it - in the magic panel its hold on the rune bag opened - ends the wait
         // too, or the next hold did nothing (fix 471)
         if (GameActions.PadInventory.SecondaryUse.WasReleasedThisFrame()
@@ -4146,20 +4305,33 @@ public class Inventory : MonoBehaviour
             return;
         }
 
+        UUObject obj = ItemAt(here);
         if (GameActions.PadInventory.SecondaryUse.WasPressedThisFrame())
         {
-            if (!gamepadYUseAwaitingRelease
-                && index >= 0 && index < currentList.Count && currentList[index] != null
-                && TryGetStuffSecondaryUseHint(currentList[index], hoverPaperdoll: false, out _))
+            if (usingItem != null && obj != null && obj != usingItem && obj.getClass == UUObject.EClass.Containers)
+            {
+                TryPutUsingItemInContainer(obj);
+                ClearGamepadStuffYUseChargeState();
+                return;
+            }
+
+            if (here.IsSlot && WornInSlot(obj, here.slot))
+            {
+                RunUseAt(here);
+                ClearGamepadStuffYUseChargeState();
+                return;
+            }
+
+            if (!gamepadYUseAwaitingRelease && obj != null && TryGetUseHint(here, out _))
             {
                 if (Conversations.runningConversation != null)
                 {
-                    RunStuffYButtonActionAtIndex(currentList, index);
+                    RunUseAt(here);
                     ClearGamepadStuffYUseChargeState();
                     return;
                 }
 
-                gamepadYUseChargeIndex = index;
+                gamepadYUseChargePlace = here;
                 gamepadYUseChargeNormalized = 0f;
             }
             else
@@ -4170,12 +4342,9 @@ public class Inventory : MonoBehaviour
             return;
         }
 
-        if (GameActions.PadInventory.SecondaryUse.IsPressed() && gamepadYUseChargeIndex >= 0)
+        if (GameActions.PadInventory.SecondaryUse.IsPressed() && !gamepadYUseChargePlace.IsNone)
         {
-            if (index != gamepadYUseChargeIndex
-                || index < 0
-                || index >= currentList.Count
-                || currentList[index] == null)
+            if (!here.Equals(gamepadYUseChargePlace) || obj == null)
             {
                 ClearGamepadStuffYUseChargeState();
             }
@@ -4185,7 +4354,7 @@ public class Inventory : MonoBehaviour
                 if (gamepadYUseChargeNormalized >= 1f)
                 {
                     gamepadYUseChargeNormalized = 1f;
-                    RunStuffYButtonActionAtIndex(currentList, index);
+                    RunUseAt(here);
                     ClearGamepadStuffYUseChargeState();
                     gamepadYUseAwaitingRelease = true;
                 }
@@ -4204,16 +4373,13 @@ public class Inventory : MonoBehaviour
             return false;
         }
 
-        if (gamepadYUseChargeIndex < 0)
+        if (gamepadYUseChargePlace.IsNone)
         {
             return false;
         }
 
-        List<UUObject> currentList = GetCurrentListInternal();
-        return index == gamepadYUseChargeIndex
-            && index >= 0
-            && index < currentList.Count
-            && currentList[index] != null;
+        Place here = PadSelectedPlace();
+        return here.Equals(gamepadYUseChargePlace) && ItemAt(here) != null;
     }
 
     private void UpdateStuff()
@@ -4343,30 +4509,39 @@ public class Inventory : MonoBehaviour
             return false;
 
         float panelLeft = UiScale.Width - invPosition;
+        int cellIdx = -1;
+        UUObject container;
         if (TryGetPaperdollSlotUnderMouse(guiMouse, panelLeft, out int overlapPdSlot, out _)
             && overlapPdSlot >= 0 && overlapPdSlot < invSlotContents.Length
             && invSlotContents[overlapPdSlot] != null)
-            return false;
+        {
+            // a bag held on a shoulder or in the shield hand stores as one in the pack
+            if (!IsHoldingSlot(overlapPdSlot))
+                return false;
+            container = invSlotContents[overlapPdSlot];
+        }
+        else
+        {
+            if (!TryGetStuffGridCellListIndex(guiMouse, panelLeft, out cellIdx))
+                return false;
 
-        if (!TryGetStuffGridCellListIndex(guiMouse, panelLeft, out int cellIdx))
-            return false;
+            List<UUObject> list = GetCurrentListInternal();
+            if (cellIdx < 0 || cellIdx >= list.Count || list[cellIdx] == null)
+                return false;
 
-        List<UUObject> list = GetCurrentListInternal();
-        if (cellIdx < 0 || cellIdx >= list.Count || list[cellIdx] == null)
-            return false;
+            container = list[cellIdx];
+        }
 
-        UUObject container = list[cellIdx];
         if (container.getClass != UUObject.EClass.Containers)
             return false;
         if (container == mouseCursorCarriedPortable)
-            return false;
-        if (IsRuneBagDirectStowTarget(container, mouseCursorCarriedPortable))
             return false;
 
         UUObject carried = mouseCursorCarriedPortable;
         usingItem = carried;
         mouseCursorCarriedPortable = null;
-        index = cellIdx;
+        if (cellIdx >= 0)
+            index = cellIdx;
         currentArea = EInventoryArea.Stuff;
 
         if (!ValidatePutUsingItemInContainer(container, usingItem))
@@ -4376,7 +4551,7 @@ public class Inventory : MonoBehaviour
             return false;
         }
 
-        TryPutUsingItemInContainer(skipValidation: true);
+        TryPutUsingItemInContainer(container, skipValidation: true);
         if (usingItem != null)
         {
             mouseCursorCarriedPortable = usingItem;
@@ -4402,7 +4577,13 @@ public class Inventory : MonoBehaviour
             && pdSlot >= 0 && pdSlot < invSlotContents.Length
             && invSlotContents[pdSlot] != null)
         {
-            RunPaperdollUnequipToStuffList(pdSlot);
+            // what is worn comes off, a light burning there is lit or put out; what a shoulder or the shield hand only
+            // holds is used as in the pack
+            Place slot = Place.Slot(pdSlot);
+            if (ActsInSlot(invSlotContents[pdSlot], pdSlot) || invSlotContents[pdSlot].SupportsStuffGridMouseSecondaryUse)
+            {
+                RunUseAt(slot);
+            }
             return;
         }
 
@@ -4417,13 +4598,13 @@ public class Inventory : MonoBehaviour
                     return;
                 }
 
-                RunStuffYButtonActionAtIndex(list, cellIdx);
+                RunUseAt(Place.Cell(list, cellIdx));
             }
         }
     }
 
     /// <summary>
-    /// Mouse on stuff grid: LMB = gamepad A tap; RMB = gamepad Y (<see cref="RunStuffYButtonActionAtIndex"/>); drag past threshold = pick up portable.
+    /// Mouse on stuff grid: LMB = gamepad A tap; RMB = gamepad Y (<see cref="RunUseAt"/>); drag past threshold = pick up portable.
     /// </summary>
     private void UpdateStuffMouseInteraction(float invPosition, bool swallowPrimaryPressForFloatingPlace = false)
     {
@@ -4845,6 +5026,15 @@ public class Inventory : MonoBehaviour
 
                 if (handleMouseInventoryInput)
                 {
+                    // any press of the mouse lets go of an item held on the pad, which lies in its place: the mouse's
+                    // ways take an item held for one on the cursor
+                    if ((Mouse.current.leftButton.wasPressedThisFrame || Mouse.current.rightButton.wasPressedThisFrame)
+                        && usingItem != null && mouseCursorCarriedPortable == null && Carries(usingItem))
+                    {
+                        usingItem = null;
+                        HowMany.sHowMany.howMany = 1;
+                    }
+
                     bool swallowPrimaryPress = Mouse.current.leftButton.wasPressedThisFrame
                         && suppressInventoryMouseArmAfterFloatingPlace;
                     if (swallowPrimaryPress)
@@ -4919,17 +5109,18 @@ public class Inventory : MonoBehaviour
             holdTime -= Time.unscaledDeltaTime;
 
         // not under the pack's own how-many box and yes/no question, which take the pad's buttons (fix 459)
-        if (exploringInventory && currentArea == EInventoryArea.Stuff && Conversations.runningConversation == null
+        if (exploringInventory && (currentArea == EInventoryArea.Stuff || currentArea == EInventoryArea.Paperdoll)
+            && Conversations.runningConversation == null
             && !IsInventoryModalUiBlocking(PlayerObject.Player) && !padButtonsHeldFromBefore)
         {
             if (GameActions.PadInventory.Throw.WasPressedThisFrame())
             {
                 throwTime = 0.0f;
-                throwItem = GetCurrentItem();
+                throwItem = PadThrowTarget();
             }
             else if (GameActions.PadInventory.Throw.WasReleasedThisFrame())
             {
-                if (throwItem != null && throwItem == GetCurrentItem() && throwTime > 0.0f)
+                if (throwItem != null && throwItem == PadThrowTarget() && throwTime > 0.0f)
                 {
                     throwForce = throwTime;
                     if (throwItem.quantity > 1)
@@ -4943,7 +5134,7 @@ public class Inventory : MonoBehaviour
                     }
                 }
             }
-            else if (GameActions.PadInventory.Throw.IsPressed() && throwItem != null && throwItem == GetCurrentItem())
+            else if (GameActions.PadInventory.Throw.IsPressed() && throwItem != null && throwItem == PadThrowTarget())
             {
                 throwTime += Time.deltaTime;
                 throwTime = Mathf.Min(throwTime, 1.0f);
@@ -5040,7 +5231,7 @@ public class Inventory : MonoBehaviour
 
     private const float GamepadYUseChargeDurationSeconds = 0.5f;
     private float gamepadYUseChargeNormalized;
-    private int gamepadYUseChargeIndex = -1;
+    private Place gamepadYUseChargePlace = Place.None;
     private bool gamepadYUseAwaitingRelease;
 
     private float mouseOutsideThrowChargeTime;
@@ -5153,9 +5344,16 @@ public class Inventory : MonoBehaviour
     /// </summary>
     public bool PadBackLeavesABag => currentArea == EInventoryArea.Stuff && (stack.Count > 0 || padBackLeftBagFrame == Time.frameCount);
 
+    /// <summary>The list holding the object, in the pack or in a bag, a bag held on the paperdoll too; null when it is in none.</summary>
     public List<UUObject> FindObjectInInventory(UUObject target)
     {
-        return FindObjectInInventoryRecursive(inventory, target);
+        List<UUObject> list = FindObjectInInventoryRecursive(inventory, target);
+        foreach (UUObject inSlot in invSlotContents)
+        {
+            list ??= inSlot != null ? FindObjectInInventoryRecursive(inSlot.contents, target) : null;
+        }
+
+        return list;
     }
 
     /// <summary>True when the object is in the pack, its bags included, or worn on the paperdoll.</summary>
@@ -5194,9 +5392,26 @@ public class Inventory : MonoBehaviour
         return null;
     }
 
+    /// <summary>
+    /// The first object of a type the player carries, in the original's order: the paperdoll's slots, then the pack,
+    /// then inside the bags, so that a map, a rune bag or arrows held on a shoulder are found (UW.EXE 0x7928c,
+    /// FindObj, INVDATA.C).
+    /// </summary>
     public UUObject FindObjectInInventory(EObjectType type)
     {
-        return FindObjectInInventoryRecursive(inventory, type);
+        foreach (UUObject inSlot in invSlotContents)
+        {
+            if (inSlot != null && inSlot.type == type)
+                return inSlot;
+        }
+
+        UUObject found = FindObjectInInventoryRecursive(inventory, type);
+        foreach (UUObject inSlot in invSlotContents)
+        {
+            found ??= inSlot != null ? FindObjectInInventoryRecursive(inSlot.contents, type) : null;
+        }
+
+        return found;
     }
 
     private void FindObjectsInInventoryRecursive(List<UUObject> inv, List<UUObject> found, EObjectType type)
@@ -5211,10 +5426,11 @@ public class Inventory : MonoBehaviour
         }
     }
 
+    /// <summary>Every object of a type the player carries: on the paperdoll, in the pack and in the bags.</summary>
     public List<UUObject> FindObjectsInInventory(EObjectType type)
     {
         List<UUObject> found = new List<UUObject>();
-        FindObjectsInInventoryRecursive(inventory, found, type);
+        FindObjectsInInventoryRecursive(CarriedTopLevel(), found, type);
         return found;
     }
 
@@ -5230,11 +5446,38 @@ public class Inventory : MonoBehaviour
         }
     }
 
+    /// <summary>Every object of a class the player carries: on the paperdoll, in the pack and in the bags.</summary>
     public List<UUObject> FindObjectsInInventory(UUObject.EClass objClass)
     {
         List<UUObject> found = new List<UUObject>();
-        FindObjectsInInventoryRecursive(inventory, found, objClass);
+        FindObjectsInInventoryRecursive(CarriedTopLevel(), found, objClass);
         return found;
+    }
+
+    /// <summary>What is on the paperdoll, then the pack's own list: everything carried but what is inside the bags.</summary>
+    private List<UUObject> CarriedTopLevel()
+    {
+        List<UUObject> top = new List<UUObject>();
+        foreach (UUObject inSlot in invSlotContents)
+        {
+            if (inSlot != null)
+                top.Add(inSlot);
+        }
+
+        top.AddRange(inventory);
+        return top;
+    }
+
+    /// <summary>Every item carried, on the paperdoll and in the pack, with everything inside the bags.</summary>
+    public static List<UUObject> GetAllCarriedItems()
+    {
+        List<UUObject> all = sInv.CarriedTopLevel();
+        foreach (UUObject obj in all.ToArray())
+        {
+            obj.GetAllContents(all);
+        }
+
+        return all;
     }
 
     /// <summary>The full throw's speed before weights counted, in m/s: 10.2 m away on the flat at the best angle.</summary>
@@ -5651,13 +5894,14 @@ public class Inventory : MonoBehaviour
             return newItem;
         }
 
-        List<UUObject> container = FindObjectInInventoryRecursive(inventory, item);
-        if (container != null)
+        // out of its cell, or its shoulder or hand
+        Place from = PlaceOf(item);
+        if (!from.IsNone)
         {
-            container.Remove(item);
-            if (container == GetCurrentListInternal())
+            RemoveAt(from);
+            if (from.list == GetCurrentListInternal())
             {
-                index = Mathf.Clamp(index, 0, container.Count - 1);
+                index = Mathf.Clamp(index, 0, from.list.Count - 1);
             }
         }
 
@@ -5760,7 +6004,7 @@ public class Inventory : MonoBehaviour
             }
         }
 
-        UUObject shield = GetShieldHandPiece(armourOnly: true);
+        UUObject shield = GetShieldHandPiece();
         if (shield != null)
         {
             armour[(int)EBodyPart.Torso] += Of(shield, asKnown);
@@ -5805,8 +6049,8 @@ public class Inventory : MonoBehaviour
     /// The original rebuilds four bytes at DS:0x266a from the worn pieces every time the equipment
     /// changes (UW.EXE 0x7dea4 clears them, 0x7e1d0 fills them). Its loop walks slots 0 to 10 and
     /// asks 0x79c12 whether each one counts: the five armour slots and both rings always do, the
-    /// shield hand only for a shield or one of five ids from plate boots to dragon skin boots
-    /// (<see cref="GetShieldHandPiece"/>), and the weapon hand and shoulders never
+    /// shield hand only for a shield or one of five ids from plate boots to dragon skin boots (the boots
+    /// left out here, <see cref="GetShieldHandPiece"/>), and the weapon hand and shoulders never
     /// do. Only armour can carry this enchantment - on a weapon the same numbers 704-711 read as
     /// Accuracy instead - so asking every slot for <see cref="UUObject.GetMagicProtection"/> lands
     /// on the same set. A ring covers torso and arms, the way the shield hand does, because the
@@ -5834,7 +6078,7 @@ public class Inventory : MonoBehaviour
             }
         }
 
-        UUObject shield = GetShieldHandPiece(armourOnly: false);
+        UUObject shield = GetShieldHandPiece();
         if (shield != null)
         {
             protection[(int)EBodyPart.Torso] += Of(shield, asKnown);
@@ -5875,22 +6119,17 @@ public class Inventory : MonoBehaviour
     }
 
     /// <summary>
-    /// What the shield hand holds, if it counts. In the original its armour comes only from the five
-    /// shields, tower shield to jeweled shield (ids 0x3b-0x3f, UW.EXE 0x7e4d4-0x7e527); protection and
-    /// toughness also from plate boots to dragon skin boots (0x2b-0x2f, the gate at 0x79c12). Anything
-    /// else held there - a ring, a crown, a vest - gives nothing. The shiny shield (0x37) counts here
-    /// as a shield, which the original does not do: a choice of ours, so that it is worth holding.
+    /// What the shield hand holds, if it counts: a shield, worn there (WornInSlot()). In the original its armour comes
+    /// only from the five shields, tower shield to jeweled shield (ids 0x3b-0x3f, UW.EXE 0x7e4d4-0x7e527), and protection
+    /// and toughness also from plate boots to dragon skin boots held there (0x2b-0x2f, the gate at 0x79c12, ObjWorn,
+    /// INVDATA.C). The boots are left out by the user's choice of 10 December 2026, when the hand came to take any
+    /// object: a piece of armour held in a hand is not worn, and only a shield defends from there. The shiny shield
+    /// (0x37) counts as a shield, which the original does not do: a choice of ours, so that it is worth holding.
     /// </summary>
-    public UUObject GetShieldHandPiece(bool armourOnly)
+    public UUObject GetShieldHandPiece()
     {
         UUObject piece = invSlotContents[(int)ShieldHandSlot];
-        if (piece == null)
-            return null;
-        if (piece.type is >= EObjectType.TowerShield and <= EObjectType.JeweledShield or EObjectType.ShinyShield)
-            return piece;
-        if (!armourOnly && piece.type is >= EObjectType.PlateBoots and <= EObjectType.DragonskinBoots)
-            return piece;
-        return null;
+        return WornInSlot(piece, (int)ShieldHandSlot) ? piece : null;
     }
 
     // The slots the original maps to torso and arms both, apart from the shield hand.
@@ -5937,7 +6176,7 @@ public class Inventory : MonoBehaviour
             }
         }
 
-        UUObject shield = GetShieldHandPiece(armourOnly: false);
+        UUObject shield = GetShieldHandPiece();
         if (shield != null)
         {
             toughness[(int)EBodyPart.Torso] += Of(shield, asKnown);
@@ -5971,10 +6210,10 @@ public class Inventory : MonoBehaviour
         switch (part)
         {
         case EBodyPart.Torso:
-            piece = OneOf(GetShieldHandPiece(armourOnly: false), invSlotContents[(int)EInvSlot.Torso]);
+            piece = OneOf(GetShieldHandPiece(), invSlotContents[(int)EInvSlot.Torso]);
             break;
         case EBodyPart.Arms:
-            piece = OneOf(GetShieldHandPiece(armourOnly: false), invSlotContents[(int)EInvSlot.Hands]);
+            piece = OneOf(GetShieldHandPiece(), invSlotContents[(int)EInvSlot.Hands]);
             break;
         case EBodyPart.Legs:
             piece = invSlotContents[(int)(Random.Range(0, 5) == 0 ? EInvSlot.Feet : EInvSlot.Legs)];
@@ -6046,11 +6285,12 @@ public class Inventory : MonoBehaviour
         }
     }
 
+    /// <summary>Whether an object of the type is worn or wielded: one only held on a shoulder or in the shield hand does not count.</summary>
     public bool Wearing(EObjectType type)
     {
         for (int i = 0; i < invSlotContents.Length; ++i)
         {
-            if (invSlotContents[i] != null && invSlotContents[i].type == type)
+            if (invSlotContents[i] != null && invSlotContents[i].type == type && ActsInSlot(invSlotContents[i], i))
             {
                 return true;
             }
@@ -6491,9 +6731,23 @@ public class Inventory : MonoBehaviour
         DrawChargeRingFill(UiScale.ToRef(ringRect), fill01);
     }
 
+    /// <summary>
+    /// What the pad's X throws, or offers for repair at the anvil: the item selected in the list, or what a shoulder or the
+    /// shield hand holds, as from a cell of the pack; nothing in the other slots.
+    /// </summary>
+    private UUObject PadThrowTarget()
+    {
+        if (currentArea == EInventoryArea.Paperdoll)
+        {
+            return IsHoldingSlot(equipSlot) ? invSlotContents[equipSlot] : null;
+        }
+
+        return GetCurrentItem();
+    }
+
     private void DrawXButtonChargeRingOverlay(Rect ringRect)
     {
-        bool gamepadCharge = throwItem != null && throwItem == GetCurrentItem() && throwTime > 0.0f;
+        bool gamepadCharge = throwItem != null && throwItem == PadThrowTarget() && throwTime > 0.0f;
         bool mouseCharge = mouseCursorCarriedPortable != null
             && mouseOutsideThrowItem == mouseCursorCarriedPortable
             && mouseOutsideThrowChargeTime > 0f;
@@ -6508,10 +6762,9 @@ public class Inventory : MonoBehaviour
 
     private void DrawYButtonUseChargeRingOverlay(Rect ringRect)
     {
-        if (currentArea != EInventoryArea.Stuff
-            || Conversations.runningConversation != null
+        if (Conversations.runningConversation != null
             || !GameActions.PadInventory.SecondaryUse.IsPressed()
-            || gamepadYUseChargeIndex < 0)
+            || gamepadYUseChargePlace.IsNone)
         {
             return;
         }
@@ -6680,6 +6933,183 @@ public class Inventory : MonoBehaviour
         GUI.color = previous;
     }
 
+    /// <summary>
+    /// The mouse's hints over an item, for the left and the right button: in a cell of the pack, or in a slot of the
+    /// paperdoll, a holding slot as a cell but for its use (TryGetUseHint()). Null for a button that does nothing there.
+    /// </summary>
+    private void GetMouseHints(UUObject hintObj, int pdSlot, UUObject carried, out string lmb, out string rmb)
+    {
+        lmb = null;
+        rmb = null;
+        if (carried != null && pdSlot >= 0 && !IsHoldingSlot(pdSlot))
+        {
+            TryGetMousePrimaryHint(carried, hintObj, pdSlot, true, out lmb);
+        }
+        else if (carried != null)
+        {
+            if (TryGetIncenseBurnPair(carried, hintObj, out _) && CanCraftInInventory())
+            {
+                lmb = "Burn";
+            }
+            else if (hintObj.getClass == UUObject.EClass.Containers)
+            {
+                if (IsRuneBagDirectStowTarget(hintObj, carried)
+                    && ValidatePutUsingItemInContainer(hintObj, carried, playFeedback: false))
+                {
+                    lmb = "Stow";
+                }
+                else
+                {
+                    lmb = "Open";
+                    if (CanMouseStoreCarriedInContainer(hintObj, carried))
+                    {
+                        rmb = "Store";
+                    }
+                }
+            }
+            else
+            {
+                lmb = $"{hintObj.GetLookText()}/Move";
+                if (hintObj.SupportsStuffGridMouseSecondaryUse)
+                {
+                    TryGetStuffSecondaryUseHint(hintObj, false, out rmb);
+                }
+            }
+        }
+        else
+        {
+            TryGetMousePrimaryHint(null, hintObj, pdSlot, pdSlot >= 0, out lmb);
+            if (pdSlot >= 0)
+            {
+                // as TryInventorySecondaryUseAtMouse() asks
+                if (ActsInSlot(hintObj, pdSlot) || hintObj.SupportsStuffGridMouseSecondaryUse)
+                {
+                    TryGetUseHint(Place.Slot(pdSlot), out rmb);
+                }
+            }
+            else if (hintObj.SupportsStuffGridMouseSecondaryUse)
+            {
+                TryGetStuffSecondaryUseHint(hintObj, false, out rmb);
+            }
+        }
+    }
+
+    /// <summary>The mouse's two hints, its left button's and its right's, on the row at <paramref name="y"/>.</summary>
+    private void DrawMouseHints(float x, float y, string lmb, string rmb)
+    {
+        if (!string.IsNullOrEmpty(lmb))
+        {
+            if (inventoryMouseLeftHint != null)
+            {
+                DrawTex(x, y, 24f, 24f, inventoryMouseLeftHint);
+            }
+
+            GUI.Label(UiScale.R(x + 28f, y, 98f, 20f), lmb, UiScale.Style(descriptionStyle));
+        }
+
+        if (!string.IsNullOrEmpty(rmb))
+        {
+            float useCol = x + 120f;
+            if (inventoryMouseRightHint != null)
+            {
+                DrawTex(useCol, y, 24f, 24f, inventoryMouseRightHint);
+            }
+
+            GUI.Label(UiScale.R(useCol + 28f, y, 140f, 20f), rmb, UiScale.Style(descriptionStyle));
+        }
+    }
+
+    /// <summary>
+    /// What the pad's A does on the item in a place, with the item held or not: look and pick up, or put the held item
+    /// down, back, into a bag that opens, or in the item's place.
+    /// </summary>
+    private string PadPrimaryHint(Place p)
+    {
+        UUObject obj = ItemAt(p);
+        bool bag = obj != null && obj.getClass == UUObject.EClass.Containers;
+        // a bag opens while the spell waits (fix 463)
+        if (PadSpellTakesAnItem() && obj != null && !bag)
+        {
+            return "Identify";
+        }
+
+        if (usingItem != null)
+        {
+            if (obj == usingItem)
+                return "Put back";
+            if (obj == null)
+                return "Put";
+            if (bag)
+                return IsRuneBagDirectStowTarget(obj, usingItem) ? "Stow" : "Open";
+            if (TryGetIncenseBurnPair(usingItem, obj, out _) && CanCraftInInventory())
+                return "Burn";
+            bool joins = CanJoinStack(obj, usingItem, Mathf.Max(1, PadHeldPart(usingItem))) && !(p.IsSlot && ActsInSlot(obj, p.slot));
+            return joins || usingItem is OilFlask || CombineObjects.FindCombination(obj, usingItem) != null ? "Put" : "Swap";
+        }
+
+        if (obj == null || Conversations.runningConversation != null && obj is LightSource)
+        {
+            return null;
+        }
+
+        // A held picks the item up, to carry it onto another or onto the figure: say so, as the mouse's hint says Move
+        // (the user's request of 17 November 2026)
+        string lookText = obj.GetLookText();
+        return string.IsNullOrEmpty(lookText) ? null : lookText + "/Pick up";
+    }
+
+    /// <summary>
+    /// The pad's hints for a place, a cell of the pack or a shoulder or the shield hand: A (PadPrimaryHint()); X, throw or
+    /// repair at the anvil; Y, the use (TryGetUseHint()), or with an item held over a bag, Store.
+    /// </summary>
+    private void DrawPadHints(Place p, float x, float y)
+    {
+        UUObject obj = ItemAt(p);
+        string aText = PadPrimaryHint(p);
+        if (!string.IsNullOrEmpty(aText))
+        {
+            PadGlyphs.DrawBound(UiScale.R(x + 80, y + 48, 24, 24), GameActions.PadInventory.Select);
+            GUI.Label(UiScale.R(x + 110, y + 48, 160, 20), aText, UiScale.Style(descriptionStyle));
+        }
+
+        if (obj == null)
+        {
+            return;
+        }
+
+        bool talking = Conversations.runningConversation != null;
+        if (!talking)
+        {
+            PadGlyphs.DrawBound(UiScale.R(x + 40, y + 24, 24, 24), GameActions.PadInventory.Throw);
+            DrawXButtonChargeRingOverlay(new Rect(x + 40, y + 24, 24, 24));
+            string chargeVerb = obj.IsRepairable() && UUObject.FindAnvil() ? "Repair" : obj.GetGamepadChargeThrowVerbOrNull();
+            GUI.Label(UiScale.R(x + 70, y + 24, 100, 20), string.IsNullOrEmpty(chargeVerb) ? "Throw" : chargeVerb,
+                UiScale.Style(descriptionStyle));
+        }
+
+        // with an item held, Y on a bag stores it (fix 673), at once
+        bool stores = usingItem != null && obj != usingItem && obj.getClass == UUObject.EClass.Containers;
+        string useText = null;
+        if (stores)
+        {
+            useText = CanMouseStoreCarriedInContainer(obj, usingItem) ? "Store" : null;
+        }
+        else
+        {
+            TryGetUseHint(p, out useText);
+        }
+
+        if (!string.IsNullOrEmpty(useText))
+        {
+            PadGlyphs.DrawBound(UiScale.R(x + 80, y, 24, 24), GameActions.PadInventory.SecondaryUse);
+            if (!talking && !stores)
+            {
+                DrawYButtonUseChargeRingOverlay(new Rect(x + 80, y, 24, 24));
+            }
+            GUI.Label(UiScale.R(x + 110, y, 100, 20), useText, UiScale.Style(descriptionStyle));
+        }
+    }
+
     protected void OnGUI()
     {
         GUI.depth = (int)EGUIDepth.Inventory;
@@ -6795,7 +7225,9 @@ public class Inventory : MonoBehaviour
             {
                 UUObject stackObj = stack[^1].GetComponent<UUObject>();
                 int texIndex = (int)stackObj.type;
-                if (stackObj.type <= EObjectType.GoldCoffer) ++texIndex; // open icon, for everything except the urn, quiver, bowl, and runebag
+                // the open form, odd from the open sack on, for everything except the urn, quiver, bowl and rune bag; one already open,
+                // as a pouch made open, keeps its own (it took the next type's, the map case)
+                if (stackObj.type <= EObjectType.OpenGoldCoffer) texIndex |= 1;
                 Texture2D tex = DataLoader.sDataLoader.objTex[texIndex];
                 DrawArt(UiScale.Width - invPosition + ix, iy - 64, tex);
                 
@@ -6823,7 +7255,9 @@ public class Inventory : MonoBehaviour
                 UUObject obj = invSlotContents[i];
                 if (obj != null)
                 {
-                    if ((obj.getClass == UUObject.EClass.Armour || obj.getClass == UUObject.EClass.Armour2) && (int)obj.type < 51) // rings and shields above this
+                    // a piece only held on a shoulder or in the shield hand is drawn as in the pack, not worn on the body
+                    if ((obj.getClass == UUObject.EClass.Armour || obj.getClass == UUObject.EClass.Armour2) && (int)obj.type < 51 // rings and shields above this
+                        && WornInSlot(obj, i))
                     {
                         int armorType = (int)obj.type & 31;
                         int armorTexIndex;
@@ -7026,6 +7460,20 @@ public class Inventory : MonoBehaviour
                 }
             }
 
+            // and of a pile held on a shoulder or in the shield hand, at its picture's corner as in the pack
+            for (int i = 0; i < invSlotContents.Length; ++i)
+            {
+                UUObject held = invSlotContents[i];
+                if (held != null && held.quantity > 1 && IsHoldingSlot(i))
+                {
+                    float cx = UiScale.Width - invPosition + 3 * invSlots[i].cx;
+                    float cy = PanelTop + 3.6f * invSlots[i].cy;
+                    descriptionStyle.alignment = TextAnchor.UpperRight;
+                    GUI.Label(UiScale.R(cx + 20, cy, 30, 10), held.quantity.ToString(), UiScale.Style(descriptionStyle));
+                    descriptionStyle.alignment = TextAnchor.UpperLeft;
+                }
+            }
+
             bool mouseInventoryUi = GameInput.LastActiveDevice == GameInputDevice.MouseKeyboard
                 && Mouse.current != null
                 && (Conversations.runningConversation != null || currentArea != EInventoryArea.Trading);
@@ -7143,150 +7591,13 @@ public class Inventory : MonoBehaviour
                     if (holdTime > 1.8f && mouseInventoryUi && inventoryPointerHover && hoverDesc != null
                         && Conversations.runningConversation == null)
                     {
-                        UUObject hintObj = hoverDesc;
-                        UUObject carried = mouseCursorCarriedPortable;
-                        float rowMouseLr = y;
-
-                        string lookMoveStuff = null;
-                        string useText = null;
-                        bool showLmbHint = false;
-                        bool showRmbHint = false;
-
-                        if (carried != null && hoverPaperdoll)
-                        {
-                            if (TryGetMousePrimaryHint(carried, hintObj, hoverPaperdollSlot, true, out lookMoveStuff))
-                            {
-                                showLmbHint = true;
-                            }
-                        }
-                        else if (carried != null && !hoverPaperdoll)
-                        {
-                            if (TryGetIncenseBurnPair(carried, hintObj, out _) && CanCraftInInventory())
-                            {
-                                lookMoveStuff = "Burn";
-                                showLmbHint = true;
-                            }
-                            else if (hintObj.getClass == UUObject.EClass.Containers)
-                            {
-                                if (IsRuneBagDirectStowTarget(hintObj, carried)
-                                    && ValidatePutUsingItemInContainer(hintObj, carried, playFeedback: false))
-                                {
-                                    lookMoveStuff = "Stow";
-                                }
-                                else
-                                {
-                                    lookMoveStuff = "Open";
-                                    if (CanMouseStoreCarriedInContainer(hintObj, carried))
-                                    {
-                                        useText = "Store";
-                                    }
-                                }
-
-                                showLmbHint = true;
-                                showRmbHint = !string.IsNullOrEmpty(useText);
-                            }
-                            else
-                            {
-                                lookMoveStuff = $"{hintObj.GetLookText()}/Move";
-                                showLmbHint = true;
-                                showRmbHint = hintObj.SupportsStuffGridMouseSecondaryUse
-                                    && TryGetStuffSecondaryUseHint(hintObj, false, out useText);
-                            }
-                        }
-                        else
-                        {
-                            if (TryGetMousePrimaryHint(null, hintObj, hoverPaperdollSlot, hoverPaperdoll,
-                                    out lookMoveStuff))
-                            {
-                                showLmbHint = true;
-                            }
-
-                            if (hoverPaperdoll)
-                            {
-                                useText = "Unequip";
-                                showRmbHint = true;
-                            }
-                            else if (hintObj.SupportsStuffGridMouseSecondaryUse
-                                     && TryGetStuffSecondaryUseHint(hintObj, false, out useText))
-                            {
-                                showRmbHint = true;
-                            }
-                        }
-
-                        if (showLmbHint)
-                        {
-                            if (inventoryMouseLeftHint != null)
-                            {
-                                DrawTex(x, rowMouseLr, 24f, 24f, inventoryMouseLeftHint);
-                            }
-
-                            GUI.Label(UiScale.R(x + 28f, rowMouseLr, 98f, 20f), lookMoveStuff, UiScale.Style(descriptionStyle));
-                        }
-
-                        if (showRmbHint && !string.IsNullOrEmpty(useText))
-                        {
-                            float useCol = x + 120f;
-                            if (inventoryMouseRightHint != null)
-                            {
-                                DrawTex(useCol, rowMouseLr, 24f, 24f, inventoryMouseRightHint);
-                            }
-
-                            GUI.Label(UiScale.R(useCol + 28f, rowMouseLr, 140f, 20f), useText, UiScale.Style(descriptionStyle));
-                        }
+                        GetMouseHints(hoverDesc, hoverPaperdoll ? hoverPaperdollSlot : -1, mouseCursorCarriedPortable,
+                            out string lmbText, out string rmbText);
+                        DrawMouseHints(x, y, lmbText, rmbText);
                     }
                     else if (holdTime > 1.8f && !mouseInventoryUi)
                     {
-                        if (GetCurrentItem() != null)
-                        {
-                            UUObject currentItem = GetCurrentItem();
-                            bool hideLightSourceHintDuringTrade = Conversations.runningConversation != null
-                                && currentItem is LightSource;
-                            // a bag opens while the spell waits (fix 463)
-                            bool names = PadSpellTakesAnItem() && currentItem.getClass != UUObject.EClass.Containers;
-                            string lookText = names ? "Identify" : currentItem.GetLookText();
-                            if (!string.IsNullOrEmpty(lookText) && !hideLightSourceHintDuringTrade)
-                            {
-                                // A held picks the item up, to carry it onto another or onto the figure: say so, as the
-                                // mouse's hint says Move (the user's request of 17 November 2026)
-                                if (!names && usingItem == null)
-                                {
-                                    lookText += "/Pick up";
-                                }
-                                PadGlyphs.DrawBound(UiScale.R(x + 80, y + 48, 24, 24), GameActions.PadInventory.Select);
-                                GUI.Label(UiScale.R(x + 110, y + 48, 160, 20), lookText, UiScale.Style(descriptionStyle));
-                            }
-                            if (Conversations.runningConversation == null)
-                            {
-                                PadGlyphs.DrawBound(UiScale.R(x + 40, y + 24, 24, 24), GameActions.PadInventory.Throw);
-                                DrawXButtonChargeRingOverlay(new Rect(x + 40, y + 24, 24, 24));
-                                UUObject throwHintItem = GetCurrentItem();
-                                if (throwHintItem.IsRepairable() && UUObject.FindAnvil())
-                                {
-                                    GUI.Label(UiScale.R(x + 70, y + 24, 100, 20), "Repair", UiScale.Style(descriptionStyle));
-                                }
-                                else
-                                {
-                                    string chargeVerb = throwHintItem.GetGamepadChargeThrowVerbOrNull();
-                                    if (!string.IsNullOrEmpty(chargeVerb))
-                                    {
-                                        GUI.Label(UiScale.R(x + 70, y + 24, 100, 20), chargeVerb, UiScale.Style(descriptionStyle));
-                                    }
-                                    else
-                                    {
-                                        GUI.Label(UiScale.R(x + 70, y + 24, 100, 20), "Throw", UiScale.Style(descriptionStyle));
-                                    }
-                                }
-                            }
-                            if (TryGetStuffSecondaryUseHint(GetCurrentItem(), hoverPaperdoll: false, out string useText))
-                            {
-                                PadGlyphs.DrawBound(UiScale.R(x + 80, y, 24, 24), GameActions.PadInventory.SecondaryUse);
-                                if (Conversations.runningConversation == null)
-                                {
-                                    DrawYButtonUseChargeRingOverlay(new Rect(x + 80, y, 24, 24));
-                                }
-                                GUI.Label(UiScale.R(x + 110, y, 100, 20), useText, UiScale.Style(descriptionStyle));
-                            }
-                        }
+                        DrawPadHints(CellAt(index), x, y);
                         // with a spell readied on the pad the cancel button puts it away, and only that (mod 800)
                         // Back is Cancel only at the pack's top and outside a barter, where a readied spell waits (fix 473)
                         if (Magic.sMagic != null && Magic.sMagic.HasPadPrimedSpellAwaitingAim && stack.Count == 0
@@ -7312,91 +7623,51 @@ public class Inventory : MonoBehaviour
                 }
 
                 // name the item
-                if (!mouseInventoryUi && invSlotContents[equipSlot] != null)
+                UUObject pdObj = invSlotContents[equipSlot];
+                if (!mouseInventoryUi && pdObj != null)
                 {
                     descriptionStyle.alignment = TextAnchor.LowerLeft;
-                    Utils.DropShadowText(invSlotContents[equipSlot].GetLookName(), UiScale.Width - invPosition + ix, PanelTop - 20,
+                    Utils.DropShadowText(pdObj.GetLookName(), UiScale.Width - invPosition + ix, PanelTop - 20,
                         240, 40, descriptionStyle);
                     descriptionStyle.alignment = TextAnchor.UpperLeft;
-                    if (holdTime > 1.8f)
+                }
+
+                if (!mouseInventoryUi && holdTime > 1.8f && (pdObj != null || usingItem != null && IsHoldingSlot(equipSlot)))
+                {
+                    float x = UiScale.Width - invPosition + 20;
+                    float y = PanelTop + 560 + PanelExtra;
+                    float backX = x + 80;
+                    if (IsHoldingSlot(equipSlot))
                     {
-                        float x = UiScale.Width - invPosition + 20;
-                        float y = PanelTop + 560 + PanelExtra;
-                        UUObject pdObj = invSlotContents[equipSlot];
+                        // a shoulder or the shield hand, as a cell of the pack
+                        DrawPadHints(Place.Slot(equipSlot), x, y);
+                        backX = x + 120;
+                    }
+                    else
+                    {
                         if (PadSpellTakesAnItem())
                         {
                             PadGlyphs.DrawBound(UiScale.R(x + 80, y + 48, 24, 24), GameActions.PadInventory.Select);
                             GUI.Label(UiScale.R(x + 110, y + 48, 100, 20), "Identify", UiScale.Style(descriptionStyle));
                         }
-                        else if (pdObj is LightSource && Conversations.runningConversation == null)
-                        {
-                            string lookText = pdObj.GetLookText();
-                            if (!string.IsNullOrEmpty(lookText))
-                            {
-                                PadGlyphs.DrawBound(UiScale.R(x + 80, y + 48, 24, 24), GameActions.PadInventory.Select);
-                                GUI.Label(UiScale.R(x + 110, y + 48, 100, 20), lookText, UiScale.Style(descriptionStyle));
-                            }
-                        }
 
                         PadGlyphs.DrawBound(UiScale.R(x + 80, y, 24, 24), GameActions.PadInventory.SecondaryUse);
                         GUI.Label(UiScale.R(x + 110, y, 100, 20), "Unequip", UiScale.Style(descriptionStyle));
-                        // Back puts a readied spell away here too (fix 473)
-                        if (Magic.sMagic != null && Magic.sMagic.HasPadPrimedSpellAwaitingAim && Conversations.runningConversation == null)
-                        {
-                            PadGlyphs.DrawBound(UiScale.R(x + 80, y + 24, 24, 24), GameActions.PadInventory.Back);
-                            GUI.Label(UiScale.R(x + 110, y + 24, 100, 20), "Cancel", UiScale.Style(descriptionStyle));
-                        }
+                    }
+
+                    // Back puts a readied spell away here too (fix 473)
+                    if (Magic.sMagic != null && Magic.sMagic.HasPadPrimedSpellAwaitingAim && Conversations.runningConversation == null)
+                    {
+                        PadGlyphs.DrawBound(UiScale.R(backX, y + 24, 24, 24), GameActions.PadInventory.Back);
+                        GUI.Label(UiScale.R(backX + 30, y + 24, 100, 20), "Cancel", UiScale.Style(descriptionStyle));
                     }
                 }
+
                 if (mouseInventoryUi && inventoryPointerHover && hoverPaperdoll && hoverDesc != null && holdTime > 1.8f
                     && Conversations.runningConversation == null)
                 {
-                    float px = UiScale.Width - invPosition + 20;
-                    float py = PanelTop + 560 + PanelExtra;
-                    UUObject carried = mouseCursorCarriedPortable;
-                    string lookMovePaper = null;
-                    bool showLmbHint = false;
-                    bool showRmbHint = false;
-                    string useHint = null;
-
-                    if (carried != null)
-                    {
-                        if (TryGetMousePrimaryHint(carried, hoverDesc, hoverPaperdollSlot, true, out lookMovePaper))
-                        {
-                            showLmbHint = true;
-                        }
-                    }
-                    else
-                    {
-                        if (TryGetMousePrimaryHint(null, hoverDesc, hoverPaperdollSlot, true, out lookMovePaper))
-                        {
-                            showLmbHint = true;
-                        }
-
-                        useHint = "Unequip";
-                        showRmbHint = true;
-                    }
-
-                    if (showLmbHint)
-                    {
-                        if (inventoryMouseLeftHint != null)
-                        {
-                            DrawTex(px, py, 24f, 24f, inventoryMouseLeftHint);
-                        }
-
-                        GUI.Label(UiScale.R(px + 28f, py, 98f, 20f), lookMovePaper, UiScale.Style(descriptionStyle));
-                    }
-
-                    if (showRmbHint)
-                    {
-                        float useCol = px + 120f;
-                        if (inventoryMouseRightHint != null)
-                        {
-                            DrawTex(useCol, py, 24f, 24f, inventoryMouseRightHint);
-                        }
-
-                        GUI.Label(UiScale.R(useCol + 28f, py, 140f, 20f), useHint, UiScale.Style(descriptionStyle));
-                    }
+                    GetMouseHints(hoverDesc, hoverPaperdollSlot, mouseCursorCarriedPortable, out string lmbText, out string rmbText);
+                    DrawMouseHints(UiScale.Width - invPosition + 20, PanelTop + 560 + PanelExtra, lmbText, rmbText);
                 }
                 break;
             

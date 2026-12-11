@@ -72,13 +72,10 @@ public class Book : UUObject
                 Messages.Add(1, 149);
 
                 // correct ingredients, swap for stew
-                List<UUObject> parentContents = Inventory.sInv.FindObjectInInventory(correctBowl);
-                int i = parentContents.IndexOf(correctBowl);
-                parentContents.RemoveAt(i);
-
+                // in the bowl's place, in the pack, a bag or on a shoulder
                 UUObject stew = LevelLoader.CreateObjectOfType(EObjectType.RotwormStew);
                 stew.PostLoadInitialize();
-                parentContents.Insert(i, stew);
+                Inventory.sInv.ReplaceItemInInventory(correctBowl, stew);
 
                 Utils.PlayClip2d(makeStew);
             }
