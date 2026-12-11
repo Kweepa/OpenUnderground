@@ -2578,7 +2578,10 @@ public class Magic : MonoBehaviour
             && Inventory.sInv.TryGetNameEnchantmentInventoryTarget(guiMouse, out UUObject invObj)
             && invObj != null)
         {
-            FinalizeMousePrimedSpell(null, invObj);
+            if (!Inventory.sInv.TryOpenBagForNaming(invObj))
+            {
+                FinalizeMousePrimedSpell(null, invObj);
+            }
             return;
         }
 

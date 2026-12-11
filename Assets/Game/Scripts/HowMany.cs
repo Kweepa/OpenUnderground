@@ -166,6 +166,10 @@ public class HowMany : MonoBehaviour
         if (howManyReason == EHowManyReason.MoveStuffMouse && Inventory.sInv != null)
             Inventory.sInv.pendingTradeTrayDragSlot = -1;
 
+        // the pad's Move takes the pile up as it asks; Cancel lets it go again (fix 493)
+        if (howManyReason == EHowManyReason.MoveStuff && Inventory.sInv != null && Inventory.sInv.usingItem == howManyItem)
+            Inventory.sInv.usingItem = null;
+
         pickupFromWorldDragIntent = false;
         pickupShowsInventory = false;
         howManyItem = null;

@@ -1120,7 +1120,7 @@ public partial class Conversation
                     npc.ConversationReceive(obj);
                     result = 1;
                 }
-                else if (obj != null && Inventory.sInv.FindObjectInInventory(obj) != null)
+                else if (obj != null && Inventory.sInv.Carries(obj))
                 {
                     if (quantity > 0 && obj.stackable && quantity < obj.quantity)
                     {
@@ -1539,12 +1539,13 @@ public partial class Conversation
         case "find_inv":
             {
                 // UW.EXE 0x6bf8d (npc_barter_find, BARTER.C): the first object of the type (from 1000 a class, item
-                // types (n - 1000) * 16 onwards), bags included, in the player's pack when arg1 is 1, else in the
-                // speaker's inventory; the script gets the object, or 0.
+                // types (n - 1000) * 16 onwards), bags included, on the player when arg1 is 1 - the pack and the
+                // paperdoll, whose objects are in the player's own list too (UW.EXE 0x790c7, AddToInventory,
+                // INVDATA.C) - else in the speaker's inventory; the script gets the object, or 0.
                 int inPlayerInv = mem[Arg(1)];
                 int itemId = mem[Arg(2)];
                 Predicate<UUObject> wanted = o => itemId >= 1000 ? (int)o.type >> 4 == itemId - 1000 : (int)o.type == itemId;
-                result = ObjectHandle(FindIn(inPlayerInv != 0 ? Inventory.GetAllItems() : npc.loot, wanted));
+                result = ObjectHandle(FindIn(inPlayerInv != 0 ? Inventory.GetAllCarriedItems() : npc.loot, wanted));
             }
             break;
         case "find_barter":
