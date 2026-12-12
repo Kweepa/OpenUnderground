@@ -246,6 +246,18 @@ public class Coin : UUObject
         base.Update();
     }
 
+    // A pile whose count changed in the pack, switched off there and so never through Update() (a part joined to it), is
+    // shown by its count again as it leaves for the floor, before it is measured for its place (Inventory.TakeOutForWorld()):
+    // a pile of 7 joined by 13 came down as the heap of 4-12, for a frame, and was placed by that heap's box.
+    public void ShowCurrentCount()
+    {
+        if (quantity != cachedQuantity)
+        {
+            ShowCount(quantity);
+            cachedQuantity = quantity;
+        }
+    }
+
     // Shown by count from the start, before the first step of the physics where it can: a pile from a level or a save
     // comes through here, one split from a pile or dropped reaches Update() first.
     public override void PostLoadInitialize(bool restoredFromSave = false)

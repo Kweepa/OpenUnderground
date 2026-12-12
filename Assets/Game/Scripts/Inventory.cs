@@ -2620,7 +2620,17 @@ public class Inventory : MonoBehaviour
             }
             else
             {
-                RemoveItemFromInventory(obj);
+                // Out of the place it was used from, not the first a search finds: a rune stowed is in the rune bag and
+                // still in its cell, and a search reaching the bag first took it out of the bag again.
+                if (ItemAt(p) == obj)
+                    RemoveAt(p);
+                else
+                    RemoveItemFromInventory(obj);
+
+                // Eaten, drunk or used up, it is destroyed, as on the paperdoll (TryPaperdollPlaceWorldPickup()); it was
+                // left behind unseen, one object a meal. Not what Equip() put elsewhere: a rune in its bag, a seed planted.
+                if (!Carries(obj) && !LevelLoader.worldObj.Contains(obj))
+                    Utils.DestroyItem(obj);
             }
             break;
         case EEquipAction.Equip:
@@ -5905,6 +5915,8 @@ public class Inventory : MonoBehaviour
             }
         }
 
+        // a whole pile of coins whose count changed in the pack shows that count before it is placed
+        (item as Coin)?.ShowCurrentCount();
         return item;
     }
 
