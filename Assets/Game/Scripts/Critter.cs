@@ -916,8 +916,15 @@ public class Critter : UUObject
             if ((movementType is EMovementType.Crawling or EMovementType.Creeping or EMovementType.Walking && type != EObjectType.Wisp)
                 || type == EObjectType.Tyball)
             {
-                // steps are 0.75m
-                cachedCharacterController.stepOffset = 0.8f;
+                // steps are 0.75m: the way is sought over one floor step whatever the body
+                // (PathStep), and the controller climbs as much of it as Unity lets it, never more
+                // than its height: a higher step offset is refused with "Step offset can't be greater
+                // than the height of the character controller" and cut to the height (measured on
+                // the worms and slugs, 0.5 m tall and 0.25 m of radius, the radius not counted; fix
+                // 744). A hair under it, so the equal value is not left to the rounding. A body
+                // shorter than a step climbs it on its way (IsClimbingStep()).
+                takesFloorStep = true;
+                cachedCharacterController.stepOffset = Mathf.Min(FloorStep, cachedCharacterController.height - 0.01f);
                 // recommendation is skin width is 10% of radius
                 cachedCharacterController.skinWidth = 0.1f * cachedCharacterController.radius;
                 Vector3 center = cachedCharacterController.center;
@@ -987,6 +994,24 @@ public class Critter : UUObject
     // Maximum drop height in meters that the critter can safely drop down
     public float maxDropHeight = 2.0f;
 
+    /// <summary>
+    /// One floor step, 0.75 m, with a margin: what a walker, crawler or creeper goes up or down on its
+    /// way, whatever the size of its body, as the original's walkers do: their path search refuses
+    /// only a step up of more than one floor unit (UW.EXE 0x16196, hyp_move, PATHFIND.C).
+    /// </summary>
+    private const float FloorStep = 0.8f;
+
+    /// <summary>Whether this creature walks over one floor step (FloorStep): the walkers, crawlers and creepers, and Tyball.</summary>
+    private bool takesFloorStep;
+
+    /// <summary>
+    /// The step this creature's way is sought over, up and, unless fleeing, down: one floor step for
+    /// those that walk it (takesFloorStep), whatever their controller takes by itself; for the rest
+    /// the controller's own step. Since mod 2230 a worm or a slug is 0.5 m tall, and its controller's
+    /// step can be no more than that, so its way had stopped at every step (fix 744).
+    /// </summary>
+    private float PathStep => takesFloorStep ? FloorStep : cachedCharacterController.stepOffset;
+
     // Cached current tile - updated each frame in Update()
     private Tile cachedCurrentTile;
 
@@ -1033,7 +1058,7 @@ public class Critter : UUObject
 
     /// <summary>
     /// Checks if a bridge is at approximately the correct height for the critter.
-    /// Returns true if the bridge is at the critter's height (within stepOffset tolerance).
+    /// Returns true if the bridge is at the critter's height (within PathStep tolerance).
     /// </summary>
     private bool IsBridgeAtHeight(Bridge bridge, float critterHeight)
     {
@@ -1042,12 +1067,12 @@ public class Critter : UUObject
 
         float bridgeWorldHeight = bridge.z * yScale;
         float heightDifference = Mathf.Abs(bridgeWorldHeight - critterHeight);
-        return heightDifference < cachedCharacterController.stepOffset;
+        return heightDifference < PathStep;
     }
 
     /// <summary>
     /// Checks if a tile has a bridge at approximately the correct height for the critter.
-    /// Returns true if a bridge is found at the critter's height (within stepOffset tolerance).
+    /// Returns true if a bridge is found at the critter's height (within PathStep tolerance).
     /// </summary>
     private bool HasBridgeAtHeight(Tile tile, float critterHeight)
     {
@@ -1349,9 +1374,22 @@ public class Critter : UUObject
     /// <summary>
     /// The creature's run, in metres a second: critterStats byte 0x0c, the original's <c>run</c>, at which it
     /// chases (UW.EXE 0x18441, crit_head_for_loc, PATHFIND.C, with goal 5) and flees within 8 tiles (UW.EXE
-    /// 0x1a0aa): a slug 0.55, a goblin 4.4, a bat or a mongbat 6.6. Same unit and fallback as WalkSpeed.
+    /// 0x1a0aa), and runs home or for cover: a goblin 4.4, a bat or a mongbat 6.6; a slug 0.55 in the data, 1.0
+    /// here (SlugRunSpeed). Same unit and fallback as WalkSpeed.
     /// </summary>
-    private float RunSpeed => (stats.Speed > 0 ? stats.Speed : NoDataSpeed) * CreatureSpeedUnit;
+    private float RunSpeed => type is EObjectType.FleshSlug or EObjectType.AcidSlug
+        ? Mathf.Max(DataRunSpeed, SlugRunSpeed)
+        : DataRunSpeed;
+
+    private float DataRunSpeed => (stats.Speed > 0 ? stats.Speed : NoDataSpeed) * CreatureSpeedUnit;
+
+    /// <summary>
+    /// The slugs' run, in metres a second: at least 1 m/s, where the original's data gives them 0.55 m/s
+    /// walking and running alike, so slow that one never caught a player who walked away. Ours, the user's
+    /// choice of 12 December 2026, tried in play: the remake moves more briskly than the original. Their
+    /// walk, at which they wander and step in a fight, stays the data's.
+    /// </summary>
+    private const float SlugRunSpeed = 1.0f;
 
     /// <summary>
     /// The speed, in the original's units, of the three types whose data has none, 79, 125 and 126, all of them on
@@ -1939,10 +1977,15 @@ public class Critter : UUObject
                 motion = distance * blendedDir;
             }
 
+            bool climbing = false;
             if (movementType != EMovementType.Flying)
             {
-                // push down hard to keep on ground
-                motion -= 3.0f * Time.deltaTime * Vector3.up;
+                climbing = IsClimbingStep(motion);
+                if (!climbing)
+                {
+                    // push down hard to keep on ground
+                    motion -= 3.0f * Time.deltaTime * Vector3.up;
+                }
             }
 
             // find nearby characters and prevent moving into them
@@ -1956,11 +1999,19 @@ public class Critter : UUObject
             {
                 Vector3 oldPos = transform.position;
                 RememberPushSpeed(motion);
-                cachedCharacterController.Move(motion);
+                if (climbing)
+                {
+                    HopUpStep();
+                }
+                else
+                {
+                    cachedCharacterController.Move(motion);
+                }
                 Vector3 actualMovement = transform.position - oldPos;
                 actualMovement.y = 0.0f;
                 motion.y = 0.0f;
-                if (actualMovement.magnitude < 0.5f * motion.magnitude)
+                // held against the face of a step while it climbs it: not rubbing a wall
+                if (actualMovement.magnitude < 0.5f * motion.magnitude && !climbing)
                 {
                     wallRubTime += Time.deltaTime;
                 }
@@ -1968,6 +2019,131 @@ public class Critter : UUObject
         }
 
         return done;
+    }
+
+    /// <summary>
+    /// Whether this walker climbs a floor step this frame, as HopUpStep() does it: one whose
+    /// controller cannot take the step by itself - a worm or a slug, whose step Unity holds to its 0.5 m
+    /// height - on a way that crosses one (PathStep; fix 744). The climb starts when the floor just ahead
+    /// along <paramref name="motion"/> is higher than the controller steps and no more than a floor step
+    /// up, and the next point of the way is up there too; it goes on, frame after frame, until the
+    /// creature stands over the upper floor, and is given up after StepClimbLimit seconds or as soon as
+    /// a frame passes without it (the creature stopped, or does something else). Down a step a walker
+    /// walks off the edge and the push down brings it to the floor, as any walker.
+    /// </summary>
+    private bool IsClimbingStep(Vector3 motion)
+    {
+        CharacterController body = cachedCharacterController;
+        if (!takesFloorStep || body.stepOffset >= FloorStep || Time.deltaTime <= 1e-7f)
+        {
+            return false;
+        }
+
+        float feet = transform.position.y;
+        bool going = !float.IsNaN(stepClimbTop) && stepClimbFrame >= Time.frameCount - 1
+            && Time.time - stepClimbStart < StepClimbLimit;
+        if (going)
+        {
+            if (FloorUnderWalker(transform.position, feet) >= stepClimbTop - 0.05f)
+            {
+                // over the upper floor: it walks on, and the push down sets it on it
+                stepClimbTop = float.NaN;
+                return false;
+            }
+        }
+        else
+        {
+            stepClimbTop = float.NaN;
+            Vector3 ahead = new Vector3(motion.x, 0.0f, motion.z);
+            if (ahead.sqrMagnitude < 1e-10f || path == null || path.Count == 0)
+            {
+                return false;
+            }
+
+            float top = FloorUnderWalker(transform.position + (body.radius + 0.1f) * ahead.normalized, feet);
+            float rise = top - feet;
+            if (rise <= 0.9f * body.stepOffset || rise > FloorStep
+                || FloorUnderWalker(path[0], feet) - feet <= 0.9f * body.stepOffset)
+            {
+                return false;
+            }
+
+            stepClimbTop = top;
+            stepClimbStart = Time.time;
+            stepClimbWay = ahead.normalized;
+        }
+
+        stepClimbFrame = Time.frameCount;
+        return true;
+    }
+
+    /// <summary>
+    /// One frame of the climb of IsClimbingStep(), a hop at the lunge's speed (LungeSpeed): until its
+    /// feet are just over the step, the body is lifted straight up; then it is carried over the edge,
+    /// the way it faced the step when the climb began (stepClimbWay), until it stands over the upper
+    /// floor. At its pace, 1.5 m a second at least, the climb looked like a levitation; the user asked
+    /// for a jerk, like the lunge of an attack (12 December 2026): 0.75 m in an eighth of a second.
+    /// Both parts set the position itself, wherever the space is free of the level's walls and
+    /// ceilings, because the controller would not do either. Three tries at the lift through it failed
+    /// in play (12 December 2026): a lift given in one move with the step forward, a lift on its own
+    /// followed by the step forward, and the same with no step offset all left the feet going up and
+    /// down within 0.12 m of the lower floor; pressed sideways against the step's face, steeper than
+    /// its slope limit, the controller took the body back down. And the move over the edge through it,
+    /// with no step offset, left the body hanging just over the step for seconds now and then, until
+    /// the climb was given up and it fell back (why exactly is not determined).
+    /// </summary>
+    private void HopUpStep()
+    {
+        float lift = Mathf.Min(LungeSpeed * Time.deltaTime, stepClimbTop + 0.02f - transform.position.y);
+        Vector3 hop = lift > 0.001f ? lift * Vector3.up : LungeSpeed * Time.deltaTime * stepClimbWay;
+        CharacterController body = cachedCharacterController;
+        Vector3 centre = transform.TransformPoint(body.center) + hop;
+        Vector3 half = Mathf.Max(0.0f, 0.5f * body.height - body.radius) * Vector3.up;
+        if (!Physics.CheckCapsule(centre - half, centre + half, 0.9f * body.radius, LayerMasks.EnvironmentOnly,
+                QueryTriggerInteraction.Ignore))
+        {
+            transform.position += hop;
+        }
+    }
+
+    // The climb of IsClimbingStep(): the floor it climbs to (NaN when none), the last frame it went on, when it began
+    // and the way it goes over the edge.
+    private float stepClimbTop = float.NaN;
+    private Vector3 stepClimbWay;
+    private int stepClimbFrame;
+    private float stepClimbStart;
+
+    /// <summary>
+    /// The longest a climb of a floor step goes on, in seconds, before it is given up (IsClimbingStep()):
+    /// the hop takes about a fifth of a second, and one stopped by a wall falls back at once and may try again.
+    /// </summary>
+    private const float StepClimbLimit = 0.5f;
+
+    /// <summary>
+    /// The floor a walker would stand on at <paramref name="p"/>: its tile's, or the deck of a bridge
+    /// there no more than a floor step above <paramref name="feet"/>, as the path search takes a bridge
+    /// (RaiseToBridgeDeck()). Minus infinity in a wall.
+    /// </summary>
+    private float FloorUnderWalker(Vector3 p, float feet)
+    {
+        Tile t = LevelLoader.GetTile(p);
+        if (t == null || t.type == 0)
+        {
+            return float.NegativeInfinity;
+        }
+
+        float floor = t.GetStandingFloorY(p.x, p.z);
+        for (int j = 0; j < 2; ++j)
+        {
+            Bridge bridge = j == 0 ? t.bridge : t.upperBridge;
+            float deck = bridge != null ? bridge.z * yScale + BridgeDeckThickness : float.NegativeInfinity;
+            if (deck > floor && deck <= feet + FloorStep)
+            {
+                floor = deck;
+            }
+        }
+
+        return floor;
     }
 
     /// <summary>
@@ -7416,7 +7592,7 @@ public class Critter : UUObject
 
     /// <summary>
     /// Checks if a critter can step from one tile to another based on corner heights along the shared edge.
-    /// Uses character controller stepOffset to determine if the step is climbable.
+    /// Uses PathStep to determine if the step is climbable.
     /// </summary>
     private bool CanStepBetweenTiles(Tile from, Tile to, Tile.EDirection dir)
     {
@@ -7514,15 +7690,15 @@ public class Critter : UUObject
         // Calculate maximum drop height at each end of the edge
         float maxDrop = Tile.yScale * Mathf.Max(-cornerDiff1, -cornerDiff2);
 
-        // Both ends must be within stepOffset for steps up, and maxDropHeight for drops down
-        // Fleeing characters can drop by maxDropHeight, others only by stepOffset.
+        // Both ends must be within PathStep for steps up, and maxDropHeight for drops down
+        // Fleeing characters can drop by maxDropHeight, others only by PathStep.
         // A flight's path is sought before its state is set (RunAway()), so fleePathing counts too.
         // Confused ones could too, while their wander followed a path; their drunken walk keeps off
         // a drop (DrunkMoveAllowed()), the user's test m. of mod 2050: they fell off ledges into lava.
-        float stepOffset = cachedCharacterController.stepOffset;
+        float stepUp = PathStep;
         bool canDropFar = fleePathing || state is EState.TurnToFlee or EState.Flee;
-        float allowedDropHeight = canDropFar ? maxDropHeight : stepOffset;
-        return maxStepUp <= stepOffset && maxDrop <= allowedDropHeight;
+        float allowedDropHeight = canDropFar ? maxDropHeight : stepUp;
+        return maxStepUp <= stepUp && maxDrop <= allowedDropHeight;
     }
 
     /// <summary>Raises the four corner heights of <paramref name="t"/> to the top of its bridge's deck, in floor units.</summary>
@@ -8832,19 +9008,32 @@ public class Critter : UUObject
         centre.y = body.bottom + 0.5f * body.height;
         cachedCharacterController.center = centre;
 
-        if (!Mathf.Approximately(body.modelScale, 1.0f))
+        if (!Mathf.Approximately(body.modelScale, 1.0f) || ModelStretch != Vector3.one)
         {
-            GrowModel(body.modelScale);
+            GrowModel(body.modelScale, ModelStretch);
         }
     }
 
     /// <summary>
-    /// Draws the model <paramref name="scale"/> times bigger: every child of the creature's root, the
-    /// skeleton and the meshes, scaled about the root, so the feet stay on the floor. Each is set from
-    /// the prefab's own child of the same name, not from what it is now, so a second call, or a
-    /// creature copied from one already grown, comes out the same.
+    /// How much longer than made the model is drawn along each of the creature's own axes, besides the
+    /// growth of <see cref="CreatureBodies"/>: one for most. A stretch belongs to the model and not to the
+    /// creature's root, whose scale would scale its CharacterController too, so that the body a blow
+    /// meets (its height, read unscaled) and the one that collides (scaled) would part.
     /// </summary>
-    private void GrowModel(float scale)
+    protected virtual Vector3 ModelStretch => Vector3.one;
+
+    /// <summary>
+    /// Draws the model <paramref name="scale"/> times bigger, and stretched by <paramref name="stretch"/>
+    /// along the root's axes: every child of the creature's root, the skeleton and the meshes, scaled
+    /// about the root, so the feet stay on the floor. Each is set from the prefab's own child of the same
+    /// name, not from what it is now, so a second call, or a creature copied from one already grown, comes
+    /// out the same. The stretch is carried into a child's own axes through its rotation (exact for a
+    /// child turned by quarter turns, as an imported model's are). A particle system that takes only its
+    /// own scale (ParticleSystemScalingMode.Local, the fire elemental's flames on its bones) moves with
+    /// its bone but is grown by itself, from the prefab's in the same place and not stretched, as it was
+    /// not when the stretch was the root's (GrowParticles()).
+    /// </summary>
+    private void GrowModel(float scale, Vector3 stretch)
     {
         LevelLoader loader = LevelLoader.sLevelLoader;
         GameObject prefab = loader != null && loader.objectModelMap != null ? loader.objectModelMap.objects[(int)type] : null;
@@ -8858,9 +9047,49 @@ public class Critter : UUObject
             Transform asMade = prefab.transform.Find(child.name);
             if (asMade != null)
             {
-                child.localScale = scale * asMade.localScale;
-                child.localPosition = scale * asMade.localPosition;
+                Quaternion turn = asMade.localRotation;
+                Vector3 alongOwnAxes = new Vector3(Vector3.Scale(stretch, turn * Vector3.right).magnitude,
+                    Vector3.Scale(stretch, turn * Vector3.up).magnitude, Vector3.Scale(stretch, turn * Vector3.forward).magnitude);
+                child.localScale = scale * Vector3.Scale(alongOwnAxes, asMade.localScale);
+                child.localPosition = scale * Vector3.Scale(stretch, asMade.localPosition);
             }
+        }
+
+        GrowParticles(prefab.transform, transform, scale, scale * stretch.y);
+    }
+
+    /// <summary>
+    /// Grows <paramref name="scale"/> times, from its prefab's own scale, every particle system under
+    /// <paramref name="made"/> below the root's children that ignores its parents' scale
+    /// (ParticleSystemScalingMode.Local), matched to the prefab by its place among its siblings.
+    /// The root's children are grown by GrowModel() already, and so is anything under such a system,
+    /// which is not entered. Its particles' own motion, which no scale touches, grows with it, and
+    /// upwards <paramref name="rise"/> times: grown in size alone, the fire elemental's flames, which
+    /// shrink to nothing as they rise, went up no farther than before and looked round instead of
+    /// pointed (the user, 12 December 2026); they now rise as far as the model is stretched up.
+    /// </summary>
+    private void GrowParticles(Transform asMade, Transform made, float scale, float rise)
+    {
+        for (int i = 0; i < made.childCount && i < asMade.childCount; ++i)
+        {
+            Transform child = made.GetChild(i);
+            Transform asMadeChild = asMade.GetChild(i);
+            if (made != transform && child.TryGetComponent(out ParticleSystem particles)
+                && particles.main.scalingMode == ParticleSystemScalingMode.Local
+                && asMadeChild.TryGetComponent(out ParticleSystem asMadeParticles))
+            {
+                child.localScale = scale * asMadeChild.localScale;
+                ParticleSystem.VelocityOverLifetimeModule velocity = particles.velocityOverLifetime;
+                ParticleSystem.VelocityOverLifetimeModule asMadeVelocity = asMadeParticles.velocityOverLifetime;
+                if (asMadeVelocity.enabled)
+                {
+                    velocity.xMultiplier = scale * asMadeVelocity.xMultiplier;
+                    velocity.yMultiplier = rise * asMadeVelocity.yMultiplier;
+                    velocity.zMultiplier = scale * asMadeVelocity.zMultiplier;
+                }
+                continue;
+            }
+            GrowParticles(asMadeChild, child, scale, rise);
         }
     }
 

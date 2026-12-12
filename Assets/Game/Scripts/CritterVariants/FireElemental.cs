@@ -244,10 +244,56 @@ namespace Game.Scripts.CritterVariants
         {
             base.PostLoadInitialize(restoredFromSave);
 
-            transform.localScale = new Vector3(1.0f, 1.5f, 1.5f);
-            
             // Initialize base fire volume based on current state
             baseFireVolume = idleFireVolume;
+        }
+
+        /// <summary>
+        /// Kweepa's (1, 1.5, 1.5), which was the root's scale until mod 2250 and is the model's now
+        /// (Critter.ModelStretch): on the root it scaled the CharacterController too, so the body that
+        /// collided was half again as tall and wide as the one blows met, and the grown fire elemental,
+        /// 0.75 m wide in truth, stuck in doorways.
+        /// </summary>
+        protected override Vector3 ModelStretch => new Vector3(1.0f, 1.5f, 1.5f);
+
+        /// <summary>The jaw of the model, where the fireball leaves from (GetProjectileLaunchPosition()).</summary>
+        private Transform jaw;
+
+        /// <summary>
+        /// Where the fireball leaves from: in front of the body as for any creature, at the height of the
+        /// model's jaw, which follows the casting animation and the model's growth; half the body's height,
+        /// as before, if the model has no jaw. Half the body's height was seen to throw from too low once
+        /// the model had grown (the user, 12 December 2026).
+        /// </summary>
+        protected override Vector3 GetProjectileLaunchPosition(bool estimated)
+        {
+            Vector3 launch = base.GetProjectileLaunchPosition(estimated);
+            if (jaw == null)
+            {
+                jaw = FindInModel(transform, "Jaw");
+            }
+            if (jaw != null)
+            {
+                launch.y = jaw.position.y;
+            }
+            return launch;
+        }
+
+        private static Transform FindInModel(Transform parent, string boneName)
+        {
+            foreach (Transform child in parent)
+            {
+                if (child.name == boneName)
+                {
+                    return child;
+                }
+                Transform found = FindInModel(child, boneName);
+                if (found != null)
+                {
+                    return found;
+                }
+            }
+            return null;
         }
 
         protected override void PlayAlertSound()

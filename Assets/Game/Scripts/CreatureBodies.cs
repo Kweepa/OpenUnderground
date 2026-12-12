@@ -13,8 +13,9 @@ using UnityEngine;
 /// 2.63, golems 2.17 against 3.00) the model would have to grow for the body to be the original's,
 /// and the maintainer agreed on 10 December 2026 to grow them: those models (and the ghouls')
 /// are drawn bigger by the original's height over the model's (<see cref="Body.modelScale"/>), and
-/// their bodies grow with them. The heights are the capsules the creatures had, changed by the
-/// user's percentages; the giant rats and the lurkers take the original's 9 units.
+/// their bodies grow with them. The fire elemental, half the original's height, followed at the
+/// maintainer's request of 12 December 2026. The heights are the capsules the creatures had,
+/// changed by the user's percentages; the giant rats and the lurkers take the original's 9 units.
 ///
 /// The lines between the parts are shares of the body's height for the player's aimed blow
 /// (Utils.AimedBodyPart()): legs below, head above, torso or arms between. A dwarf has short legs
@@ -70,6 +71,19 @@ public static class CreatureBodies
     private const float GhoulGrowth = 20 * UUObject.yScale / 1.78f;
     private const float HeadlessGrowth = 1.19f;
 
+    // The fire elemental's model grown by 90% of the original's 26 units over the 1.2 m capsule its prefab
+    // was given (the flames are particles, which the parade could not measure): the user's choice of 12
+    // December 2026, a tenth smaller than the first growth, which he liked but which stuck in a doorway.
+    // The cause was Kweepa's stretch (FireElemental.ModelStretch), then on the root, which made the
+    // body 0.75 m wide; the model keeps it, so it is drawn half again as tall as the growth alone.
+    private const float FireElementalGrowth = 0.90f * 26 * UUObject.yScale / 1.20f;
+
+    /// <summary>
+    /// The fire elemental's radius, not grown with it: 0.45 m, what its 0.3 m capsule was in truth under
+    /// the root's stretch before mod 2250, which passed doorways.
+    /// </summary>
+    private const float FireElementalRadius = 0.45f;
+
     /// <summary>The radius of every grown model's prefab.</summary>
     private const float PrefabRadius = 0.4f;
 
@@ -80,13 +94,6 @@ public static class CreatureBodies
     /// (PlayerObject.GetBody()) from 1.828 m.
     /// </summary>
     private const float ReachesTheHead = 1.83f;
-
-    /// <summary>
-    /// The least height a creature on the ground can have and still reach the player's head at all:
-    /// a plain jump clears anything lower (PlayerObject.PlainJumpClears(), 1.27 m with 0.1 m to
-    /// spare), and such a creature is kept off his head (Critter.ReachesHeadOfTarget()).
-    /// </summary>
-    private const float NotJumpedOver = 1.18f;
 
     /// <summary>
     /// A body of <paramref name="height"/> whose head box is cut to <paramref name="headScale"/> of
@@ -265,10 +272,11 @@ public static class CreatureBodies
             body = new Body(2.00f * 1.05f);
             return true;
 
-        // fire elemental: the least that a plain jump does not clear, so that it reaches the player's head
-        // at all (the original's is 26 units, 2.44 m, and reaches it often; the user, 10 December 2026)
+        // fire elemental: its model grown at the maintainer's request (12 December 2026; it had been made
+        // 1.18 m, the least a plain jump does not clear), its body the original's 26 units, 2.44 m, its
+        // radius held to what passes a doorway
         case EObjectType.FireElemental:
-            body = new Body(NotJumpedOver);
+            body = new Body(26 * UUObject.yScale, radius: FireElementalRadius, modelScale: FireElementalGrowth);
             return true;
         }
 
