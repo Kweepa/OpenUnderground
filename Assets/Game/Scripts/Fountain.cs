@@ -11,31 +11,36 @@ public class Fountain : UUObject
             // Play drink sound
             Utils.PlayClip2d(drinkSound);
 
-            // refresh (restore health)
-            if (isEnchanted)
+            // An enchanted fountain casts the spell it carries, as UW.EXE 0x37ca4 (UseMagic, USEITEMS.C) does: the
+            // three of levels 1, 2 and 3 carry class 4 (heal) power 6, so 6d8 hit points up to the maximum
+            // (UW.EXE 0x347cc, healing, SPELLS.C), with no mana and no cure of poison, as often as it is used. A
+            // no-magic flag on the fountain's own tile refuses the heal (UW.EXE 0x34418, do_spell, SPELLS.C), and
+            // the message comes all the same. Kweepa's fountain healed fully, raised the mana to half and cured
+            // poison; the original's rule replaced it by the user's choice of 13 December 2026 (fix 189).
+            int spellClass = (special & 511) >> 4;
+            if (isEnchanted && spellClass == 4)
             {
-                // let the player know this is an enchanted fountain, even if they have full health
-                PlayerObject.Player.RestoreHealth(PlayerData.sData.vitality);
-                // take the mana up to half max, if it's lower than that
-                int manaToRecover = PlayerData.sData.maxMana / 2 - PlayerData.sData.mana;
-                if (manaToRecover > 0)
+                bool refused = initialTile != null && initialTile.NoMagic;
+                if (!refused)
                 {
-                    Magic.sMagic.RestoreMana(manaToRecover);
+                    PlayerObject.Player.RestoreHealth(Utils.DiceRoll(8, special & 15));
                 }
-                PlayerData.sData.poison = 0;
                 Messages.Add(1, 249);
-                
-                // Play GreaterHeal sound from Magic singleton
-                if (Magic.sMagic != null && Magic.sMagic.castSpellSound != null)
-                {
-                    int greaterHealIndex = (int)Magic.ESpell.GreaterHeal;
-                    if (greaterHealIndex < Magic.sMagic.castSpellSound.Length)
-                    {
-                        Utils.PlayClip2d(Magic.sMagic.castSpellSound[greaterHealIndex]);
-                    }
-                }
 
-                ParticleSpawner.SpawnParticle(EParticleType.FountainMagic, transform.position);
+                if (!refused)
+                {
+                    // Play Heal sound from Magic singleton
+                    if (Magic.sMagic != null && Magic.sMagic.castSpellSound != null)
+                    {
+                        int healIndex = (int)Magic.ESpell.Heal;
+                        if (healIndex < Magic.sMagic.castSpellSound.Length)
+                        {
+                            Utils.PlayClip2d(Magic.sMagic.castSpellSound[healIndex]);
+                        }
+                    }
+
+                    ParticleSpawner.SpawnParticle(EParticleType.FountainMagic, transform.position);
+                }
             }
             else
             {
