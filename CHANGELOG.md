@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Containers work more like the original game's: the quiver takes sling stones too, the bowl only food, the pack anything, even a tower shield or a bedroll, and the rune bag no longer opens, so its stones stay in it. A sack looks a little smaller and a pack, a box or a gold coffer a little bigger, the gold coffer is long like its picture, the urn's picture is smaller, and an item lying in an open barrel or chest is easier to take.
+
 - Talking no longer slowly fills the graphics card: the conversation window made two new pictures every time it was drawn and never let them go, so after an hour or so of talk in one session no picture could be made and the screen broke. Cutscenes and the credits now let go of their pictures when they are done, too.
 
 - The shoulders and the shield hand hold anything, as in the original game, and work like cells of the pack: keep the map or your arrows on a shoulder and the game still finds them, use them there with a right click, or put a bag there and fill it; only a light burns there and only a shield defends. With an item in hand a left click now opens any bag and a right click puts the item in, a ring goes on either finger, and a torch put out stays out after loading.

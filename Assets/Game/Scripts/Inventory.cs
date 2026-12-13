@@ -846,6 +846,18 @@ public class Inventory : MonoBehaviour
     /// </summary>
     private void OpenBagAt(Place p, UUObject bag)
     {
+        // The rune bag never opens as a bag: the original shows its rune panel instead (OpenTheBag, UW.EXE 0x7778c, BAGS.C),
+        // so its stones cannot be taken out again (fix 714); here the magic panel, as its use opens (mod 1080).
+        if (bag.type == EObjectType.RuneBag)
+        {
+            if (Conversations.runningConversation == null)
+            {
+                PlayerPanelInput.OpenMagicPanel();
+            }
+
+            return;
+        }
+
         if (p.IsSlot)
         {
             ClearStack();
@@ -1618,7 +1630,7 @@ public class Inventory : MonoBehaviour
     public bool TryOpenBagForNaming(UUObject obj)
     {
         Place p = PlaceOf(obj);
-        if (obj == null || obj.getClass != UUObject.EClass.Containers || p.IsNone)
+        if (obj == null || obj.getClass != UUObject.EClass.Containers || obj.type == EObjectType.RuneBag || p.IsNone)
             return false;
 
         OpenBagAt(p, obj);
@@ -1947,7 +1959,7 @@ public class Inventory : MonoBehaviour
         // === HUGE (SIZE 5) ===
         { EObjectType.TowerShield, 5 },
         { EObjectType.Bedroll, 5 },
-        { EObjectType.Standard, 4 }, // A battle standard/flag: a pack holds it; the original takes it anywhere at 0.4 stones
+        { EObjectType.Standard, 5 }, // A battle standard/flag: only the pack holds it
         { EObjectType.Fountain, 5 },
         { EObjectType.Boulder, 5 },
         { EObjectType.LotusEspritTurbo, 5 }
@@ -2072,10 +2084,13 @@ public class Inventory : MonoBehaviour
         { EObjectType.RuneBag, 1 },    // Can only hold Tiny items
         { EObjectType.MapCase, 2 },    // Scrolls and maps (Small)
         { EObjectType.Sack, 3 },       // Can hold items up to Medium size
-        { EObjectType.Pack, 4 },       // Can hold items up to Large size
+        { EObjectType.Pack, 5 },       // Anything: the original's pack takes every portable item (the user's choice, 13 December 2026)
         { EObjectType.Box, 4 },        // Can hold items up to Large size
         { EObjectType.Chest, 4 },      // Can hold items up to Large size
-        { EObjectType.GoldCoffer, 4 }  // Can hold items up to Large size
+        { EObjectType.GoldCoffer, 4 }, // Can hold items up to Large size
+        { EObjectType.Urn, 3 },        // Can hold items up to Medium size
+        { EObjectType.Quiver, 1 },     // Sling stones, bolts and arrows (FitsInQuiver())
+        { EObjectType.Bowl, 2 }        // Food (FitsInBowl())
     };
 
     /// <summary>
@@ -2089,11 +2104,50 @@ public class Inventory : MonoBehaviour
         return containerSizeLimits.TryGetValue(container.type, out int limit) ? limit : 2;
     }
 
+    /// <summary>Scrolls and the map, as the original's map case takes them (ItemFitsSlot, UW.EXE 0x7aaeb, INVPANEL.C).</summary>
     private static bool FitsInMapCase(UUObject obj)
     {
         return obj != null
             && obj.type >= EObjectType.ScrollA
             && obj.type <= EObjectType.ScrollG;
+    }
+
+    /// <summary>Sling stones, crossbow bolts and arrows, as the original's quiver takes them (ItemFitsSlot, UW.EXE 0x7aaeb, INVPANEL.C).</summary>
+    private static bool FitsInQuiver(UUObject obj)
+    {
+        return obj != null && obj.type is EObjectType.SlingStone or EObjectType.CrossbowBolt or EObjectType.Arrow;
+    }
+
+    /// <summary>
+    /// Food, as the original's bowl takes it (ItemFitsSlot, UW.EXE 0x7aaeb, INVPANEL.C): the food types, the two plants,
+    /// the candle, leeches, rotworm stew and a dead rotworm.
+    /// </summary>
+    private static bool FitsInBowl(UUObject obj)
+    {
+        return obj != null
+            && (obj.type >= EObjectType.PieceOfMeat && obj.type <= EObjectType.BottleOfWine
+                || obj.type is EObjectType.PlantB or EObjectType.PlantC or EObjectType.Candle or EObjectType.Leeches
+                    or EObjectType.RotwormStew or EObjectType.DeadRotworm);
+    }
+
+    /// <summary>
+    /// Whether a container takes this kind of item: the map case, the quiver and the bowl take one kind each, as in the
+    /// original; every other container takes anything. The rune bag is checked apart, with its own message.
+    /// </summary>
+    private static bool FitsKindOf(UUObject container, UUObject obj)
+    {
+        switch (container.type)
+        {
+        case EObjectType.MapCase:
+        case EObjectType.OpenMapCase:
+            return FitsInMapCase(obj);
+        case EObjectType.Quiver:
+            return FitsInQuiver(obj);
+        case EObjectType.Bowl:
+            return FitsInBowl(obj);
+        default:
+            return true;
+        }
     }
     
     
@@ -2385,26 +2439,12 @@ public class Inventory : MonoBehaviour
             {
                 BackOutOfContainer();
             }
-            if (bag.type == EObjectType.MapCase)
+            if (!FitsKindOf(bag, obj))
             {
-                if (!FitsInMapCase(obj))
-                {
-                    Messages.Add("Only scrolls and maps can be placed in a map case.");
-                    BackOutOfContainer();
-                    AddRecursive(obj); // Recurse to place in parent container
-                    return;
-                }
-            }
-            if (bag.type == EObjectType.Quiver)
-            {
-                if (obj.type is not (EObjectType.Arrow or EObjectType.CrossbowBolt))
-                {
-                    string itemName = obj.quantity > 1 ? obj.pluralName : obj.singularName;
-                    Messages.Add($"Only arrows and bolts can be placed in a quiver.");
-                    BackOutOfContainer();
-                    AddRecursive(obj); // Recurse to place in parent container
-                    return;
-                }
+                Messages.Add(1, 248); // that item does not fit
+                BackOutOfContainer();
+                AddRecursive(obj); // Recurse to place in parent container
+                return;
             }
         }
         
@@ -3738,11 +3778,11 @@ public class Inventory : MonoBehaviour
             return false;
         }
 
-        if (targetContainer.type == EObjectType.MapCase && !FitsInMapCase(item))
+        if (!FitsKindOf(targetContainer, item))
         {
             if (playFeedback)
             {
-                Messages.Add("Only scrolls and maps can be placed in a map case.");
+                Messages.Add(1, 248); // that item does not fit
                 Utils.PlayClip2d(fail);
             }
             return false;
@@ -3753,16 +3793,6 @@ public class Inventory : MonoBehaviour
             if (playFeedback)
             {
                 Messages.Add(1, 247); // you can only put runes in the rune bag
-                Utils.PlayClip2d(fail);
-            }
-            return false;
-        }
-
-        if (targetContainer.type == EObjectType.Quiver && item.type is not (EObjectType.Arrow or EObjectType.CrossbowBolt))
-        {
-            if (playFeedback)
-            {
-                Messages.Add($"Only arrows and bolts can be placed in a quiver.");
                 Utils.PlayClip2d(fail);
             }
             return false;
@@ -6972,7 +7002,7 @@ public class Inventory : MonoBehaviour
                 }
                 else
                 {
-                    lmb = "Open";
+                    lmb = hintObj.type == EObjectType.RuneBag ? null : "Open";
                     if (CanMouseStoreCarriedInContainer(hintObj, carried))
                     {
                         rmb = "Store";
@@ -7052,7 +7082,7 @@ public class Inventory : MonoBehaviour
             if (obj == null)
                 return "Put";
             if (bag)
-                return IsRuneBagDirectStowTarget(obj, usingItem) ? "Stow" : "Open";
+                return IsRuneBagDirectStowTarget(obj, usingItem) ? "Stow" : obj.type == EObjectType.RuneBag ? null : "Open";
             if (TryGetIncenseBurnPair(usingItem, obj, out _) && CanCraftInInventory())
                 return "Burn";
             bool joins = CanJoinStack(obj, usingItem, Mathf.Max(1, PadHeldPart(usingItem))) && !(p.IsSlot && ActsInSlot(obj, p.slot));
@@ -7240,7 +7270,8 @@ public class Inventory : MonoBehaviour
                 // the open form, odd from the open sack on, for everything except the urn, quiver, bowl and rune bag; one already open,
                 // as a pouch made open, keeps its own (it took the next type's, the map case)
                 if (stackObj.type <= EObjectType.OpenGoldCoffer) texIndex |= 1;
-                Texture2D tex = DataLoader.sDataLoader.objTex[texIndex];
+                // the urn's own, drawn smaller (Container.GetInventoryTex())
+                Texture2D tex = stackObj.type == EObjectType.Urn ? stackObj.GetInventoryTex() : DataLoader.sDataLoader.objTex[texIndex];
                 DrawArt(UiScale.Width - invPosition + ix, iy - 64, tex);
                 
                 // TODO: find the "internals" box and draw it stretched out
