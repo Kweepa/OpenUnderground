@@ -1005,6 +1005,7 @@ public class LevelLoader : MonoBehaviour
             obj.transform.position = new Vector3(xzScale * t.x, yScale * t.originalFloorHeight, xzScale * t.y);
 
             t.movingPlatform = obj;
+            t.platformHeight = t.originalFloorHeight;
 
             levels[loadedLevel].worldObj.AddFirst(obj);
         }
@@ -1034,7 +1035,8 @@ public class LevelLoader : MonoBehaviour
         if (wallTex < level.walls.Length)
         {
             wallMatIndex = level.walls[wallTex];
-            for (int i = 1; i < 4; ++i)
+            // the four sides, submeshes 1 to 4 (N, E, S, W): with i < 4 the west side kept its old wall (fix 550)
+            for (int i = 1; i <= 4; ++i)
             {
                 mats[i] = wallMat[wallMatIndex];
             }

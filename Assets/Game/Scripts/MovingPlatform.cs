@@ -96,6 +96,20 @@ public class MovingPlatform : LevelObject
             h = (int)(pos.y / LevelLoader.yScale + 0.5f);
             originalHeight = h;
             set = true;
+            SyncMapHeight();
+        }
+    }
+
+    /// <summary>
+    /// Gives the tile its platform's height for the map (Tile.MapFloorHeight), and when it changed has the map page
+    /// drawn again, since the lines of tall edges lie on the neighbours' pixels (fix 678).
+    /// </summary>
+    private void SyncMapHeight()
+    {
+        if (initialTile != null && initialTile.platformHeight != h)
+        {
+            initialTile.platformHeight = h;
+            MapScreen.FloorMoved(levelIndex);
         }
     }
 
@@ -157,6 +171,7 @@ public class MovingPlatform : LevelObject
             h = 1;
         }
 
+        SyncMapHeight();
         moving = true;
     }
 
@@ -166,6 +181,7 @@ public class MovingPlatform : LevelObject
         CheckSet();
 
         h = Mathf.Clamp(h + dir, 1, 12);
+        SyncMapHeight();
         moving = true;
     }
 
@@ -175,6 +191,7 @@ public class MovingPlatform : LevelObject
         CheckSet();
 
         h = targetHeight;
+        SyncMapHeight();
         moving = true;
         gameObject.SetActive(true);
     }
@@ -184,6 +201,7 @@ public class MovingPlatform : LevelObject
         CheckSet();
 
         h = originalHeight;
+        SyncMapHeight();
         moving = true;
         gameObject.SetActive(true);
     }
@@ -358,6 +376,7 @@ public class MovingPlatform : LevelObject
             moving = false;
 
             SyncInitialTileFloorTexture();
+            SyncMapHeight();
         }
     }
     

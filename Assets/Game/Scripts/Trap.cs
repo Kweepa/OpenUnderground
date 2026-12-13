@@ -516,7 +516,6 @@ public class Trap : UUObject
                     {
                         t.movingPlatform.SetHeight(newHeight);
                         t.movingPlatform.SetMaterials(t, wallTex, floorTex);
-                        MapScreen.UpdateTile(t);
 
                         Vector3 tileCenter = t.GetCenter();
                         tileCenter.y = t.movingPlatform.transform.position.y;

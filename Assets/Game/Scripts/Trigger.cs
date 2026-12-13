@@ -266,7 +266,8 @@ public class Trigger : UUObject
         if (type == EObjectType.MoveTrigger && initialTile != null)
         {
             UUObject trap = LevelLoader.GetObj(link, levelIndex);
-            if (trap != null && trap.type == EObjectType.TeleportTrap && trap.z != levelIndex)
+            // z is the destination level, 0 for a teleport within this one, which is no stair (fix 530)
+            if (trap != null && trap.type == EObjectType.TeleportTrap && trap.z != 0 && trap.z != levelIndex)
             {
                 initialTile.isStair = true;
             }
