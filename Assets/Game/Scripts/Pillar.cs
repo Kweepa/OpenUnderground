@@ -92,7 +92,7 @@ public class Pillar : UUObject
 
         Material mat = LevelLoader.sLevelLoader.GetTmObjectMaterial(option);
         mat.mainTexture.wrapMode = TextureWrapMode.Repeat;
-        mats[0] = mat;
+        mats[0] = Opaque(mat, option);
 
         Mesh mesh = new Mesh { subMeshCount = 1, vertices = vertices, uv = uvs };
         mesh.SetTriangles(tris, 0);
@@ -104,6 +104,22 @@ public class Pillar : UUObject
         boxCollider.center = new Vector3(0, h / 2.0f, 0);
         meshRenderer.lightProbeUsage = 0;
         meshRenderer.materials = mats;
+    }
+
+    private static readonly System.Collections.Generic.Dictionary<int, Material> opaque = new();
+
+    // The pillar drawn opaque, as the walls are (Standard): the objects' material is Transparent/Diffuse, which casts
+    // no shadow and takes none, and a pillar stopped no torch's light (mod 2310; the user saw it on level 1, round
+    // 29-34, 17-20). Its texture has no holes.
+    private static Material Opaque(Material objectMaterial, int index)
+    {
+        if (!opaque.TryGetValue(index, out Material mat) || mat == null)
+        {
+            mat = new Material(Shader.Find("Standard")) { mainTexture = objectMaterial.mainTexture };
+            mat.SetFloat("_Glossiness", 0.2f);
+            opaque[index] = mat;
+        }
+        return mat;
     }
 
     public override string GetUnderCursorName()

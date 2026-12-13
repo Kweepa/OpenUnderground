@@ -924,8 +924,9 @@ public class SaveGameManager : MonoBehaviour
                 PlayerData.sData.mapTilesRevealed = ComputeMapTilesRevealedFromSave(saveData.mapData);
             }
             
-            // Create lava lights for the loaded level
+            // Create lava lights for the loaded level, and its torches on the walls
             LevelLoader.sLevelLoader.CreateLavaLights();
+            DynamicLights.CreateWallLights();
 
             PlayerObject.Player?.GetComponent<PlayerEffectsController>()?.RestoreTrip(saveData.playerData.tripStage, saveData.playerData.tripTimer);
             TutorialManager.ResetSession();

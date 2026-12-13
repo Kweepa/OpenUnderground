@@ -18,6 +18,9 @@ public class GlowingRock : UUObject
         rockA.SetActive(which == 0);
         rockB.SetActive(which == 1);
         rockC.SetActive(which == 2);
+
+        // it glows, as its name says (mod 2310)
+        DynamicLights.AddZaniumGlow(gameObject);
     }
 
     public override void Update()

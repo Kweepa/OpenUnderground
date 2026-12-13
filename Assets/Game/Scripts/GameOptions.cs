@@ -170,6 +170,9 @@ public static class GameOptions
         new(EOptionSection.Display, UiScale.PixelArtKey, "Pixel art",
             "How the original's pictures in the panels and the spell icons are drawn.\n<b>Smooth:</b> every row of their pixels looks the same height, and their outlines are softened by a pixel.\n<b>Medium:</b> the rows look the same height, the outlines are cut sharp.\n<b>Sharp:</b> every pixel cut sharp, at any size: at 1920x1080 the panels' rows come out a screen pixel taller and shorter in turn, above 1080p the pixels of slightly uneven sizes.\nThe Pixel art key, F2 unless changed in CONTROLS, steps through them in play.",
             EOptionKind.Choice, (float)UiScale.DefaultPixelArt, choices: UiScale.PixelArtNames),
+        new(EOptionSection.Display, DynamicLights.ShadowsKey, "Shadows",
+            "Which lights cast shadows.\n<b>All:</b> your own light, and the torches, lanterns and candles near you: those people carry and those on the walls.\n<b>Your light:</b> only the light you carry or cast.\n<b>Off:</b> none, and the lights of others pass through the walls.\nEach light that casts shadows is more work for the graphics card: on a slower one, Your light or Off.",
+            EOptionKind.Choice, (float)DynamicLights.DefaultShadows, choices: DynamicLights.ShadowsNames),
 
         new(EOptionSection.Audio, MusicVolumeKey, "Music volume",
             "Adjusts the volume of the music.",

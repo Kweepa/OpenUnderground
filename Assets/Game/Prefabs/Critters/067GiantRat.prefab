@@ -426,7 +426,7 @@ PrefabInstance:
     - target: {fileID: 3721126322009552105, guid: c2be02987fe316048aba43fa8580c17f,
         type: 3}
       propertyPath: m_CastShadows
-      value: 0
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 3721126322009552105, guid: c2be02987fe316048aba43fa8580c17f,
         type: 3}
