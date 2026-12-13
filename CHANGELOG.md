@@ -2,6 +2,8 @@
 
 ## Next release
 
+- People of the dungeon who cannot see in the dark now carry a light - an outcast a candle, a knight a torch, a mage a magic glow, or the best lantern, torch or candle they own - so knights are seen coming down a dark corridor. Torches in iron rings burn beside the banners and standards, orbs beside the seers' standards, the glowing rocks glow, and nearby lights cast soft shadows; a new Shadows setting under Display keeps them for your own light, or turns them off.
+
 - On the map, the lines along tall edges are drawn in a lighter brown than the walls, follow the floors that levers and traps raise or lower, and no longer ring such a floor as if it were a pit when it is level with the ground around it. A teleport that stays on the same level is no longer drawn as stairs.
 
 - The three magic fountains of the first levels heal as the original's do, 6 to 48 hit points each drink, as often as you like, instead of healing fully, restoring half the mana and curing poison.

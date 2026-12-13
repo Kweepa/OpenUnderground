@@ -192,10 +192,12 @@ public class LevelLoader : MonoBehaviour
         {
             GameObject oo = Instantiate(objectModelMap.objects[(int)type]);
 
+            // the objects cast shadows in the light of a torch or a lantern near the player (mod 2310); nothing is
+            // drawn for them while no light casts shadows (DynamicLights)
             foreach (MeshRenderer r in oo.GetComponentsInChildren<MeshRenderer>())
             {
-                r.shadowCastingMode = ShadowCastingMode.Off;
-                r.receiveShadows = false;
+                r.shadowCastingMode = ShadowCastingMode.On;
+                r.receiveShadows = true;
             }
 
             oo.transform.rotation = Quaternion.AngleAxis(Random.Range(0.0f, 360.0f), Vector3.up);
@@ -680,6 +682,7 @@ public class LevelLoader : MonoBehaviour
         if (wasAlreadyLoaded)
         {
             CreateLavaLights();
+            DynamicLights.CreateWallLights();
             return;
         }
         
@@ -690,6 +693,7 @@ public class LevelLoader : MonoBehaviour
         CreateObjects();
 
         CreateLavaLights();
+        DynamicLights.CreateWallLights();
     }
 
     /// <summary>
@@ -723,6 +727,7 @@ public class LevelLoader : MonoBehaviour
             }
         }
         lavaLights.Clear();
+        DynamicLights.ClearWallLights();
 
         levStream = null;
         chunkOffsets = null;

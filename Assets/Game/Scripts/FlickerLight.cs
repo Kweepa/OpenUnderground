@@ -4,10 +4,20 @@ public class FlickerLight : MonoBehaviour
 {
     private Light cachedLight;
     private float timeToNextFlicker;
+    private Vector3 homePosition;
+    private bool highLight;
+
+    // Where the light of the player's hand is while it casts shadows (mod 2310): to the left, below the eye and a
+    // little ahead, as a torch is held. On the eye, as it was, its shadows fall behind what casts them and cannot be
+    // seen.
+    private static readonly Vector3 handOffset = new Vector3(-0.35f, -0.35f, 0.3f);
 
     void Start()
     {
         cachedLight = GetComponent<Light>();
+        homePosition = transform.localPosition;
+        // of the two, the one at the eye; the one at the feet casts no shadows
+        highLight = homePosition.y > 1.0f;
         
         #if false
         Stream stream = new Stream("../Data/Shades.dat");
@@ -73,6 +83,16 @@ public class FlickerLight : MonoBehaviour
 
         if (cachedLight != null)
         {
+            if (highLight)
+            {
+                LightShadows shadows = DynamicLights.PlayerShadows();
+                if (cachedLight.shadows != shadows)
+                {
+                    cachedLight.shadows = shadows;
+                    DynamicLights.ShadowSettings(cachedLight);
+                    transform.localPosition = shadows == LightShadows.None ? homePosition : homePosition + handOffset;
+                }
+            }
             cachedLight.range = lightRange;
             timeToNextFlicker -= Time.deltaTime;
             if (timeToNextFlicker < 0.0f)

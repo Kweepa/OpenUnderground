@@ -215,8 +215,10 @@ public class LevelGeometry : LevelObject
 
         meshRenderer.materials = mats;
         meshRenderer.lightProbeUsage = 0;
-        meshRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        meshRenderer.receiveShadows = false;
+        // The walls stop the light of the torches and the lanterns (mod 2310): both sides, since a wall is one face
+        // seen from its open tile. Nothing is drawn for it while no light casts shadows (DynamicLights).
+        meshRenderer.shadowCastingMode = ShadowCastingMode.TwoSided;
+        meshRenderer.receiveShadows = true;
 
         Vector2 uv0 = new Vector2(0, 1);
         Vector2 uv1 = new Vector2(1, 1);
@@ -609,8 +611,8 @@ public class LevelGeometry : LevelObject
             ceilingMeshFilter.mesh = meshCeiling;
             ceilingMeshRenderer.material = mats[48 + 9]; // Same material as floor texture 9
             ceilingMeshRenderer.lightProbeUsage = 0;
-            ceilingMeshRenderer.shadowCastingMode = ShadowCastingMode.Off;
-            ceilingMeshRenderer.receiveShadows = false;
+            ceilingMeshRenderer.shadowCastingMode = ShadowCastingMode.TwoSided;
+            ceilingMeshRenderer.receiveShadows = true;
             
             // Ceiling collision
             MeshCollider ceilingCollider = ceilingGo.AddComponent<MeshCollider>();

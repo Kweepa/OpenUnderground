@@ -974,6 +974,9 @@ public class Critter : UUObject
         {
             SetState(EState.Cleanup);
         }
+
+        // a human cannot see in the dark, and carries a light (mod 2310)
+        CarriedLight.Attach(this);
     }
 
     private List<Vector3> path;
