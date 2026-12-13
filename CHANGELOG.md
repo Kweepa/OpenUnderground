@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Talking no longer slowly fills the graphics card: the conversation window made two new pictures every time it was drawn and never let them go, so after an hour or so of talk in one session no picture could be made and the screen broke. Cutscenes and the credits now let go of their pictures when they are done, too.
+
 - The shoulders and the shield hand hold anything, as in the original game, and work like cells of the pack: keep the map or your arrows on a shoulder and the game still finds them, use them there with a right click, or put a bag there and fill it; only a light burns there and only a shield defends. With an item in hand a left click now opens any bag and a right click puts the item in, a ring goes on either finger, and a torch put out stays out after loading.
 
 - Creatures are struck where they are seen: each one's body now fits its model as it fights, so a slug or a rat no longer stands a full metre tall to your sword, a ghost has no body under its floating robe, and a dwarf's head starts lower than a man's. Lizardmen, trolls, golems, ghouls, the headless and the fire elemental are drawn bigger, closer to their size in the original game, and a troll is now smaller than a feral troll and a great troll, as an earth golem is than a stone or a metal one.
