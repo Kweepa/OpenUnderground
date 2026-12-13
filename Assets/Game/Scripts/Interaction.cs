@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -97,6 +98,55 @@ public class Interaction : MonoBehaviour
         sInt = this;
     }
 
+    // The objects the rays met this frame, and their distances, for NearestInside().
+    private readonly List<UUObject> nonIncidentalHits = new List<UUObject>();
+    private readonly List<float> nonIncidentalDists = new List<float>();
+
+    /// <summary>An open barrel or chest: one whose contents have been laid out inside it (Barrel/Chest.LockableOpen()).</summary>
+    private static bool IsOpenStore(UUObject obj)
+    {
+        return obj is Barrel or Chest && obj.link == 0;
+    }
+
+    /// <summary>
+    /// The nearest object the rays met that lies inside the open barrel or chest, or null: an item in it is taken before
+    /// the barrel or chest itself, whose walls and rim the rays would meet first (fix 701). Inside is within the bounds
+    /// of the store's colliders.
+    /// </summary>
+    private UUObject NearestInside(UUObject store, out float dist)
+    {
+        dist = float.MaxValue;
+        UUObject best = null;
+        bool any = false;
+        Bounds bounds = default;
+        foreach (Collider c in store.GetComponentsInChildren<Collider>())
+        {
+            if (!c.enabled || c.isTrigger)
+                continue;
+            if (any)
+                bounds.Encapsulate(c.bounds);
+            else
+                bounds = c.bounds;
+            any = true;
+        }
+
+        if (!any)
+            return null;
+
+        for (int i = 0; i < nonIncidentalHits.Count; ++i)
+        {
+            UUObject obj = nonIncidentalHits[i];
+            float d = nonIncidentalDists[i];
+            if (obj != store && d < dist && bounds.Contains(obj.transform.position))
+            {
+                best = obj;
+                dist = d;
+            }
+        }
+
+        return best;
+    }
+
     void Update()
     {
         RaycastHit objectHit = default;
@@ -152,6 +202,8 @@ public class Interaction : MonoBehaviour
         float bestNonIncidentalDist = bestNonUuDist;
         UUObject bestIncidental = null;
         float bestIncidentalDist = bestNonUuDist;
+        nonIncidentalHits.Clear();
+        nonIncidentalDists.Clear();
 
         void ConsiderHit(RaycastHit hit)
         {
@@ -159,6 +211,11 @@ public class Interaction : MonoBehaviour
             if (obj == null)
                 return;
             float dist = hit.distance;
+            if (!obj.isIncidental && dist < bestNonUuDist)
+            {
+                nonIncidentalHits.Add(obj);
+                nonIncidentalDists.Add(dist);
+            }
             if (obj.isIncidental)
             {
                 if (dist < bestIncidentalDist)
@@ -178,6 +235,16 @@ public class Interaction : MonoBehaviour
             ConsiderHit(envRayHits[i]);
         for (int i = 0; i < fatHits.Length; i++)
             ConsiderHit(fatHits[i]);
+
+        if (IsOpenStore(bestNonIncidental))
+        {
+            UUObject inside = NearestInside(bestNonIncidental, out float insideDist);
+            if (inside != null)
+            {
+                bestNonIncidental = inside;
+                bestNonIncidentalDist = insideDist;
+            }
+        }
 
         if (bestNonIncidental != null)
         {
