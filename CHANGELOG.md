@@ -2,6 +2,8 @@
 
 ## Next release
 
+- On the map, the lines along tall edges are drawn in a lighter brown than the walls, follow the floors that levers and traps raise or lower, and no longer ring such a floor as if it were a pit when it is level with the ground around it. A teleport that stays on the same level is no longer drawn as stairs.
+
 - The three magic fountains of the first levels heal as the original's do, 6 to 48 hit points each drink, as often as you like, instead of healing fully, restoring half the mana and curing poison.
 
 - On the first level the plaque by the fountain that invites you to drink no longer hides behind the fountain: it hangs on the slanted wall beside it, where it can be read.

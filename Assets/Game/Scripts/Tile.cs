@@ -37,6 +37,10 @@ public class Tile
    // 
    public MovingPlatform movingPlatform;
    public int originalFloorHeight;
+   // The height of a tile a trap can move, kept here by its MovingPlatform; -1 for any other tile. Most such tiles have
+   // floorHeight 0 for the level's geometry, so the map reads MapFloorHeight instead (MapScreen's DrawWall()).
+   public int platformHeight = -1;
+   public int MapFloorHeight => platformHeight >= 0 ? platformHeight : floorHeight;
    public bool hidden;
 
    // these are set when creating level geometry

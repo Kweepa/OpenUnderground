@@ -174,8 +174,12 @@ public class MapPage
         }
     }
 
+    /// <summary>A floor on this page moved since it was drawn (MapScreen.FloorMoved()).</summary>
+    public bool floorsMoved;
+
     public void Redraw(int levelIndex)
     {
+        floorsMoved = false;
         Level level = LevelLoader.sLevelLoader.levels[levelIndex];
         if (blank == null || level == null)
         {
@@ -206,71 +210,59 @@ public class MapPage
         {
             n = LevelLoader.sLevelLoader.levels[levelIndex].tiles[nx, ny];
         }
-        bool floorStep = n.type == 0 || t.floorHeight - n.floorHeight > 2;
+        // A wall - the map's edge, a solid neighbour, the face of a diagonal, a secret door not yet found - is drawn in
+        // the wall's brown; a drop to a floor more than 2 steps lower in a lighter brown, so that an open edge does not
+        // read as a wall (the user's choice, 13 December 2026: it looked darker than the walls). The heights are those
+        // a trap's platform has now, not the 0 the level's geometry gives its tile (fix 678).
+        bool floorStep = t.MapFloorHeight - n.MapFloorHeight > 2;
         bool isSquare = t.type == 1 || (t.type is >= 6 and <= 9);
         // A secret door not yet found shows as wall, as the tile behind it is not drawn: with its door
         // left out of the test, as before, its side was an opening in the wall line.
         bool hidden = n.hidden;
+        bool isWall;
         switch (dir)
         {
         case 0: // north
-            if (y == 63 || floorStep || (isSquare && (n.type == 4 || n.type == 5)) || hidden)
-            {
-                c[p + 960] *= wall;
-                c[p + 961] *= wall;
-                c[p + 962] *= wall;
-            }
+            isWall = y == 63 || n.type == 0 || (isSquare && (n.type == 4 || n.type == 5)) || hidden;
             break;
         case 1: // east
-            if (x == 63 || floorStep || (isSquare && (n.type == 2 || n.type == 4)) || hidden)
-            {
-                c[p + 3] *= wall;
-                c[p + 323] *= wall;
-                c[p + 643] *= wall;
-            }
+            isWall = x == 63 || n.type == 0 || (isSquare && (n.type == 2 || n.type == 4)) || hidden;
             break;
         case 2: // south
-            if (y == 0 || floorStep || (isSquare && (n.type == 2 || n.type == 3)) || hidden)
-            {
-                c[p - 320] *= wall;
-                c[p - 319] *= wall;
-                c[p - 318] *= wall;
-            }
+            isWall = y == 0 || n.type == 0 || (isSquare && (n.type == 2 || n.type == 3)) || hidden;
             break;
-        case 3: // west
-            if (x == 0 || floorStep || (isSquare && (n.type == 3 || n.type == 5)) || hidden)
-            {
-                c[p - 1] *= wall;
-                c[p + 319] *= wall;
-                c[p + 639] *= wall;
-            }
+        default: // west
+            isWall = x == 0 || n.type == 0 || (isSquare && (n.type == 3 || n.type == 5)) || hidden;
             break;
         }
-    }
-
-    public void RewriteTile(Tile t)
-    {
-        if (!mapped[64 * t.y + t.x])
+        if (!isWall && !floorStep)
         {
             return;
         }
-        
-        // choose a random spot to the right of the map to clone
-        CloneStamp((3 * t.x + 32), (3 * (t.y + 2)), 3, 3, Random.Range(224, 288), Random.Range(80, 120));
-        // its pixels are parchment again, to be painted anew
-        int p = 960 * (t.y + 2) + 32 + 3 * t.x;
-        for (int row = 0; row < 3 && painted != null; ++row)
+        Color line = isWall ? wall : ledge;
+        switch (dir)
         {
-            for (int column = 0; column < 3; ++column)
-            {
-                painted[p + 320 * row + column] = false;
-            }
+        case 0: // north
+            c[p + 960] *= line;
+            c[p + 961] *= line;
+            c[p + 962] *= line;
+            break;
+        case 1: // east
+            c[p + 3] *= line;
+            c[p + 323] *= line;
+            c[p + 643] *= line;
+            break;
+        case 2: // south
+            c[p - 320] *= line;
+            c[p - 319] *= line;
+            c[p - 318] *= line;
+            break;
+        case 3: // west
+            c[p - 1] *= line;
+            c[p + 319] *= line;
+            c[p + 639] *= line;
+            break;
         }
-        
-        // Use current loaded level for RewriteTile (called during gameplay)
-        UpdateTile(t, LevelLoader.sLevelLoader.loadedLevel);
-        bg.SetPixels(col);
-        bg.Apply();
     }
 
     /// <summary>
@@ -680,6 +672,8 @@ public class MapPage
     }
 
     private static Color wall = new Color(0.8f, 0.6f, 0.6f);
+    // the drop to a lower floor, the wall's brown a little lighter (DrawWall()); the user's tuning in play, 13 December 2026
+    private static Color ledge = new Color(0.87f, 0.75f, 0.75f);
     private static Color water = new Color(0.6f, 0.8f, 1.0f);
     private static Color floor = Color.white;
     private static Color bridge = new Color(1.0f, 0.7f, 0.5f);
@@ -1216,6 +1210,7 @@ public class MapScreen : MonoBehaviour
             PlayerObject.DisableControls(EControlMask.Map, true);
             Time.timeScale = 0.0f;
             visible = true;
+            RedrawMovedFloors();
 
             StatsPanel.sStatsPanel?.Hide();
             
@@ -1425,9 +1420,29 @@ public class MapScreen : MonoBehaviour
         Music.ExitMapScreen();
     }
 
-    public static void UpdateTile(Tile t)
+    /// <summary>
+    /// A trap moved a floor of the level: its page is drawn again when the map is next opened, once for any number of
+    /// moves, so that the lines of tall edges follow the floors (fix 678). A tile drawn again alone, as before, lost
+    /// the lines its neighbours had drawn on it and darkened those it drew on them (fix 550).
+    /// </summary>
+    public static void FloorMoved(int levelIndex)
     {
-        sMapScreen.mapPages[LevelLoader.sLevelLoader.loadedLevel].RewriteTile(t);
+        if (sMapScreen != null && sMapScreen.mapPages != null && levelIndex >= 1 && levelIndex < sMapScreen.mapPages.Length
+            && sMapScreen.mapPages[levelIndex] != null)
+        {
+            sMapScreen.mapPages[levelIndex].floorsMoved = true;
+        }
+    }
+
+    private void RedrawMovedFloors()
+    {
+        for (int i = 1; i < mapPages.Length && i < LevelLoader.sLevelLoader.levels.Length; ++i)
+        {
+            if (mapPages[i] != null && mapPages[i].floorsMoved && LevelLoader.sLevelLoader.levels[i] != null)
+            {
+                mapPages[i].Redraw(i);
+            }
+        }
     }
 
     /// <summary>
