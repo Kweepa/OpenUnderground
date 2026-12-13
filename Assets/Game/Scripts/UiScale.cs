@@ -665,6 +665,18 @@ public static class UiScale
 
             return target;
         }
+
+        /// <summary>Frees the enlarged copy, for a place that goes away (a cutscene at its end); the next draw makes it again.</summary>
+        internal void Release()
+        {
+            if (target != null)
+            {
+                target.Release();
+                Object.Destroy(target);
+                target = null;
+            }
+            drawn = null;
+        }
     }
 
     // a canvas may be larger than the copies kept in memory: the title at 4K is 320 x 12 across

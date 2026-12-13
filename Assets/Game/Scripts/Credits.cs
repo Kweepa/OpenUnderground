@@ -324,8 +324,11 @@ public class Credits : MonoBehaviour
         
         int yy = (400 + height) / 2 - 32;
         
-        // write to a blank texture
-        copy = new Texture2D(640, 400);
+        // write to a blank texture, one for every page: a new one at each page was never freed
+        if (copy == null)
+        {
+            copy = new Texture2D(640, 400);
+        }
         Color[] cols = new Color[640 * 400];
         for (int i = 0; i < 640 * 400; ++i)
         {
@@ -416,6 +419,25 @@ public class Credits : MonoBehaviour
             Graphics.CopyTexture(redfont, 0, 0, x[i], 0, w[i], font.height, redCh[i], 0, 0, 0, 0);
             ch[i].Apply();
             redCh[i].Apply();
+        }
+    }
+
+    private void OnDestroy()
+    {
+        // Unity frees a texture made with new only when it is destroyed or a scene is loaded
+        if (copy != null)
+        {
+            Destroy(copy);
+        }
+        foreach (Texture2D[] letters in new[] { ch, redCh })
+        {
+            foreach (Texture2D t in letters ?? new Texture2D[0])
+            {
+                if (t != null)
+                {
+                    Destroy(t);
+                }
+            }
         }
     }
 

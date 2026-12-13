@@ -430,6 +430,8 @@ public partial class Conversation
         Inventory.sInv.TryTakeAllFromTradeTray();
         
 #if UNITY_EDITOR
+        // the folder is not in the repository: on a fresh clone the write threw and the NPC was never released
+        System.IO.Directory.CreateDirectory("Conversations");
         System.IO.File.WriteAllText($"Conversations/conv_interpret{conversationIndex}.txt", disassemble.ToString());
 #endif
 
@@ -586,6 +588,9 @@ public partial class Conversation
         Neg,
     }
     
+    // the most instructions one frame runs before the conversation is ended (Update())
+    private const int MaxInstructions = 32768;
+
     public bool Update()
     {
         if (pauseTime > 0.0f)
@@ -602,7 +607,7 @@ public partial class Conversation
         }
         yield = false;
         exit = false;
-        int maxInstructions = 32768;
+        int maxInstructions = MaxInstructions;
         while (--maxInstructions > 0 && !yield && Conversations.gambits.Count == 0 && !babl_get_input)
         {
             // A pc outside the code ends the conversation. Sseetharee's "Why not?" calls -1 (slot 15,
@@ -619,7 +624,9 @@ public partial class Conversation
             EOp op = (EOp)code[ip++];
             if (ip >= code.Length && op != EOp.Ret) // ret
             {
-                exit = true;
+                // the end of the code: ended the normal way, as every way out of the original's interpreter
+                // (UW.EXE 0x68a2e, babl_run, BABL.C), so the variables are written back and the tray returned
+                EndConversation();
                 break;
             }
             short s0, s1;
@@ -736,8 +743,9 @@ public partial class Conversation
             case EOp.Ret:
                 if (--call_level < 0)
                 {
-                    yield = true;
-                    exit = true;
+                    // a ret with nothing to return to stops the original's interpreter as exit does, and the
+                    // conversation ends the normal way (UW.EXE 0x68a2e, babl_run, BABL.C)
+                    EndConversation();
                 }
                 else
                 {
@@ -843,10 +851,12 @@ public partial class Conversation
             }
         }
 
-        // drop out
-        if (maxInstructions == 0)
+        // drop out. The cap is the remake's, against a script that never yields: the original has none. A conversation
+        // cut there ends the normal way too, unless the last instruction ended it or asked for a pause or an answer.
+        if (maxInstructions == 0 && !yield && Conversations.gambits.Count == 0 && !babl_get_input)
         {
-            exit = true;
+            Debug.LogWarningFormat("Conversation {0}: no pause in {1} instructions at pc {2}. Ending.", conversationIndex, MaxInstructions, ip);
+            EndConversation();
         }
 
         return exit;
@@ -2175,6 +2185,23 @@ public class Conversations : MonoBehaviour
     private static readonly Color32 paperColor = new Color32(143, 103, 81, 255);
     private static readonly Color32 paperEdgeColor = new Color32(77, 57, 40, 255);
 
+    // The paper and its edge, made once: OnGUI() runs at least twice a frame while a conversation is up, and made two
+    // new textures at each call that nothing freed, hundreds a second, until the graphics card had no room for another.
+    private static Texture2D paperTex;
+    private static Texture2D paperEdgeTex;
+
+    /// <summary>The one-pixel texture of a plain colour kept in tex, made the first time it is asked for.</summary>
+    private static Texture2D SolidTexture(ref Texture2D tex, Color32 colour)
+    {
+        if (tex == null)
+        {
+            tex = new Texture2D(1, 1);
+            tex.SetPixels(new Color[] { colour });
+            tex.Apply();
+        }
+        return tex;
+    }
+
     /// <summary>
     /// Interpolate layout compression between 1000px (none) and 800px (max): shorter chat log and tighter vertical space around the option strip.
     /// The heights are reference pixels (UiScale); a screen is never less than 768 of them tall. At the most the
@@ -2606,12 +2633,8 @@ public class Conversations : MonoBehaviour
             }
             DrawTexture(playerHeadTex, xoff + 753 - RightShift, 57, 1.0f);
 
-            Texture2D paper = new Texture2D(1, 1);
-            paper.SetPixels(new Color[] { paperColor });
-            paper.Apply();
-            Texture2D paperEdge = new Texture2D(1, 1);
-            paperEdge.SetPixels(new Color[] { paperEdgeColor });
-            paperEdge.Apply();
+            Texture2D paper = SolidTexture(ref paperTex, paperColor);
+            Texture2D paperEdge = SolidTexture(ref paperEdgeTex, paperEdgeColor);
             UiScale.DrawTexture(UiScale.R(xoff, 190, PanelWidth, 4), paperEdge);
             UiScale.DrawTexture(UiScale.R(xoff, chatPaperTop, PanelWidth, chatPaperHeight), paper);
             UiScale.DrawTexture(UiScale.R(xoff, chatPaperTop + chatPaperHeight, PanelWidth, 4), paperEdge);

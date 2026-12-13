@@ -205,6 +205,8 @@ public class CutscenePlayer : MonoBehaviour
     {
         ReleaseTime();
         StopFilm();
+        DestroyFrames();
+        frameCanvas.Release();
         if (sceneIndex is 13 or 14 or 15)
         {
             // The vision is over, at its end or cut short: the music starts again.
@@ -677,6 +679,27 @@ public class CutscenePlayer : MonoBehaviour
         return data[offset] + 256 * (data[offset + 1] + 256 * (data[offset + 2] + 256 * data[offset + 3]));
     }
 
+    /// <summary>
+    /// Destroys the frames of the cut read last. Unity frees a texture made with new only when it is destroyed or a scene
+    /// is loaded, so each cut kept its frames until the return to the title: the intro alone is 875 of them.
+    /// </summary>
+    private void DestroyFrames()
+    {
+        if (outputImages == null)
+        {
+            return;
+        }
+
+        foreach (Texture2D frame in outputImages)
+        {
+            if (frame != null)
+            {
+                Destroy(frame);
+            }
+        }
+        outputImages = null;
+    }
+
     private void ReadCutsFile(string cutName)
     {
         string fullPath = Path.Combine(GameDataPath.GetCutsPath(), cutName); 
@@ -704,6 +727,7 @@ public class CutscenePlayer : MonoBehaviour
         head.numFrames = getShortAtAddress(cutsFile, 0x40);
         addptr += 256; // past header and colour cycling
 
+        DestroyFrames();
         outputImages = new Texture2D[head.numFrames];
 
         // Init the buffer
