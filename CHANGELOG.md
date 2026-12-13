@@ -2,6 +2,10 @@
 
 ## Next release
 
+- The three magic fountains of the first levels heal as the original's do, 6 to 48 hit points each drink, as often as you like, instead of healing fully, restoring half the mana and curing poison.
+
+- On the first level the plaque by the fountain that invites you to drink no longer hides behind the fountain: it hangs on the slanted wall beside it, where it can be read.
+
 - Containers work more like the original game's: the quiver takes sling stones too, the bowl only food, the pack anything, even a tower shield or a bedroll, and the rune bag no longer opens, so its stones stay in it. A sack looks a little smaller and a pack, a box or a gold coffer a little bigger, the gold coffer is long like its picture, the urn's picture is smaller, and an item lying in an open barrel or chest is easier to take.
 
 - Talking no longer slowly fills the graphics card: the conversation window made two new pictures every time it was drawn and never let them go, so after an hour or so of talk in one session no picture could be made and the screen broke. Cutscenes and the credits now let go of their pictures when they are done, too.

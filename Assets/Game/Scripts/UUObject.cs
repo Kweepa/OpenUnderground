@@ -519,7 +519,15 @@ public class UUObject : LevelObject
                 y = 4;
                 break;
             case 665: // move plaque out from behind fountain so it's easier to read
-                x = 7;
+                // The data puts it on the north wall behind the fountain (tile 30,61), where the fountain
+                // model hides it. It goes to the middle of the diagonal wall on the alcove's east side (tile
+                // 31,61), facing the fountain, as the writing of level 2 at tile 33,16 sits on its own
+                // diagonal wall. The user's choice of 13 December 2026, after a player's report that the
+                // fountain blocked the sign telling the player to drink from it.
+                initialTile = LevelLoader.GetTile(31, 61);
+                x = 3;
+                y = 3;
+                angle = 1;
                 z = 56;
                 break;
             }
