@@ -13,8 +13,8 @@ namespace Game.Scripts.CritterVariants
 
         private bool effectsActive;
 
-        // Tyball keeps his own way of fighting.
-        protected override bool CastsFromRange => type != EObjectType.Tyball;
+        // Tyball keeps his own way of fighting; a mage on level 7 with the orb whole has no magic to cast.
+        protected override bool CastsFromRange => type != EObjectType.Tyball && !MagicTakenByTheOrb;
 
         /// <summary>The states that cast a spell, from afar; GetAttackCandidateStates() has those for the melee band.</summary>
         protected virtual string[] GetCastStates()

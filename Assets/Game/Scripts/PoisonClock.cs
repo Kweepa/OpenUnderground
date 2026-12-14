@@ -6,20 +6,20 @@ using UnityEngine;
 /// <remarks>
 /// The original works the poison once a game minute - every third world tick, UW.EXE 0x2adee -
 /// with damage equal to the level, typed poison, and then the level drops by one (0x2ae02-0x2ae3b).
-/// A game minute of the original is a minute of real time, measured in DOSBox by the user. The
+/// A game minute of the original is three world ticks of 21 s of real time, 63 s. The
 /// minute starts when the player is poisoned, and a stronger poisoning raises the level without
 /// starting it again.
 ///
 /// Ours, behind <see cref="PlayerInput.PartialResistances"/>: the same minute, but its damage
-/// comes one point at a time, every 60 / level seconds, the last on the minute itself, so a minute
+/// comes one point at a time, every MinuteSeconds / level seconds, the last on the minute itself, so a minute
 /// still does the level and a run from level L still does L(L+1)/2. Poison Resistance makes the
 /// wait between two points three times longer, and the pulses start again with each minute, so a
 /// minute does level / 3 rounded down, and levels 1 and 2 nothing.
 /// </remarks>
 public class PoisonClock
 {
-    /// <summary>A minute of the original's game time: three world ticks of 20 seconds.</summary>
-    public const float MinuteSeconds = 60.0f;
+    /// <summary>A minute of the original's game time: three world ticks of 21 seconds, 63 (fix 638).</summary>
+    public const float MinuteSeconds = 3 * PlayerObject.WorldTickSeconds;
 
     private float minuteLeft = MinuteSeconds;
     private float pulseLeft;

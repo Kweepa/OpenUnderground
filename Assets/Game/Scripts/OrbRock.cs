@@ -29,6 +29,8 @@ public class OrbRock : UUObject
                 LevelLoader.worldObj.Remove(this);
                 
                 Messages.Add(1, 133); // the orb is destroyed!
+                // and the mana it held comes back, all of it (UW.EXE 0x36ff2, TybalsOrb, USEITEMS.C; fix 123)
+                Magic.sMagic.EndLevel7Drain(orbBroken: true);
 
                 Utils.PlayClip(orbBreakSound, transform.position);
                 

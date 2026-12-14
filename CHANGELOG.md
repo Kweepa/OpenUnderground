@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Spells and mana work as in the original: timed spells last as long as there, healing spells and mana potions roll their amounts, and mana comes back a little at a time.
+
 - People of the dungeon who cannot see in the dark now carry a light - an outcast a candle, a knight a torch, a mage a magic glow, or the best lantern, torch or candle they own - so knights are seen coming down a dark corridor. Torches in iron rings burn beside the banners and standards, orbs beside the seers' standards, the glowing rocks glow, and nearby lights cast soft shadows; a new Shadows setting under Display keeps them for your own light, or turns them off.
 
 - On the map, the lines along tall edges are drawn in a lighter brown than the walls, follow the floors that levers and traps raise or lower, and no longer ring such a floor as if it were a pit when it is level with the ground around it. A teleport that stays on the same level is no longer drawn as stairs.

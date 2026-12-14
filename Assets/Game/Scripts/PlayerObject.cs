@@ -1971,7 +1971,7 @@ public class PlayerObject : MonoBehaviour
         timeToNextLightSourceDecay -= Time.deltaTime;
         if (timeToNextLightSourceDecay < 0.0f)
         {
-            timeToNextLightSourceDecay += 20.0f;
+            timeToNextLightSourceDecay += WorldTickSeconds;
             LightSource.DecayLights();
         }
         
@@ -2610,7 +2610,9 @@ public class PlayerObject : MonoBehaviour
         return c != null ? cameraOffset - (c.center.y - 0.5f * c.height) : cameraOffset;
     }
 
-    private float timeToNextLightSourceDecay = 20.0f;
+    // A lit light wears on each world tick, as in the original (UW.EXE 0x2acbd, duration_check, which calls
+    // DegradeLights, PLAYTIME.C): every 21 seconds, not 20 (fix 638).
+    private float timeToNextLightSourceDecay = WorldTickSeconds;
 
     /// <summary>
     /// Countdown to the next round of Search rolls for hidden doors, and for traps. Both start
@@ -3468,11 +3470,10 @@ public class PlayerObject : MonoBehaviour
         PlayerData.sData.hp = PlayerData.sData.vitality;
         PlayerData.sData.poison = 0;
         
-        // remove all spells and regenerate mana
+        // remove all spells and regenerate mana, after the level change: leaving level 7 gives its mana back first
         Magic.sMagic.StopAllSpells();
-        PlayerData.sData.mana = PlayerData.sData.maxMana;
-
         LevelLoader.sLevelLoader.ChangeLevel(PlayerData.sData.saplingPlantedLevel, PlayerData.sData.saplingPlantedPosition + Vector3.up);
+        PlayerData.sData.mana = PlayerData.sData.maxMana;
     }
 
     public CritterEncounterData?[] encounteredCritterData = new CritterEncounterData?[64];

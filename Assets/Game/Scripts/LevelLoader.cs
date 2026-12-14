@@ -784,6 +784,11 @@ public class LevelLoader : MonoBehaviour
     {
         if (level != 0 && level != loadedLevel)
         {
+            if (loadedLevel == 7)
+            {
+                // leaving level 7 gives back the mana it held, a quarter of it (fix 123)
+                Magic.sMagic.EndLevel7Drain(orbBroken: false);
+            }
             DeactivateCurrentLevel();
             LoadLevel(level);
             if (level == 9)
@@ -803,6 +808,11 @@ public class LevelLoader : MonoBehaviour
         bool changedLevel = false;
         if (level != 0 && level != loadedLevel)
         {
+            if (loadedLevel == 7)
+            {
+                // leaving level 7 gives back the mana it held, a quarter of it (fix 123)
+                Magic.sMagic.EndLevel7Drain(orbBroken: false);
+            }
             DeactivateCurrentLevel();
             LoadLevel(level);
             changedLevel = true;
