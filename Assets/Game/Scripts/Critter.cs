@@ -3417,6 +3417,18 @@ public class Critter : UUObject
     protected virtual bool CastsFromRange => false;
 
     /// <summary>
+    /// A mage on level 7 while Tyball's orb is whole: it casts nothing, and so closes in to fight hand to hand.
+    /// The original refuses the race of the six mages, 0x13, both its casts there (UW.EXE 0x19ca2,
+    /// maybe_cast_defensive_spell, and UW.EXE 0x19d4f, crit_magik_attack, AI.C), and its attack then asks
+    /// for melee reach (UW.EXE 0x19541, crit_offense): the orb takes the magic from the mages as it does from
+    /// the player (fix 123). Tyball is of another race and casts on.
+    /// </summary>
+    protected bool MagicTakenByTheOrb => race == MageRace && LevelLoader.sLevelLoader != null
+        && LevelLoader.sLevelLoader.loadedLevel == 7 && Magic.OrbOfLevel7Whole();
+
+    private const int MageRace = 0x13;
+
+    /// <summary>
     /// Within this of its target a creature fights hand to hand and shoots nothing: 10/8 of a tile in
     /// the original, for every creature (UW.EXE 0x19541, d² < 100 eighths²), beyond which it tries its
     /// shot or its spell on every tick. A creature with no missile keeps the remake's reach and its
@@ -3628,7 +3640,7 @@ public class Critter : UUObject
     /// </summary>
     private void RollDefensiveCastInMelee()
     {
-        if (!perceptionTick || defensiveCastDue || !PlayerInput.CreatureDefensiveSpells
+        if (!perceptionTick || defensiveCastDue || !PlayerInput.CreatureDefensiveSpells || MagicTakenByTheOrb
             || state is not (EState.Attack or EState.CombatIdle or EState.CombatTurn)
             || type == EObjectType.Tyball || stats.Spells[2] == NoSpell || SpellChance == 0
             || GetDistanceToTarget() >= MeleeBand)
@@ -3706,7 +3718,7 @@ public class Critter : UUObject
     private bool TryBlankCast()
     {
         if (!perceptionTick || CastsFromRange || HasProjectileWeapon || stats.Spells[2] == NoSpell || SpellChance == 0
-            || Random.Range(0, 256) >= SpellChance || IsOnNoMagicTile())
+            || MagicTakenByTheOrb || Random.Range(0, 256) >= SpellChance || IsOnNoMagicTile())
         {
             return false;
         }

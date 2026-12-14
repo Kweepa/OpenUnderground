@@ -54,8 +54,10 @@ public static class SpellHelp
         new(Targeted, "Fires a magic arrow at your opponent."),
         // the manual: "Causes a fine bounty of food to appear."; it is one piece
         new(Instantaneous, "Causes a piece of food to appear on the ground before you."),
-        // the manual: "Briefly prevents you from making any noise, making it ..."; it is not silence
-        new(Duration, "Briefly makes you much quieter, making it less likely that creatures will notice you."),
+        // the manual: "Briefly prevents you from making any noise, making it ..."; it is not silence. The second
+        // sentence is ours, asked by the user on 14 December 2026, as are those of Conceal, Night Vision and
+        // Invisibility: creatures notice by sight and by hearing apart, which the manual never says
+        new(Duration, "Briefly makes you much quieter, making it less likely that creatures will notice you. You can creep up on a foe unheard, though it can still see you unless Conceal, Invisibility or the dark hide you."),
         Secret(Duration, "Lets you jump much farther, unless you carry too much."),
         // Second Circle
         Secret(Instantaneous, "Weakens the creatures just ahead of you for a little while: they strike and defend themselves less well."),
@@ -70,8 +72,10 @@ public static class SpellHelp
         new(Instantaneous, "Places an enchantment in the area ahead which will report if a hostile creature disturbs it, and wound the first one that does."),
         // Third Circle
         new(Duration, "Slows down your enemies relative to your speed."),
-        new(Duration, "Briefly obscures you, so you might remain unseen."),
-        new(Duration, "Allows you to see without benefit of torch or candle."),
+        // the second sentence is ours
+        new(Duration, "Briefly obscures you, so you might remain unseen. With your lights out you can creep up on a foe unseen, though it can still hear you unless you move quietly, with Sneak or Stealth."),
+        // the second sentence is ours: the spell puts out the player's lights (PutOutLightsForNightVision())
+        new(Duration, "Allows you to see without benefit of torch or candle. It puts out your lights, so you can creep up on a foe unseen, though it can still hear you unless you move quietly, with Sneak or Stealth."),
         new(Targeted, "Hurls a bolt of arcane energy at your opponent."),
         new(Targeted, "Spikes a door."),
         Secret(Duration, "Toughens your skin, so that every blow you take does less harm."),
@@ -100,8 +104,7 @@ public static class SpellHelp
         new(Instantaneous, "Allows you to travel instantly to a moonstone."),
         // the manual: "Prevents target from moving."; here every creature just ahead, until struck
         new(Instantaneous, "Prevents the creatures just ahead of you from moving, until they are struck."),
-        // the manual goes on "for extended periods of time": here it lasts less than Light
-        new(Duration, "Provides bright illumination."),
+        new(Duration, "Provides bright illumination for extended periods of time."),
         new(Duration, "Allows you to pick up a single item and use it from a distance."),
         // Seventh Circle
         new(Duration, "Allows you to fly through the air for a time, and then glide gently to the ground."),
@@ -110,7 +113,7 @@ public static class SpellHelp
         new(Instantaneous, "Makes the creatures just ahead of you your allies for a while: they fight the foes you strike, and resent being used or robbed."),
         Secret(Instantaneous, "Calls up a creature of a kind you have met, to fight on your side."),
         // the second sentence is ours
-        new(Duration, "Causes you to become nearly impossible to see. Creatures can still hear you."),
+        new(Duration, "Causes you to become nearly impossible to see. You can creep up on a foe unseen, though it can still hear you unless you move quietly, with Sneak or Stealth."),
         // the second sentence is ours
         new(Instantaneous, "Causes foes to act as if drunk. It affects the creatures just ahead of you, until they are struck."),
         new(Instantaneous, "Reveals hidden objects and concealed exits from current location."),
@@ -184,13 +187,14 @@ public static class SpellHelp
 
     /// <summary>
     /// How long a duration spell lasts, in words and not in numbers (the user's choice, 4 December 2026), from its
-    /// duration in seconds before the cast's own spread (<see cref="SSpell.duration"/>).
+    /// mean duration in seconds (<see cref="SSpell.duration"/>): a 2d3 spell of the original's is "a short interval"
+    /// (the user's words, 14 December 2026), a 2d8 + 6 one "some minutes", a 3d20 + 24 one "several minutes".
     /// </summary>
     private static string HowLong(int seconds)
     {
         if (seconds <= 90)
         {
-            return "for a little while";
+            return "for a short interval";
         }
 
         if (seconds <= 600)

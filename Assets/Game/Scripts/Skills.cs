@@ -93,7 +93,13 @@ public class Skills
     {
         int manaSkill = PlayerData.sData.skill[(int)ESkill.Mana];
         int intellect = PlayerData.sData.intellect;
-        PlayerData.sData.maxMana = (manaSkill + 1) * intellect / 8;
+        int maxMana = (manaSkill + 1) * intellect / 8;
+        if (Magic.sMagic != null && Magic.sMagic.KeepAsideOnLevel7(maxMana))
+        {
+            // level 7 holds the mana: the new maximum comes back with it (fix 123)
+            return;
+        }
+        PlayerData.sData.maxMana = maxMana;
         if (refill)
         {
             PlayerData.sData.mana = PlayerData.sData.maxMana;

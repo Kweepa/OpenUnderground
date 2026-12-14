@@ -95,9 +95,11 @@ public static class StatsHelp
             + "skill is applied automatically whenever you Look at something.",
         // Track: the key is ours, the reference card's F9.
         "The ability to perceive animal tracks. This skill tells you when creatures are near. {Track}",
-        // Sneak: the last sentence is ours, mod 170's perception: a creature that hears without seeing goes to look.
+        // Sneak: the last two sentences are ours, mod 170's perception: a creature that hears without seeing goes to look;
+        // and that it hides the noise and not the sight, as the spells' lines say (the user's request, 14 December 2026).
         "The ability to move quietly. This skill automatically reduces the noise you make, making it less likely that creatures "
-            + "will notice you. An alerted creature can come closer to investigate the noise.",
+            + "will notice you. An alerted creature can come closer to investigate the noise. You can creep up on a foe unheard, "
+            + "though it can still see you unless Conceal, Invisibility or the dark hide you.",
         // Repair: p. 30, 25. UW.EXE 0x748c4 (repair_item, WORLDEV.C) makes the noise and takes the time; Anvil does the same.
         "The ability to fix weapons and armor. This skill increases your chance of using an anvil to repair items successfully. "
             + "Success depends upon your repair skill level - it is possible to ruin something by attempting to repair it! "

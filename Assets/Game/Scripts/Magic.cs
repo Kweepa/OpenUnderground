@@ -4,16 +4,30 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering.PostProcessing;
 
+/// <summary>
+/// How long a timed spell of the original lasts: a class in the top two bits of its parameter, which
+/// UW.EXE 0x2b109 (set_curmagic, PLAYTIME.C) turns into world ticks, 2d3, 2d8 + 6 or 3d20 + 24
+/// (fix 206). A tick is PlayerObject.WorldTickSeconds.
+/// </summary>
+public enum ESpellLength
+{
+    None,
+    Short,
+    Medium,
+    Long,
+}
+
 public struct SSpell
 {
     public SSpell(string _runes, string _name, int _cost, int _icon, int _duration, int _stringIndex,
-                  int _itemIndex = -1, int _circle = 0)
+                  int _itemIndex = -1, int _circle = 0, ESpellLength _length = ESpellLength.None)
     {
         runes = _runes;
         name = _name;
         cost = _cost;
         icon = _icon;
-        duration = _duration;
+        length = _length;
+        duration = _length != ESpellLength.None ? Mathf.RoundToInt(MeanSeconds(_length)) : _duration;
         stringIndex = _stringIndex;
         itemIndex = _itemIndex;
         circle = _circle > 0 ? _circle
@@ -36,7 +50,50 @@ public struct SSpell
     public string name;
     public readonly int cost;
     public readonly int icon;
-    public readonly int duration; // approximate seconds. there will be some variability
+    /// <summary>
+    /// The seconds a timed spell lasts on average, 0 for a spell that does not last: its class's mean
+    /// (MeanSeconds()) for a spell of the original, the remake's own number for one it has not (Poison
+    /// Resistance).
+    /// </summary>
+    public readonly int duration;
+
+    /// <summary>The original's duration class of a timed spell; None for an instant one and for Poison Resistance.</summary>
+    public readonly ESpellLength length;
+
+    /// <summary>The ticks of a cast, rolled as UW.EXE 0x2b109 rolls them.</summary>
+    public static int RollTicks(ESpellLength length)
+    {
+        return length switch
+        {
+            ESpellLength.Short => Utils.DiceRoll(3, 2),
+            ESpellLength.Medium => Utils.DiceRoll(8, 2) + 6,
+            ESpellLength.Long => Utils.DiceRoll(20, 3) + 24,
+            _ => 0,
+        };
+    }
+
+    /// <summary>
+    /// The seconds a cast of L ticks lasts. The world tick takes one off every spell and ends one found
+    /// at 1 (UW.EXE 0x2acbd, duration_check, PLAYTIME.C), and a cast falls anywhere between two ticks,
+    /// so L ticks last from WorldTickSeconds * (L - 1) to WorldTickSeconds * L.
+    /// </summary>
+    public static float SecondsOfTicks(int ticks)
+    {
+        return PlayerObject.WorldTickSeconds * (ticks - Random.value);
+    }
+
+    /// <summary>The mean seconds of a class: 2d3 ticks 73.5 s, 2d8 + 6 ticks 304.5 s, 3d20 + 24 ticks 1155 s.</summary>
+    public static float MeanSeconds(ESpellLength length)
+    {
+        float meanTicks = length switch
+        {
+            ESpellLength.Short => 4.0f,
+            ESpellLength.Medium => 15.0f,
+            ESpellLength.Long => 55.5f,
+            _ => 0.5f,
+        };
+        return PlayerObject.WorldTickSeconds * (meanTicks - 0.5f);
+    }
     /// <summary>Block 6 index in STRINGS.PAK for this spell's display / enchantment name.</summary>
     public readonly int stringIndex;
 
@@ -63,8 +120,15 @@ public class SActiveSpell
 [System.Serializable]
 public class MagicSaveData
 {
-    public double lastIncrementedMana;
-    public double lastCheckedPermanentSpells;
+    /// <summary>When the last world tick ran, by PlayerData.gameTime (Magic.WorldTick()). An older save has
+    /// lastCheckedPermanentSpells instead, not read: the tick then starts at the load.</summary>
+    public double lastWorldTick;
+    /// <summary>The world ticks run so far (Magic.WorldTick()); 0 in an older save, which only moves the phase.</summary>
+    public int worldTicks;
+    /// <summary>Level 7 has taken the mana (Magic.UpdateLevel7Drain()); false in an older save, where the drain starts on the level.</summary>
+    public bool level7Drained;
+    /// <summary>The mana maximum level 7 keeps while it drains, given back when the player leaves or breaks the orb.</summary>
+    public int level7SavedMaxMana;
     public List<SActiveSpell> activeSpells = new List<SActiveSpell>();
     /// <summary>Parallel to Magic.castSpells (spell cast tracking / achievements). Null in older saves.</summary>
     public bool[] castSpells;
@@ -160,8 +224,11 @@ public class Magic : MonoBehaviour
     // the known spell under the pointer on the list, at the last repaint; -1 for none
     private int hoveredListSpell = -1;
 
-    private float bubbleTime;
-    private float bubbleDelay;
+    // How long each flask still bubbles, the mana's and the vitality's, and the points each showed last.
+    private float manaBubbleTime;
+    private float vitalityBubbleTime;
+    private int lastMana = -1;
+    private int lastHp = -1;
 
     private Texture2D flaskCopy;
     private Texture2D flaskBase;
@@ -525,13 +592,17 @@ public class Magic : MonoBehaviour
 
     private static readonly List<SSpell> spells = new()
     {
+        // A timed spell lasts as its class in the original's spell table says (ESpellLength; UW.EXE 0x59ef0,
+        // spells[], SPELLS.C, and UW.EXE 0x2b109, set_curmagic, PLAYTIME.C), not a number of seconds of the
+        // remake's: fix 206.
+
         // first circle — stringIndex from block 6 castable range (256+)
         new SSpell("IMY", "Create Food", 3, -1, 0, 259, 129), // done
-        new SSpell("UP", "Leap", 3, 0, 60, 261, 17), // done; first circle as in UW.EXE 0x78ec8 (player_cast, RUNES.C): was 6
-        new SSpell("IL", "Light", 3, 17, 1500, 256, 3), // done
+        new SSpell("UP", "Leap", 3, 0, 0, 261, 17, _length: ESpellLength.Short), // done; first circle as in UW.EXE 0x78ec8 (player_cast, RUNES.C): was 6
+        new SSpell("IL", "Light", 3, 17, 0, 256, 3, _length: ESpellLength.Long), // done
         new SSpell("OJ", "Magic Arrow", 3, -1, 0, 258, 81), // done
-        new SSpell("BIS", "Resist Blows", 3, 15, 90, 257, 34), // done
-        new SSpell("SH", "Stealth", 3, 6, 30, 260, 50), // done (quiet)
+        new SSpell("BIS", "Resist Blows", 3, 15, 0, 257, 34, _length: ESpellLength.Short), // done
+        new SSpell("SH", "Stealth", 3, 6, 0, 260, 50, _length: ESpellLength.Short), // done (quiet)
 
         // second circle
         new SSpell("QC", "Create Fear", 6, -1, 0, 266, 113), // done (PAK: Cause Fear)
@@ -540,44 +611,44 @@ public class Magic : MonoBehaviour
         new SSpell("WM", "Detect Monster", 6, -1, 0, 265, 177), // done
         new SSpell("IBM", "Lesser Heal", 6, -1, 0, 264, 66), // done
         new SSpell("IJ", "Rune of Warding", 6, -1, 0, 267, 131), // done
-        new SSpell("RDP", "Slow Fall", 6, 1, 30, 263, 18), // done
+        new SSpell("RDP", "Slow Fall", 6, 1, 0, 263, 18, _length: ESpellLength.Short), // done
 
         // third circle
-        new SSpell("BSL", "Conceal", 9, 7, 60, 269, 51), // done (can't be seen)
+        new SSpell("BSL", "Conceal", 9, 7, 0, 269, 51, _length: ESpellLength.Short), // done (can't be seen)
         new SSpell("OG", "Lightning", 9, -1, 0, 271, 82), // done (PAK: Electrical Bolt)
-        new SSpell("QL", "Night Vision", 9, 12, 120, 270, 5), // done
-        new SSpell("RTP", "Speed", 9, 13, 30, 268, 176), // done
+        new SSpell("QL", "Night Vision", 9, 12, 0, 270, 5, _length: ESpellLength.Long), // done
+        new SSpell("RTP", "Speed", 9, 13, 0, 268, 176, _length: ESpellLength.Short), // done
         new SSpell("SJ", "Strengthen Door", 9, -1, 0, 272, 178), // spikes the door: Door.Spike()
-        new SSpell("IS", "Thick Skin", 9, 16, 90, 273, 35), // done; third circle, UW.EXE 0x78ec8: was 12
+        new SSpell("IS", "Thick Skin", 9, 16, 0, 273, 35, _length: ESpellLength.Medium), // done; third circle, UW.EXE 0x78ec8: was 12
 
         // fourth circle
-        new SSpell("SF", "Flameproof", 12, 10, 90, 278, 54), // done
+        new SSpell("SF", "Flameproof", 12, 10, 0, 278, 54, _length: ESpellLength.Medium), // done
         new SSpell("IM", "Heal", 12, -1, 0, 275, 68), // done
         new SSpell("NM", "Poison", 12, -1, 0, 277, 116), // done  
         new SSpell("AJ", "Remove Trap", 12, -1, 0, 279, 179), // done
-        new SSpell("YP", "Water Walk", 12, 3, 180, 274, 20), // done; fourth circle, UW.EXE 0x78ec8: was 9
+        new SSpell("YP", "Water Walk", 12, 3, 0, 274, 20, _length: ESpellLength.Medium), // done; fourth circle, UW.EXE 0x78ec8: was 9
 
         // fifth circle
         new SSpell("AN", "Cure Poison", 15, -1, 0, 285, 182), // done
         new SSpell("PF", "Fireball", 15, -1, 0, 280, 83), // done
-        new SSpell("HP", "Levitate", 12, 2, 60, 276, 19), // done; fourth circle as the manual says and UW.EXE 0x78ec8 (player_cast, RUNES.C), was 15; left here, since a spell's place in this list is its number in the saves
-        new SSpell("GSP", "Missile Protection", 15, 9, 60, 283, 53), // done
+        new SSpell("HP", "Levitate", 12, 2, 0, 276, 19, _length: ESpellLength.Short), // done; fourth circle as the manual says and UW.EXE 0x78ec8 (player_cast, RUNES.C), was 15; left here, since a spell's place in this list is its number in the saves
+        new SSpell("GSP", "Missile Protection", 15, 9, 0, 283, 53, _length: ESpellLength.Short), // done
         new SSpell("OWY", "Name Enchantment", 15, -1, 0, 282, 180), // done
         new SSpell("EY", "Open", 15, -1, 0, 284, 181), // done
         new SSpell("ACM", "Smite Undead", 15, -1, 0, 281, 114), // done
 
         // sixth circle
-        new SSpell("VIL", "Daylight", 18, 20, 300, 290, 6), // done
+        new SSpell("VIL", "Daylight", 18, 20, 0, 290, 6, _length: ESpellLength.Long), // done
         new SSpell("VRP", "Gate Travel", 18, -1, 0, 288, 186), // done
         new SSpell("VIM", "Greater Heal", 18, -1, 0, 286, 79), // done
         new SSpell("AEP", "Paralyze", 18, -1, 0, 289, 117), // done
         new SSpell("VOG", "Sheet Lightning", 18, -1, 0, 287, 98),
-        new SSpell("OPY", "Telekinesis", 18, 14, 30, 291, 184), // done
+        new SSpell("OPY", "Telekinesis", 18, 14, 0, 291, 184, _length: ESpellLength.Short), // done
 
         // seventh circle
         new SSpell("IMR", "Ally", 21, -1, 0, 293, 115), // done
-        new SSpell("VHP", "Fly", 21, 4, 30, 292, 21), // done
-        new SSpell("VSL", "Invisibility", 21, 8, 120, 295, 52), // done (both quiet and can't be seen)
+        new SSpell("VHP", "Fly", 21, 4, 0, 292, 21, _length: ESpellLength.Short), // done
+        new SSpell("VSL", "Invisibility", 21, 8, 0, 295, 52, _length: ESpellLength.Medium), // done (can't be seen; creatures still hear: UW.EXE 0x7e31d, parse_spells, PLAYDATA.C)
         new SSpell("VAW", "Confusion", 21, -1, 0, 296, 99),
         new SSpell("OAQ", "Reveal", 21, -1, 0, 297, 97), // done
         new SSpell("KM", "Summon Monster", 21, -1, 0, 294, 132), // guessing the circle...
@@ -585,9 +656,9 @@ public class Magic : MonoBehaviour
         // eighth circle
         new SSpell("VKC", "Armageddon", 24, -1, 0, 303, 188), // done
         new SSpell("FH", "Flame Wind", 24, -1, 0, 301, 100), // explosions in an area
-        new SSpell("AT", "Freeze Time", 24, 11, 30, 302, 187), // done
-        new SSpell("IVS", "Iron Flesh", 24, 18, 120, 298, 37), // done
-        new SSpell("OPW", "Roaming Sight", 24, 19, 30, 300, 183), // done
+        new SSpell("AT", "Freeze Time", 24, 11, 0, 302, 187, _length: ESpellLength.Short), // done
+        new SSpell("IVS", "Iron Flesh", 24, 18, 0, 298, 37, _length: ESpellLength.Medium), // done
+        new SSpell("OPW", "Roaming Sight", 24, 19, 0, 300, 183, _length: ESpellLength.Short), // done
         new SSpell("VPY", "Tremor", 24, -1, 0, 299, 185), // done
 
         // uncastable - get from rings, crowns, etc (low-table / special block 6 indices)
@@ -1004,8 +1075,6 @@ public class Magic : MonoBehaviour
         return lerpIn >= 0.02f && UiScale.R(SpellListPanel.GetRect(lerpIn)).Contains(guiPoint);
     }
 
-    /// <summary>How often a worn Regeneration or Mana Regeneration gives its point: one world tick.</summary>
-    private const int RegenerationSeconds = 20;
 
     // similar spells with duration
     private static readonly string[][] similarSpells =
@@ -1545,7 +1614,6 @@ public class Magic : MonoBehaviour
             flaskBase.Apply();
         }
 
-        bubbleDelay = 5.0f;
 
         sMagic = this;
     }
@@ -1555,24 +1623,64 @@ public class Magic : MonoBehaviour
         ClearMousePrimedSpellIfAny();
     }
 
-    private double lastIncrementedMana;
-    private double lastCheckedPermanentSpells;
-    // false until both marks are set: on a new game they start at the clock, 19:00, not at 0 (LoadFromData() sets them on a load)
+    // When the last world tick ran, by PlayerData.gameTime (WorldTick()).
+    private double lastWorldTick;
+    // false until the mark is set: on a new game it starts at the clock, 19:00, not at 0 (LoadFromData() sets it on a load)
     private bool marksSet;
+    // The world ticks run so far, whose count says when the third and the twenty-fourth come round.
+    private int worldTicks;
+
+    /// <summary>
+    /// The regenerations of the original's world tick, every PlayerObject.WorldTickSeconds of game time (UW.EXE
+    /// 0x2acbd, duration_check, PLAYTIME.C): on each, a point of hit points and of mana for each worn Regeneration
+    /// and Mana Regeneration; on every third, a Mana roll against 10, a point of mana on a success and two on a
+    /// critical one; on every twenty-fourth, a Strength roll against 15, a hit point on a success (fix 91). The
+    /// remake had a mana of 1-5 + Mana / 6 + level / 5 every five minutes, and no hit points.
+    /// </summary>
+    private void WorldTick()
+    {
+        ++worldTicks;
+        foreach (SPermanentSpell spell in permanentSpells)
+        {
+            switch (spell.spell)
+            {
+            case ESpell.Regeneration:
+                PlayerObject.Player.RestoreHealth(1);
+                break;
+            case ESpell.ManaRegeneration:
+                RestoreMana(1);
+                break;
+            }
+        }
+
+        if (worldTicks % 3 == 0)
+        {
+            Skills.ESkillTestResult mana = Skills.GetResult(Skills.GetSkill(ESkill.Mana), 10);
+            if (mana >= Skills.ESkillTestResult.Success)
+            {
+                RestoreMana(mana == Skills.ESkillTestResult.CriticalSuccess ? 2 : 1);
+            }
+        }
+
+        if (worldTicks % 24 == 0 && PlayerData.sData.hp < PlayerData.sData.vitality
+            && Skills.GetResult(PlayerData.sData.strength, 15) >= Skills.ESkillTestResult.Success)
+        {
+            PlayerObject.Player.RestoreHealth(1);
+        }
+    }
 
     /// <summary>
     /// The game clock jumps: a sleep, an incense vision, a repair at the anvil. The original runs no world tick
     /// for the time skipped - UW.EXE 0x81f8f (player_sleep, SKILLS.C) adds the hours to the clock and does its
     /// own accounting, and only the play screen runs the tick, on real seconds (duration_check, PLAYTIME.C) -
-    /// so the jump pays no five-minute mana and no worn regeneration: both marks move with the clock.
+    /// so the jump pays no regeneration of the world tick: its mark moves with the clock.
     /// </summary>
     public static void SkipTime(double seconds)
     {
         PlayerData.sData.gameTime += seconds;
         if (sMagic != null)
         {
-            sMagic.lastIncrementedMana += seconds;
-            sMagic.lastCheckedPermanentSpells += seconds;
+            sMagic.lastWorldTick += seconds;
         }
     }
 
@@ -1587,7 +1695,7 @@ public class Magic : MonoBehaviour
         if (!PlayerData.sData.dead)
         {
             PlayerData.sData.mana = Mathf.Min(PlayerData.sData.mana + mana, PlayerData.sData.maxMana);
-            bubbleTime = 2.0f;
+            manaBubbleTime = 2.0f;
         }
     }
 
@@ -1672,37 +1780,17 @@ public class Magic : MonoBehaviour
 
         if (!marksSet)
         {
-            lastIncrementedMana = PlayerData.sData.gameTime;
-            lastCheckedPermanentSpells = PlayerData.sData.gameTime;
+            lastWorldTick = PlayerData.sData.gameTime;
             marksSet = true;
         }
 
-        // recover mana over time
-        if (PlayerData.sData.gameTime > lastIncrementedMana + 5 * 60)
+        if (PlayerData.sData.gameTime > lastWorldTick + PlayerObject.WorldTickSeconds)
         {
-            RestoreMana(Random.Range(1, 6) + Skills.GetSkill(ESkill.Mana) / 6 + PlayerData.sData.charLevel / 5);
-            lastIncrementedMana += 5 * 60;
+            lastWorldTick += PlayerObject.WorldTickSeconds;
+            WorldTick();
         }
 
-        // update permanent spells: the original's world tick gives one hit point or one point of
-        // mana for each of the two regeneration enchantments it finds on (UW.EXE 0x2acbd, at
-        // 0x2ad93-0x2adc9), and a tick is 20 seconds of game time
-        if (PlayerData.sData.gameTime > lastCheckedPermanentSpells + RegenerationSeconds)
-        {
-            foreach (SPermanentSpell spell in permanentSpells)
-            {
-                switch (spell.spell)
-                {
-                case ESpell.Regeneration:
-                    PlayerObject.Player.RestoreHealth(1);
-                    break;
-                case ESpell.ManaRegeneration:
-                    RestoreMana(1);
-                    break;
-                }
-            }
-            lastCheckedPermanentSpells += RegenerationSeconds;
-        }
+        UpdateLevel7Drain();
 
         if (timeBeforeCanCastAgain > 0.0f)
         {
@@ -1907,18 +1995,47 @@ public class Magic : MonoBehaviour
             }
         }
 
-        if (bubbleTime > 0.0f)
+        UpdateFlaskBubbles();
+    }
+
+    /// <summary>
+    /// A flask bubbles when its points change, up or down: the mana spent, regained or lost, the hit points
+    /// healed or taken. Ours, the user's choice of 15 December 2026, now that both come back a point at a
+    /// time (WorldTick()): the bubble tells the player it happened. The original bubbles a flask at random,
+    /// one in twenty every quarter of a second for one of the two, and only one less than about half full
+    /// (UW.EXE update_screen and adjust_flasks, PANELS.C); the remake bubbled both every three to five seconds.
+    /// </summary>
+    private void UpdateFlaskBubbles()
+    {
+        if (PlayerData.sData != null)
         {
-            bubbleTime -= Time.deltaTime;
-            bubbleDelay = Random.Range(3.0f, 5.0f);
-        }
-        else
-        {
-            bubbleDelay -= Time.deltaTime;
-            if (bubbleDelay < 0.0f)
+            if (PlayerData.sData.mana != lastMana)
             {
-                bubbleTime = 2.0f;
+                if (lastMana >= 0)
+                {
+                    manaBubbleTime = Mathf.Max(manaBubbleTime, 2.0f);
+                }
+                lastMana = PlayerData.sData.mana;
             }
+
+            if (PlayerData.sData.hp != lastHp)
+            {
+                if (lastHp >= 0)
+                {
+                    vitalityBubbleTime = Mathf.Max(vitalityBubbleTime, 2.0f);
+                }
+                lastHp = PlayerData.sData.hp;
+            }
+        }
+
+        if (manaBubbleTime > 0.0f)
+        {
+            manaBubbleTime -= Time.deltaTime;
+        }
+
+        if (vitalityBubbleTime > 0.0f)
+        {
+            vitalityBubbleTime -= Time.deltaTime;
         }
     }
 
@@ -2399,7 +2516,7 @@ public class Magic : MonoBehaviour
         // The full cost either way: see the note on the critical success in
         // TryCastFromSpellRunes(). The flag still picks the longer bubble.
         PayMana(spells[i].cost);
-        bubbleTime = crit ? 3.0f : 2.0f;
+        manaBubbleTime = crit ? 3.0f : 2.0f;
 
         castSpells[i] = true;
         timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
@@ -2815,7 +2932,7 @@ public class Magic : MonoBehaviour
             castASpellWithTheseRunes = true;
 
             if (repeat && ((PlayerData.sData.charLevel + 1) / 2 < spells[i].circle
-                           || !IsMagicAvailable() || PlayerData.sData.mana < spells[i].cost) && !Cheats.sCheats.castWithoutMana)
+                           || PlayerData.sData.mana < spells[i].cost) && !Cheats.sCheats.castWithoutMana)
             {
                 // a held key: not at all (see the parameter)
             }
@@ -2837,7 +2954,7 @@ public class Magic : MonoBehaviour
                 Messages.Add(1, 210);
                 PlayRefusalSound();
             }
-            else if ((!IsMagicAvailable() || PlayerData.sData.mana < spells[i].cost) && !Cheats.sCheats.castWithoutMana)
+            else if (PlayerData.sData.mana < spells[i].cost && !Cheats.sCheats.castWithoutMana)
             {
                 Messages.Add(1, 211);
                 PlayRefusalSound();
@@ -2900,7 +3017,7 @@ public class Magic : MonoBehaviour
                     }
 
                     PayMana(spells[i].cost);
-                    bubbleTime = 2.0f;
+                    manaBubbleTime = 2.0f;
                     timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
                     TryCast(i);
                     castSpells[i] = true;
@@ -2927,7 +3044,7 @@ public class Magic : MonoBehaviour
                     // success in the original buys nothing at all - so what is left here is
                     // the longer bubble, which is only feedback.
                     PayMana(spells[i].cost);
-                    bubbleTime = 3.0f;
+                    manaBubbleTime = 3.0f;
                     timeBeforeCanCastAgain = (float)spells[i].circle / PlayerData.sData.charLevel;
                     TryCast(i);
                     castSpells[i] = true;
@@ -2973,14 +3090,19 @@ public class Magic : MonoBehaviour
 
     /// <summary>
     /// Levitate and Fly end with Slow Fall, as in the original, where an effect with either runs
-    /// out into one more tick of Slow Fall (UW.EXE 0x2ab8c, at 0x2aba0-0x2abf8). The three roll
-    /// 2d3 ticks there, four on average, so the tail is a quarter of the remake's Slow Fall.
+    /// out into one more tick of Slow Fall (UW.EXE 0x2ab8c, dispel_spell, PLAYTIME.C, at
+    /// 0x2aba0-0x2abf8): a life of 1, which the next world tick ends. One that runs out does so at a
+    /// tick, so its tail is a whole tick; one the player dispels has what is left until the next tick,
+    /// which falls anywhere in it.
     /// </summary>
-    private float SlowFallTailSeconds => spells[(int)ESpell.SlowFall].duration / 4f;
+    private static float SlowFallTailSeconds(bool dispelled)
+    {
+        return dispelled ? Random.Range(0.0f, PlayerObject.WorldTickSeconds) : PlayerObject.WorldTickSeconds;
+    }
 
     /// <summary>A spell that runs out, or that the player dispels: Levitate and Fly become Slow Fall in
     /// the same place, the rest go.</summary>
-    private void EndSpell(int _index)
+    private void EndSpell(int _index, bool dispelled = false)
     {
         ESpell spell = (ESpell)activeSpells[_index].spell;
         if (spell != ESpell.Levitate && spell != ESpell.Fly)
@@ -2990,9 +3112,10 @@ public class Magic : MonoBehaviour
         }
 
         // a Slow Fall already running is kept if it lasts longer, so it is never there twice
+        float tail = SlowFallTailSeconds(dispelled);
         for (int j = 0; j < activeSpells.Count; ++j)
         {
-            if ((ESpell)activeSpells[j].spell == ESpell.SlowFall && activeSpells[j].time >= SlowFallTailSeconds)
+            if ((ESpell)activeSpells[j].spell == ESpell.SlowFall && activeSpells[j].time >= tail)
             {
                 RemoveSpell(_index);
                 return;
@@ -3011,7 +3134,7 @@ public class Magic : MonoBehaviour
         }
 
         activeSpells[_index].spell = (int)ESpell.SlowFall;
-        activeSpells[_index].time = activeSpells[_index].fullTime = SlowFallTailSeconds;
+        activeSpells[_index].time = activeSpells[_index].fullTime = tail;
     }
 
     /// <summary>
@@ -3043,7 +3166,7 @@ public class Magic : MonoBehaviour
 
     private void DispelSpell(int _index)
     {
-        EndSpell(_index);
+        EndSpell(_index, dispelled: true);
         Utils.PlayClip2d(clearSpell);
     }
 
@@ -3117,8 +3240,11 @@ public class Magic : MonoBehaviour
         // Cursed items show, and was taken for a spell that lasts nothing, so its effect never ran.
         if (spells[i].duration > 0)
         {
-            // determine time (could depend on skills)
-            float time = Random.Range(0.8f, 1.1f) * spells[i].duration;
+            // the original's ticks for its class; Poison Resistance, which the original has not, keeps the
+            // remake's seconds and their spread
+            float time = spells[i].length != ESpellLength.None
+                ? SSpell.SecondsOfTicks(SSpell.RollTicks(spells[i].length))
+                : Random.Range(0.8f, 1.1f) * spells[i].duration;
 
             // The same spell cast again replaces the one running, however many there are, and keeps
             // the longer of the two times with its bar back at full. It goes to the top, so the list
@@ -3374,22 +3500,32 @@ public class Magic : MonoBehaviour
         return success;
     }
 
+    /// <summary>
+    /// Lesser Heal, from the runes, a potion, a scroll or the ale: 2d8 hit points, as the original rolls its heal
+    /// spells (UW.EXE 0x347cc, healing, SPELLS.C: the minor's number of d8, capped at the maximum). It was a
+    /// quarter of Vitality, Kweepa's scale of 2/8, 5/8 and 8/8 against the costs 6, 12 and 18; the original's
+    /// dice by the user's choice of 14 December 2026, with no option (fix 560).
+    /// </summary>
     void CastLesserHeal()
     {
-        // success depends on Casting skill (determined elsewhere)
-        // amount to heal depends on Mana skill?
-        // possibly also depends on Vitality
-
-        PlayerObject.Player.RestoreHealth(PlayerData.sData.vitality / 4);
+        PlayerObject.Player.RestoreHealth(Utils.DiceRoll(8, 2));
     }
 
+    /// <summary>Heal: 4d8 hit points, as Lesser Heal (fix 560); it was five eighths of Vitality.</summary>
     void CastHeal()
     {
-        // since heal is twice the mana cost, to make it worthwhile it should be more than twice the benefit
-        // for lesser vs heal vs greater:
-        // mana cost is 6, 12, 18
-        // healing is 2/8 * vit, 5/8 * vit, 8/8 * vit
-        PlayerObject.Player.RestoreHealth(5 * PlayerData.sData.vitality / 8);
+        PlayerObject.Player.RestoreHealth(Utils.DiceRoll(8, 4));
+    }
+
+    /// <summary>
+    /// What a Mana Boost (n 3) or a Restore Mana (n 9) gives: (n + 0..3) sixteenths of the maximum, and one point,
+    /// as UW.EXE 0x34656 (restore_mana, SPELLS.C) rolls it - 3/16 to 6/16 and 9/16 to 12/16 (fix 566). They gave
+    /// half the maximum and all of it, Kweepa's *the original is too random here*; the original's roll by the
+    /// user's choice of 14 December 2026, with no option.
+    /// </summary>
+    public static int ManaPotionGain(int n)
+    {
+        return (PlayerData.sData.maxMana * (n + Random.Range(0, 4)) >> 4) + 1;
     }
 
     void CastGreaterHeal()
@@ -4677,19 +4813,73 @@ public class Magic : MonoBehaviour
         }
     }
 
-    private bool IsMagicAvailable()
+    // Whether level 7 holds the player's mana (UpdateLevel7Drain()), and the maximum it keeps meanwhile.
+    private bool level7Drained;
+    private int level7SavedMaxMana;
+
+    /// <summary>
+    /// Whether Tyball's orb on level 7, object 820, is whole. The original keeps a bit of the player's for it
+    /// (player->orb, set by UW.EXE 0x36ff2, TybalsOrb, USEITEMS.C); here the orb itself tells, as the level
+    /// keeps it switched off once broken.
+    /// </summary>
+    public static bool OrbOfLevel7Whole()
     {
-        if (LevelLoader.sLevelLoader.loadedLevel == 7)
+        UUObject orb = LevelLoader.GetObj(820, 7);
+        return orb != null && orb.gameObject.activeInHierarchy;
+    }
+
+    /// <summary>
+    /// Level 7 takes the player's mana while the orb is whole, as the original does on arriving there (UW.EXE
+    /// 0x80d16, do_level_hacks, GAMEWRAP.C): the maximum is kept aside and both it and the current mana are 0,
+    /// so the flask and the stats show nothing, a spell from the runes is refused for want of mana (211) and
+    /// every refill - a potion, a sleep, the world tick - is lost against a maximum of 0; wands and scrolls,
+    /// which take no mana, still work. Run on every frame rather than on the arrival alone, so that a save of
+    /// an earlier build on the level is drained too (fix 123). The remake used to refuse the cast and show an
+    /// empty flask while the mana stayed and grew.
+    /// </summary>
+    private void UpdateLevel7Drain()
+    {
+        if (level7Drained || LevelLoader.sLevelLoader == null || LevelLoader.sLevelLoader.loadedLevel != 7
+            || !OrbOfLevel7Whole())
         {
-            UUObject orb = LevelLoader.GetObj(820); // the orb
-            if (orb != null && orb.gameObject.activeInHierarchy)
-            {
-                return false;
-            }
+            return;
         }
 
-        // Level 9 does not take the mana away: there every spell is cast, paid and then refused
-        // (IsMagicForbiddenAt()).
+        level7SavedMaxMana = PlayerData.sData.maxMana;
+        PlayerData.sData.maxMana = 0;
+        PlayerData.sData.mana = 0;
+        level7Drained = true;
+    }
+
+    /// <summary>
+    /// Level 7 gives the mana back: the maximum, and a quarter of it as the mana on leaving the level (do_level_hacks,
+    /// UW.EXE 0x80d16), or all of it when the orb is broken (UW.EXE 0x36ff2, TybalsOrb, USEITEMS.C).
+    /// </summary>
+    public void EndLevel7Drain(bool orbBroken)
+    {
+        if (!level7Drained)
+        {
+            return;
+        }
+
+        level7Drained = false;
+        PlayerData.sData.maxMana = level7SavedMaxMana;
+        PlayerData.sData.mana = orbBroken ? level7SavedMaxMana : level7SavedMaxMana >> 2;
+    }
+
+    /// <summary>
+    /// A new mana maximum while level 7 holds the mana - a level gained there, a Mana skill raised - is kept aside
+    /// for the return, and the maximum stays 0; true when it was. The original writes it to the same place
+    /// (UW.EXE 0x81305, player_compute, SKILLS.C).
+    /// </summary>
+    public bool KeepAsideOnLevel7(int maxMana)
+    {
+        if (!level7Drained)
+        {
+            return false;
+        }
+
+        level7SavedMaxMana = maxMana;
         return true;
     }
 
@@ -5003,12 +5193,37 @@ public class Magic : MonoBehaviour
         UiScale.DrawTexture(gr, tex);
     }
 
-    private void DrawFlask(int x, int flaskY, int type, int numSegs)
+    private readonly Dictionary<Texture2D, Texture2D> greyTextures = new();
+
+    /// <summary>A grey copy of a flask's picture, made once: each pixel's luminance, its alpha kept.</summary>
+    private Texture2D Grey(Texture2D tex)
+    {
+        if (!greyTextures.TryGetValue(tex, out Texture2D grey))
+        {
+            Color[] pix = tex.GetPixels();
+            for (int i = 0; i < pix.Length; ++i)
+            {
+                float l = pix[i].grayscale;
+                pix[i] = new Color(l, l, l, pix[i].a);
+            }
+            grey = new Texture2D(tex.width, tex.height)
+            {
+                filterMode = FilterMode.Point,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            grey.SetPixels(pix);
+            grey.Apply();
+            greyTextures.Add(tex, grey);
+        }
+        return grey;
+    }
+
+    private void DrawFlask(int x, int flaskY, int type, int numSegs, float bubbles, bool grey = false)
     {
         // draw flask
         int y = flaskY;
         {
-            Texture2D tex = flaskCopy;
+            Texture2D tex = grey ? Grey(flaskCopy) : flaskCopy;
             DrawTex(x, y - 3 * tex.height + 21, 3 * tex.width, 3 * tex.height, tex);
         }
         if (numSegs > 0)
@@ -5016,6 +5231,10 @@ public class Magic : MonoBehaviour
             for (int i = 0; i < numSegs; ++i)
             {
                 Texture2D tex = DataLoader.sDataLoader.flasksTex[25 * type + i];
+                if (grey)
+                {
+                    tex = Grey(tex);
+                }
                 DrawTex(x, y, 3 * tex.width, 3 * tex.height, tex);
                 if (i < numSegs - 1)
                 {
@@ -5025,9 +5244,9 @@ public class Magic : MonoBehaviour
 
 #if true
             // draw masked out bubbles
-            if (bubbleTime > 0.0f && numSegs > 0)
+            if (bubbles > 0.0f && numSegs > 0)
             {
-                int bubbleIndex = ((int)(6 * bubbleTime)) % 12;
+                int bubbleIndex = ((int)(6 * bubbles)) % 12;
                 int bubbleTexIndex = 25 * type + 13 + bubbleIndex;
                 int maskTexIndex = 25 * type + numSegs - 1;
                 int key = bubbleTexIndex + (maskTexIndex << 9);
@@ -5052,13 +5271,14 @@ public class Magic : MonoBehaviour
                     bubbleMap.Add(key, maskedBubbleTex);
                 }
 
-                DrawTex(x, y, 3 * maskedBubbleTex.width, 3 * maskedBubbleTex.height, maskedBubbleTex);
+                Texture2D bubble = grey ? Grey(maskedBubbleTex) : maskedBubbleTex;
+                DrawTex(x, y, 3 * bubble.width, 3 * bubble.height, bubble);
             }
 #endif
 
             // draw the base on top
             {
-                Texture2D tex = flaskBase;
+                Texture2D tex = grey ? Grey(flaskBase) : flaskBase;
                 DrawTex(x, flaskY - 3 * tex.height + 21, 3 * tex.width, 3 * tex.height, tex);
             }
         }
@@ -5485,20 +5705,19 @@ public class Magic : MonoBehaviour
             // at most the 13 segments there are pictures for: a test character or an edited save can have
             // more points than the maximum
             int manaSegs = PlayerData.sData.maxMana > 0 ? Mathf.Clamp(13 * PlayerData.sData.mana / PlayerData.sData.maxMana, 0, 13) : 0;
-            if (!IsMagicAvailable())
-            {
-                manaSegs = 0;
-            }
+            // grey where a spell would be refused, so that the player sees it before he casts: ours, the
+            // original says nothing until a cast fails (the user's choice of 29 November 2026, fix 123)
+            bool magicForbidden = IsMagicForbiddenAt(PlayerObject.Player.transform.position);
             // the flasks stand on the bottom of the row, like the shelf, the worn spells and the
             // compass: DrawFlask() draws the base down to flaskY + 21
             int flaskY = Mathf.RoundToInt(UiScale.Height) - (int)(HudRowFromBottom - HudRowHeight) - 21;
-            DrawFlask(PlayerPanelState.PanelMargin, flaskY, 1, manaSegs);
+            DrawFlask(PlayerPanelState.PanelMargin, flaskY, 1, manaSegs, manaBubbleTime, magicForbidden);
             DrawRuneShelf(HudRowX, UiScale.Height - HudRowFromBottom);
 
             int numSegs = PlayerData.sData.vitality > 0 ? Mathf.Clamp(13 * PlayerData.sData.hp / PlayerData.sData.vitality, 0, 13) : 13;
             int type = PlayerData.sData.poison > 0 ? 2 : 0;
             float vitalityX = Mathf.RoundToInt(UiScale.Width - PlayerPanelState.PanelMargin - FlaskWidth);
-            DrawFlask((int)vitalityX, flaskY, type, numSegs);
+            DrawFlask((int)vitalityX, flaskY, type, numSegs, vitalityBubbleTime);
 
             // A click on a flask, with either button, prints its points, as in the original (UW.EXE 0x261ff
             // (flask_info, INTERACT.C)); its chain, which flips the inventory to the statistics, is not here.
@@ -5522,8 +5741,10 @@ public class Magic : MonoBehaviour
     {
         MagicSaveData saveData = new MagicSaveData
         {
-            lastIncrementedMana = this.lastIncrementedMana,
-            lastCheckedPermanentSpells = this.lastCheckedPermanentSpells
+            lastWorldTick = this.lastWorldTick,
+            worldTicks = this.worldTicks,
+            level7Drained = this.level7Drained,
+            level7SavedMaxMana = this.level7SavedMaxMana,
         };
 
         saveData.castSpells = new bool[castSpells.Length];
@@ -5559,14 +5780,16 @@ public class Magic : MonoBehaviour
     {
         if (data == null) return;
         
-        // a save of an earlier build may hold marks hours behind the clock, after a sleep: at most one step is still due
-        lastIncrementedMana = System.Math.Max(data.lastIncrementedMana, PlayerData.sData.gameTime - 5 * 60);
-        lastCheckedPermanentSpells = System.Math.Max(data.lastCheckedPermanentSpells, PlayerData.sData.gameTime - RegenerationSeconds);
+        // a save of an earlier build may hold a mark hours behind the clock, after a sleep: at most one tick is still due
+        lastWorldTick = System.Math.Max(data.lastWorldTick, PlayerData.sData.gameTime - PlayerObject.WorldTickSeconds);
         marksSet = true;
+        worldTicks = data.worldTicks;
+        level7Drained = data.level7Drained;
+        level7SavedMaxMana = data.level7SavedMaxMana;
         // The two waits come back as they were saved, so that a save and a load do not skip them. The
         // original zeroes them on a restore (lstime and nextSpellTime in UW.EXE 0x750ac, reset_game,
         // UWEDIT.C); here a quicksave and a quickload take a second. Never longer than a wait can be:
-        // the longest after the runes is a circle 8 spell at level 1.
+        // the longest after the runes is a second, a circle 1 spell at level 1, so 8 is a wide margin.
         timeBeforeCanCastAgain = Mathf.Clamp(data.castWait, 0.0f, 8.0f);
         timeBeforeItemSpellAgain = Mathf.Clamp(data.itemSpellWait, 0.0f, ItemSpellWait);
         // Nothing of the game being left: the last cast, whose runes the next one would wipe from the

@@ -2076,8 +2076,7 @@ public class UUObject : LevelObject
 
             if (enchantmentNumber == Magic.StringIndexManaBoost)
             {
-                // the original is too random here. modern audiences expect some predictability
-                Magic.sMagic.RestoreMana(PlayerData.sData.maxMana / 2);
+                Magic.sMagic.RestoreMana(Magic.ManaPotionGain(3));
                 if (Magic.sMagic.defaultCastSound != null)
                 {
                     Utils.PlayClip2d(Magic.sMagic.defaultCastSound);
@@ -2097,7 +2096,7 @@ public class UUObject : LevelObject
 
             if (enchantmentNumber == Magic.StringIndexRestoreMana)
             {
-                Magic.sMagic.RestoreMana(PlayerData.sData.maxMana);
+                Magic.sMagic.RestoreMana(Magic.ManaPotionGain(9));
                 if (Magic.sMagic.defaultCastSound != null)
                 {
                     Utils.PlayClip2d(Magic.sMagic.defaultCastSound);
