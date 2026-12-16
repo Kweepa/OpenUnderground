@@ -77,8 +77,31 @@ namespace Game.Scripts.CritterVariants
             layer.time = 0.0f;
         }
 
+        // How long the wisp takes to shrink to nothing when it dies, and how far it has got: the user's choice of 16
+        // December 2026. It has no animator, so it has no death of its own to play (Flyer.Update()), and since mod 2330
+        // an area spell can kill it, as the original's can.
+        private const float ShrinkSeconds = 1.5f;
+        private float shrinkTime = -1.0f;
+        private Vector3 fullScale;
+
         public override void Update()
         {
+            if (state is EState.Die or EState.Dead)
+            {
+                if (shrinkTime < 0.0f)
+                {
+                    shrinkTime = 0.0f;
+                    fullScale = transform.localScale;
+                }
+                shrinkTime += Time.deltaTime;
+                transform.localScale = Mathf.Max(0.0f, 1.0f - shrinkTime / ShrinkSeconds) * fullScale;
+                if (shrinkTime >= ShrinkSeconds)
+                {
+                    Utils.DestroyCritter(this);
+                }
+                return;
+            }
+
             // Call base Update for most functionality
             base.Update();
             

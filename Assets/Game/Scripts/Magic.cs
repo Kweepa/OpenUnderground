@@ -376,6 +376,9 @@ public class Magic : MonoBehaviour
     /// <summary>Wand that primed the spell; charge consumed on aim confirm (null for rune cast).</summary>
     private Wand mousePrimedWand;
 
+    /// <summary>The potion of Poison waiting to be thrown (TryReadyPoisonPotion()); used up when it is.</summary>
+    private Potion mousePrimedPotion;
+
     /// <summary>Ignore the LMB press that primed the spell (and IMGUI/Input System frame skew) until release.</summary>
     private bool suppressMousePrimedAimUntilPrimaryReleased;
 
@@ -569,7 +572,10 @@ public class Magic : MonoBehaviour
 
         // after Acid, so that no spell already in a save changes its number
         MagicProtection,
-        GreaterMagicProtection
+        GreaterMagicProtection,
+        // after them, for the same reason (fix 188)
+        MassParalyze,
+        LocalTeleport
     }
 
     [EnumNamedArray(typeof(ESpell))]
@@ -670,7 +676,12 @@ public class Magic : MonoBehaviour
         new SSpell("", "Poison Resistance", 0, SpellIcons.PoisonResistance, 300, StringIndexPoisonResistance),
         new SSpell("ZZZ", "Acid", 0, -1, 0, 305, 84),
         new SSpell("", "Magic Protection", 0, SpellIcons.MagicProtection, 0, StringIndexMagicProtection),
-        new SSpell("", "Greater Magic Protection", 0, SpellIcons.MagicProtection, 0, StringIndexGreaterMagicProtection)
+        new SSpell("", "Greater Magic Protection", 0, SpellIcons.MagicProtection, 0, StringIndexGreaterMagicProtection),
+        // The two of the original's table the remake had not (fix 188): no rune casts them, and no item in the game
+        // carries them, but a campaign of its own could (spells 48 and 50, block 6 at 304 and 306, an item's number
+        // kind * 16 + parameter: class 6 minor 5, class 11 minor 13). Their runes are no runes, like Acid's.
+        new SSpell("ZMP", "Mass Paralyze", 0, -1, 0, 304, 101),
+        new SSpell("ZLT", "Local Teleport", 0, -1, 0, 306, 189)
     };
 
     /// <summary>
@@ -2128,6 +2139,7 @@ public class Magic : MonoBehaviour
         mousePrimedSpellIndex = -1;
         mousePrimedSpellWasCritical = false;
         mousePrimedWand = null;
+        mousePrimedPotion = null;
         primedOnPad = false;
         suppressMousePrimedAimUntilPrimaryReleased = false;
         suppressWorldMousePrimaryUntilReleased = false;
@@ -2252,7 +2264,7 @@ public class Magic : MonoBehaviour
             : MissileSpellCursor;
         if (dl != null && dl.cursorTex != null && dl.cursorTex.Length > index && dl.cursorTex[index] != null)
         {
-            bool wandWaiting = !ReferenceEquals(mousePrimedWand, null) && !ItemSpellReady;
+            bool wandWaiting = (!ReferenceEquals(mousePrimedWand, null) || !ReferenceEquals(mousePrimedPotion, null)) && !ItemSpellReady;
             SoftwareCursorOverlay.DefaultTextureOverride = wandWaiting ? GreyPrimedCursor(index, dl.cursorTex[index]) : dl.cursorTex[index];
         }
         else
@@ -2435,11 +2447,96 @@ public class Magic : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Readies a potion of Poison to be thrown: the red circle waits, as for a missile wand, and the click throws the
+    /// flask at the creature it falls on (FinalizeMousePrimedSpell()). Ours, the user's choice of 16 December 2026
+    /// (fix 604): the original's potion casts the spell from the drinker, on the first creature of the square ahead.
+    /// </summary>
+    public bool TryReadyPoisonPotion(Potion potion)
+    {
+        if (potion == null)
+        {
+            return false;
+        }
+
+        BeginMousePrimedSpell((int)ESpell.Poison, false, null);
+        mousePrimedPotion = potion;
+        ApplyPrimedSpellCursorTexture();
+        if (GameInput.LastActiveDevice == GameInputDevice.Gamepad)
+        {
+            // on the pad it goes at once, at the creature under the crosshair or else the one in front (the user's
+            // rule of 16 December 2026: the pad has no cursor to aim, and its button was taken by the pack)
+            if (!ItemSpellReady)
+            {
+                BeginItemSpell(true);
+            }
+            else
+            {
+                ThrowPrimedPoisonPotion(null, onPad: true);
+                if (mousePrimedPotion != null)
+                {
+                    Messages.Add("There is no creature to throw it at.");
+                }
+            }
+            ClearMousePrimedSpellIfAny();
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// The throw of a potion of Poison readied by TryReadyPoisonPotion(): on a creature within reach and in sight it
+    /// goes, with the items' wait, and the potion is used up; on anything else the circle keeps waiting.
+    /// </summary>
+    private void ThrowPrimedPoisonPotion(Vector3? worldAimDirection, bool onPad)
+    {
+        Potion potion = mousePrimedPotion;
+        if (!potion || Inventory.sInv == null || !Inventory.sInv.Carries(potion))
+        {
+            ClearMousePrimedSpellIfAny();
+            return;
+        }
+
+        suppressWorldMousePrimaryUntilReleased = !onPad;
+        if (!ItemSpellReady)
+        {
+            BeginItemSpell(true);
+            suppressMousePrimedAimUntilPrimaryReleased = true;
+            return;
+        }
+
+        Critter target = CritterAimedAt(worldAimDirection ?? PlayerObject.Player.mainCamera.transform.forward);
+        if (target == null && onPad)
+        {
+            target = CritterInFront();
+        }
+        if (target == null)
+        {
+            suppressMousePrimedAimUntilPrimaryReleased = true;
+            return;
+        }
+
+        ClearMousePrimedSpellIfAny();
+        Utils.PlayClip2d(Inventory.sInv.throwClip);
+        Messages.Add("You throw the flask.");
+        EItemSpell gate = BeginItemSpell(false);
+        Utils.DestroyItem(potion);
+        if (gate == EItemSpell.Cast)
+        {
+            PoisonCritter(target);
+        }
+    }
+
     private void FinalizeMousePrimedSpell(Vector3? worldAimDirection, UUObject nameEnchantInventoryItem)
     {
         int i = mousePrimedSpellIndex;
         if (i < 0)
         {
+            return;
+        }
+
+        if (!ReferenceEquals(mousePrimedPotion, null))
+        {
+            ThrowPrimedPoisonPotion(worldAimDirection, primedOnPad);
             return;
         }
 
@@ -2621,9 +2718,12 @@ public class Magic : MonoBehaviour
             return;
         }
 
-        // a readied wand that has left the pack - thrown, traded, dropped - is put away: it fired from where it lay (fix 461)
-        if (!ReferenceEquals(mousePrimedWand, null)
-            && (!mousePrimedWand || Inventory.sInv == null || !Inventory.sInv.Carries(mousePrimedWand)))
+        // a readied wand that has left the pack - thrown, traded, dropped - is put away: it fired from where it lay (fix 461);
+        // so is a potion of Poison waiting to be thrown
+        if ((!ReferenceEquals(mousePrimedWand, null)
+             && (!mousePrimedWand || Inventory.sInv == null || !Inventory.sInv.Carries(mousePrimedWand)))
+            || (!ReferenceEquals(mousePrimedPotion, null)
+                && (!mousePrimedPotion || Inventory.sInv == null || !Inventory.sInv.Carries(mousePrimedPotion))))
         {
             ClearMousePrimedSpellIfAny();
             return;
@@ -3373,12 +3473,94 @@ public class Magic : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Set by a spell on creatures that found none it could touch - none in its area, or only ones that resist or are
+    /// immune: its sound then plays an octave down, so the player hears that it went for nothing (the user's choice of 16
+    /// and 17 December 2026). Cause Fear, Smite Undead, Paralyze, Ally, Poison, Confusion and Mass Paralyze; not Sheet
+    /// Lightning and Flame Wind, whose storm is seen. Cleared at each cast (Cast()).
+    /// </summary>
+    private bool castStruckNothing;
+
+    /// <summary>The pitch of a spell's sound when it struck nothing: an octave down (the user's choice of 17 December 2026; two were too many).</summary>
+    private const float StruckNothingPitch = 0.5f;
+
+    /// <summary>How long that sound lasts against the spell's own: a quarter more, not the twice a slowed clip would.</summary>
+    private const float StruckNothingLength = 1.25f;
+
+    private readonly Dictionary<AudioClip, AudioClip> struckNothingSounds = new();
+
+    /// <summary>
+    /// A spell's sound an octave down and a quarter longer, made once from the clip by grains: each window of the
+    /// output reads the clip at half speed from the place the output has reached, scaled to the new length, and the
+    /// windows overlap by half with a Hann window. Null when the clip's samples cannot be read (the clip is then played
+    /// slowed, StruckNothingPitch alone).
+    /// </summary>
+    private AudioClip StruckNothingSound(AudioClip clip)
+    {
+        if (struckNothingSounds.TryGetValue(clip, out AudioClip made))
+        {
+            return made;
+        }
+
+        made = null;
+        if (clip.loadState != AudioDataLoadState.Loaded)
+        {
+            clip.LoadAudioData();
+        }
+
+        int channels = clip.channels;
+        int frames = clip.samples;
+        float[] source = new float[frames * channels];
+        if (clip.loadState == AudioDataLoadState.Loaded && frames > 0 && clip.GetData(source, 0))
+        {
+            int grain = Mathf.Max(64, Mathf.RoundToInt(0.06f * clip.frequency));
+            int hop = grain / 2;
+            int outFrames = Mathf.RoundToInt(frames * StruckNothingLength);
+            float[] output = new float[outFrames * channels];
+            for (int start = -hop; start < outFrames; start += hop)
+            {
+                float from = Mathf.Max(0, start) / StruckNothingLength;
+                for (int n = 0; n < grain; ++n)
+                {
+                    int o = start + n;
+                    if (o < 0 || o >= outFrames)
+                    {
+                        continue;
+                    }
+
+                    float w = 0.5f - 0.5f * Mathf.Cos(2.0f * Mathf.PI * n / grain);
+                    float at = from + n * StruckNothingPitch;
+                    int i0 = (int)at;
+                    if (i0 + 1 >= frames)
+                    {
+                        continue;
+                    }
+
+                    float f = at - i0;
+                    for (int c = 0; c < channels; ++c)
+                    {
+                        float a = source[i0 * channels + c];
+                        float b = source[(i0 + 1) * channels + c];
+                        output[o * channels + c] += w * (a + f * (b - a));
+                    }
+                }
+            }
+
+            made = AudioClip.Create(clip.name + "_struckNothing", outFrames, channels, clip.frequency, false);
+            made.SetData(output, 0);
+        }
+
+        struckNothingSounds[clip] = made;
+        return made;
+    }
+
     /// <summary>Seconds a spell's own messages wait, so that they follow the casting line.</summary>
     const float SpellMessageDelay = 0.1f;
 
     bool Cast(int _index, bool anonymous, Vector3? mouseWorldAimDirOpt = null, UUObject nameEnchantInventoryItem = null)
     {
         bool success = true;
+        castStruckNothing = false;
 
         // A spell may print its own messages, and they belong after the casting line printed
         // below: they come out a moment later instead of first.
@@ -3444,7 +3626,13 @@ public class Magic : MonoBehaviour
             CastGateTravel();
             break;
         case "NM":
-            CastPoison();
+            success = CastPoison(mouseWorldAimDirOpt);
+            break;
+        case "ZMP":
+            CastMassParalyze();
+            break;
+        case "ZLT":
+            success = CastLocalTeleport();
             break;
         case "EY":
             CastOpen(mouseWorldAimDirOpt);
@@ -3487,7 +3675,23 @@ public class Magic : MonoBehaviour
                 Messages.Add($"Casting {spells[_index].name}.");
             }
 
-            if (nameEnchantInventoryItem != null)
+            if (castStruckNothing)
+            {
+                AudioClip clip = GetCastSoundClip(_index);
+                if (clip != null)
+                {
+                    AudioClip low = StruckNothingSound(clip);
+                    if (low != null)
+                    {
+                        Utils.PlayClip2dAtPitch(low, 1.0f);
+                    }
+                    else
+                    {
+                        Utils.PlayClip2dAtPitch(clip, StruckNothingPitch);
+                    }
+                }
+            }
+            else if (nameEnchantInventoryItem != null)
             {
                 PlayCastSound2d(_index);
             }
@@ -3671,26 +3875,157 @@ public class Magic : MonoBehaviour
         dir = (target - start).normalized;
     }
 
-    void CastCreateFear()
+    // ---- The areas of the area spells (PR 2 of the spells, fixes 260, 265, 217, 565)
+    //
+    // The original walks a square of tiles on the map's grid, its centre moved along the caster's heading:
+    // 6 x 6 tiles four tiles ahead for its classes 6 and 7, 8 x 8 five ahead for Tremor (UW.EXE 0x35017,
+    // gronk_area, and UW.EXE 0x34d67, process_area, SPELLS.C), through walls. Here, by the user's choices of
+    // 15 and 16 December 2026, the area is a circle of the same number of tiles, a tile in or out whole by its
+    // centre; a creature is in it when its tile is; and every area spell but Tremor and Reveal needs the
+    // caster's sight of its target, so walls and closed doors stop it.
+
+    /// <summary>The circle of the 6 x 6 square: 36 tiles, a radius of 3.39 tiles.</summary>
+    private static readonly float AreaRadiusTiles = Mathf.Sqrt(36.0f / Mathf.PI);
+
+    /// <summary>How far ahead the 6 x 6 square lies: its centre four tiles along the heading (gronk_area's dist).</summary>
+    private const float AreaAheadTiles = 4.0f;
+
+    /// <summary>Tremor's circle, of the 8 x 8 square: 64 tiles, a radius of 4.51 tiles, five tiles ahead.</summary>
+    private static readonly float TremorRadiusTiles = Mathf.Sqrt(64.0f / Mathf.PI);
+    private const float TremorAheadTiles = 5.0f;
+
+    /// <summary>The way the player faces, flat.</summary>
+    private static Vector3 FlatForward()
     {
-        // find enemies around and tell them to flee
-        int count = Physics.OverlapSphereNonAlloc(PlayerObject.Player.transform.position, 3.0f * Tile.xzScale,
-                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
+        Vector3 f = PlayerObject.Player.mainCamera.transform.forward;
+        f.y = 0.0f;
+        if (f.sqrMagnitude < 1e-6f)
+        {
+            f = PlayerObject.Player.transform.forward;
+            f.y = 0.0f;
+        }
+        return f.normalized;
+    }
+
+    /// <summary>The centre of an area this many tiles ahead of the player.</summary>
+    private static Vector3 AreaCentreAhead(float tilesAhead)
+    {
+        return PlayerObject.Player.transform.position + tilesAhead * Tile.xzScale * FlatForward();
+    }
+
+    /// <summary>Whether a tile is in the circle: its centre within the radius, so a tile is in or out whole.</summary>
+    private static bool TileInCircle(Vector2Int tile, Vector3 centre, float radiusTiles)
+    {
+        float dx = (tile.x + 0.5f) * Tile.xzScale - centre.x;
+        float dz = (tile.y + 0.5f) * Tile.xzScale - centre.z;
+        float r = radiusTiles * Tile.xzScale;
+        return dx * dx + dz * dz <= r * r;
+    }
+
+    /// <summary>Whether the player sees a point: no wall, ceiling or closed door between it and his eye (doors are on the Environment layer).</summary>
+    private static bool PlayerSees(Vector3 point)
+    {
+        Vector3 eye = PlayerObject.Player.mainCamera.transform.position;
+        Vector3 to = point - eye;
+        float distance = to.magnitude;
+        return distance < 0.01f || !Physics.Raycast(eye, to / distance, distance, LayerMasks.EnvironmentAndCeiling);
+    }
+
+    /// <summary>
+    /// The living creatures of a circle, whose tile is in it, and in the player's sight when <paramref name="needSight"/>.
+    /// </summary>
+    private List<Critter> CrittersInCircle(Vector3 centre, float radiusTiles, bool needSight)
+    {
+        List<Critter> found = new();
+        int count = Physics.OverlapSphereNonAlloc(centre, (radiusTiles + 1.0f) * Tile.xzScale, detectedColliders,
+                     1 << LayerMask.NameToLayer("Characters"));
         for (int i = 0; i < count; i++)
         {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
+            if (detectedColliders[i] is not CharacterController body)
             {
-                Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                // not a dying creature: fear sent it from Die to flight, and it died a second time (fix 400)
-                if (critter != null && critter.IsDamageable()
-                    && (critter.attitude is Critter.EAttitude.Upset or Critter.EAttitude.Hostile)
-                    && !ResistsSpell(critter))
-                {
-                    critter.CreateFear();
-                    ParticleSpawner.SpawnSpellEffect(critter);
-                }
+                continue;
             }
+
+            Critter critter = body.transform.root.GetComponent<Critter>();
+            // not a dying creature: a spell sent one from Die to flight, and it died a second time (fix 400)
+            if (critter == null || !critter.IsDamageable() || found.Contains(critter)
+                || !TileInCircle(Critter.TileOf(critter.transform.position), centre, radiusTiles)
+                || (needSight && !PlayerSees(body.bounds.center)))
+            {
+                continue;
+            }
+            found.Add(critter);
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// The creature a one-creature spell takes: among those of the circle four tiles ahead and in sight, the one
+    /// nearest the centre of the view (the user's choice of 16 December 2026). The original takes the first its
+    /// walk meets, west to east and south to north (UW.EXE 0x351a0, nail_1area, SPELLS.C), which only the loop's
+    /// order decides; the manual speaks of a target and an opponent. Null when there is none.
+    /// </summary>
+    private Critter CritterInFront(System.Func<Critter, bool> takes = null)
+    {
+        Transform eye = PlayerObject.Player.mainCamera.transform;
+        Critter best = null;
+        float bestAngle = float.MaxValue;
+        foreach (Critter critter in CrittersInCircle(AreaCentreAhead(AreaAheadTiles), AreaRadiusTiles, needSight: true))
+        {
+            if (takes != null && !takes(critter))
+            {
+                continue;
+            }
+            CharacterController body = critter.GetComponentInChildren<CharacterController>();
+            Vector3 centre = body != null ? body.bounds.center : critter.transform.position;
+            float angle = Vector3.Angle(eye.forward, centre - eye.position);
+            if (angle < bestAngle)
+            {
+                bestAngle = angle;
+                best = critter;
+            }
+        }
+        return best;
+    }
+
+    /// <summary>
+    /// Up to 3d4 creatures of the circle four tiles ahead, in sight, taken at random, each once: Confusion and Mass
+    /// Paralyze (the user's choice of 14 December 2026). The original takes the first 3d4 its walk meets (UW.EXE
+    /// 0x3515a, nail_area, SPELLS.C).
+    /// </summary>
+    private List<Critter> SomeCrittersAhead()
+    {
+        List<Critter> found = CrittersInCircle(AreaCentreAhead(AreaAheadTiles), AreaRadiusTiles, needSight: true);
+        int count = Utils.DiceRoll(4, 3);
+        for (int i = found.Count - 1; i > 0; --i)
+        {
+            int j = Random.Range(0, i + 1);
+            Critter swap = found[i];
+            found[i] = found[j];
+            found[j] = swap;
+        }
+        if (found.Count > count)
+        {
+            found.RemoveRange(count, found.Count - count);
+        }
+        return found;
+    }
+
+    /// <summary>
+    /// Cause Fear: the creature in front flees, whatever its attitude, unless it resists (UW.EXE 0x34d2f, sp_fear,
+    /// SPELLS.C, through hit_critter_goal). It was every upset or hostile creature within three tiles around the player.
+    /// </summary>
+    void CastCreateFear()
+    {
+        Critter critter = CritterInFront();
+        if (critter != null && !ResistsSpell(critter))
+        {
+            critter.CreateFear();
+            ParticleSpawner.SpawnSpellEffect(critter, ParticleSpawner.FearLights);
+        }
+        else
+        {
+            castStruckNothing = true;
         }
     }
 
@@ -3963,54 +4298,78 @@ public class Magic : MonoBehaviour
         return true;
     }
 
+    /// <summary>
+    /// Tremor, in the circle of 64 tiles five tiles ahead, through walls (the original's 8 x 8 square, UW.EXE 0x359e5
+    /// case 9 and tremor_area, SPELLS.C): 8d3 boulders fall on different open tiles of it, as the original drops them;
+    /// up to four of the boulders lying there break; every creature there takes 1d8 and flees unless the blow kills it;
+    /// the view shakes. The original's boulders hurt nothing (seen under DOSBox by the user, 16 December 2026), and its
+    /// spell writes no damage nor fear: the blow, the fear and the broken boulders are the remake's, Kweepa's, kept for
+    /// an eighth circle spell, on every creature and with 1d8 by the user's choice of 16 December 2026 (fix 565). They
+    /// were 5 points to the hostile creatures within four tiles around the player, and twelve boulders around him.
+    /// </summary>
     public void CastTremor()
     {
-        // Search for boulders in a 5m radius around the player and break them
-        // Boulders can be in either Environment or Objects layer, but not Ceiling
+        Vector3 centre = AreaCentreAhead(TremorAheadTiles);
+
+        // the boulders lying there first, so that the new ones do not break: four at most, at random, so that
+        // a boulder may well stand (the user's choice); all of them looked for, so that none is missed (fix 582)
+        List<Boulder> boulders = new();
         int boulderLayerMask = LayerMasks.EnvironmentOnly | (1 << LayerMask.NameToLayer("Objects"));
-        int boulderCount = Physics.OverlapSphereNonAlloc(PlayerObject.Player.transform.position, 6.0f,
-                     cachedColliders, boulderLayerMask);
-        int brokenCount = 0;
-        for (int i = 0; i < boulderCount; ++i)
+        int found = Physics.OverlapSphereNonAlloc(centre, (TremorRadiusTiles + 1.0f) * Tile.xzScale, detectedColliders,
+                     boulderLayerMask);
+        for (int i = 0; i < found; ++i)
         {
-            Collider col = cachedColliders[i];
-            Boulder boulder = col.transform.root.gameObject.GetComponent<Boulder>();
-            if (boulder != null)
+            Boulder boulder = detectedColliders[i].transform.root.GetComponent<Boulder>();
+            if (boulder != null && !boulders.Contains(boulder)
+                && TileInCircle(Critter.TileOf(boulder.transform.position), centre, TremorRadiusTiles))
             {
-                boulder.Break();
-                if (++brokenCount > 3)
+                boulders.Add(boulder);
+            }
+        }
+        for (int broken = 0; broken < 4 && boulders.Count > 0; ++broken)
+        {
+            int pick = Random.Range(0, boulders.Count);
+            boulders[pick].Break();
+            boulders.RemoveAt(pick);
+        }
+
+        // 8d3 boulders on different open tiles of the circle
+        List<Vector2Int> open = new();
+        Vector2Int c = Critter.TileOf(centre);
+        int reach = Mathf.CeilToInt(TremorRadiusTiles);
+        for (int x = c.x - reach; x <= c.x + reach; ++x)
+        {
+            for (int y = c.y - reach; y <= c.y + reach; ++y)
+            {
+                Tile t = LevelLoader.GetTile(x, y);
+                if (t != null && t.type != 0 && TileInCircle(new Vector2Int(x, y), centre, TremorRadiusTiles))
                 {
-                    break;
+                    open.Add(new Vector2Int(x, y));
                 }
             }
         }
-
-        // choose a bunch of random points around the player
-        for (int i = 0; i < 12; ++i)
+        for (int n = Utils.DiceRoll(3, 8); n > 0 && open.Count > 0; --n)
         {
-            Vector2 off = 4.0f * Tile.xzScale * Random.insideUnitCircle;
-            DropTremorRock(PlayerObject.Player.transform.position + new Vector3(off.x, 0.0f, off.y));
+            int pick = Random.Range(0, open.Count);
+            Vector2 within = 0.3f * Tile.xzScale * Random.insideUnitCircle;
+            DropTremorRock(new Vector3((open[pick].x + 0.5f) * Tile.xzScale + within.x, 0.0f,
+                                       (open[pick].y + 0.5f) * Tile.xzScale + within.y));
+            open.RemoveAt(pick);
         }
-        // find enemies and hurt them, set them to flee/confuse
-        int count = Physics.OverlapSphereNonAlloc(PlayerObject.Player.transform.position, 4.0f * Tile.xzScale,
-                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
-        for (int i = 0; i < count; i++)
+
+        foreach (Critter critter in CrittersInCircle(centre, TremorRadiusTiles, needSight: false))
         {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
+            if (critter.type == EObjectType.SlasherOfVeils)
             {
-                Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable()
-                    && critter.attitude == Critter.EAttitude.Hostile && critter.type != EObjectType.SlasherOfVeils)
-                {
-                    critter.TryDamage(5, Skills.ESkillTestResult.Success);
-                    critter.StruckByPlayer();
-                    // not if those 5 points killed it: fear would take it out of its death (fix 400)
-                    if (critter.IsDamageable())
-                    {
-                        critter.CreateFear();
-                    }
-                }
+                continue;
+            }
+
+            critter.TryDamage(Utils.DiceRoll(8, 1), Skills.ESkillTestResult.Success);
+            critter.StruckByPlayer();
+            // not if the blow killed it: fear would take it out of its death (fix 400)
+            if (critter.IsDamageable())
+            {
+                critter.CreateFear();
             }
         }
 
@@ -4078,7 +4437,8 @@ public class Magic : MonoBehaviour
             {
                 timeRemaining -= Time.deltaTime;
                 Vector3 euler = cam.transform.localEulerAngles;
-                euler.z = Random.Range(-10.0f, 10.0f);
+                // level while the game is paused - the menu, a conversation - as the count stands still (fix 557)
+                euler.z = Time.timeScale > 0.0f ? Random.Range(-10.0f, 10.0f) : 0.0f;
                 cam.transform.localEulerAngles = euler;
                 yield return null;
             }
@@ -4107,41 +4467,56 @@ public class Magic : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Reveal's reach: up to 3d4 objects with a look trigger, among those lying in the circle of 36 tiles around the
+    /// player, through walls, taken at random; each one's trigger is fired as by a look (UW.EXE 0x34963,
+    /// sp_true_sight, SPELLS.C: the object neither a trap nor a pile, and only one whose trigger fires spends one of
+    /// the 3d4). The original walks the 6 x 6 square four tiles ahead, the area routine every class 6 spell shares;
+    /// centred on the player by the user's choice of 16 December 2026, the manual's "from current location". It was
+    /// every wall writing with an open tile behind it within two tiles, with no limit (fix 217).
+    /// </summary>
     private void RevealAround()
     {
-        int tileX = Tile.GetTileX(PlayerObject.Player.transform.position.x);
-        int tileY = Tile.GetTileY(PlayerObject.Player.transform.position.z);
-        int radius = 2;
-        for (int x = Mathf.Max(0, tileX - radius); x <= Mathf.Min(tileX + radius, 63); ++x)
+        Vector3 centre = PlayerObject.Player.transform.position;
+        Vector2Int here = Critter.TileOf(centre);
+        int reach = Mathf.CeilToInt(AreaRadiusTiles);
+        List<UUObject> found = new();
+        for (int x = Mathf.Max(0, here.x - reach); x <= Mathf.Min(here.x + reach, 63); ++x)
         {
-            for (int y = Mathf.Max(0, tileY - radius); y <= Mathf.Min(tileY + radius, 63); ++y)
+            for (int y = Mathf.Max(0, here.y - reach); y <= Mathf.Min(here.y + reach, 63); ++y)
             {
                 Tile t = LevelLoader.GetTile(x, y);
+                if (t == null || !TileInCircle(new Vector2Int(x, y), centre, AreaRadiusTiles))
+                {
+                    continue;
+                }
 
-                // check tile contents for decal on the right face
                 int o = t.firstObject;
                 while (o != 0)
                 {
                     UUObject obj = LevelLoader.GetObj(o);
-                    if (obj != null)
+                    if (obj != null && obj.isActiveAndEnabled && obj is not Trap && obj is not Trigger
+                        && obj.HasLookTrigger && !found.Contains(obj))
                     {
-                        Decal decal = obj as Decal;
-                        if (decal != null && (decal.angle & 1) == 0 && decal.isActiveAndEnabled)
-                        {
-                            // look at the tile behind the decal
-                            int behindX = Tile.GetTileX(decal.transform.position.x - decal.transform.forward.x);
-                            int behindY = Tile.GetTileY(decal.transform.position.z - decal.transform.forward.z);
-                            Tile b = LevelLoader.GetTile(behindX, behindY);
-                            if (b != null && b.type == 1)
-                            {
-                                decal.TryChainInteraction(EAction.Look);
-                                break;
-                            }
-                        }
+                        found.Add(obj);
                     }
                     o = LevelLoader.sLevelLoader.GetChainIndexFromObjectData(o);
                 }
             }
+        }
+
+        // A line for each thing found, ours, the user's choice of 16 December 2026: the original says nothing but what
+        // the trap itself prints. In the game the look triggers open secret doors with a change of terrain, or work an
+        // orb, a pile of debris or an apple.
+        int count = Utils.DiceRoll(4, 3);
+        while (count > 0 && found.Count > 0)
+        {
+            int pick = Random.Range(0, found.Count);
+            bool door = found[pick].LookTriggerTrapType == EObjectType.ChangeTerrainTrap;
+            found[pick].SendLookToTrigger();
+            Messages.Add(door ? "A secret door is revealed." : "Something hidden is revealed.");
+            found.RemoveAt(pick);
+            --count;
         }
     }
 
@@ -4279,61 +4654,58 @@ public class Magic : MonoBehaviour
     /// 7 (UW.EXE 0x351a0), which hands one target to its callback: the first creature a walk of 6 x 6
     /// tiles ahead finds, of any attitude and seen or not (0x34d67). That creature takes 5d4 at once,
     /// typed poison and magic (0x34bd4, mask 0x13), so the ghosts and the Slasher of Veils resist it;
-    /// nothing lasts. Ours: the creature is the one nearest the aim among those in sight inside the
-    /// sphere ahead, and only one that bleeds is hurt - on any other the spell is wasted, as the
-    /// original's is on a ghost.
+    /// nothing lasts. Ours: from the runes the creature in front (CritterInFront(), the other one-creature
+    /// spells' rule); from the potion, which is thrown, the creature the red circle was clicked on
+    /// (<paramref name="aimDirection"/>; the user's choice of 16 December 2026, fix 604). Only one that
+    /// bleeds is hurt - on any other the spell is wasted, as the original's is on a ghost. False when
+    /// an aimed throw finds no creature, so that the potion waits for another click.
     /// </summary>
-    void CastPoison()
+    bool CastPoison(Vector3? aimDirection = null)
     {
-        Transform eye = PlayerObject.Player.mainCamera.transform;
-        float radius = 3.0f * Tile.xzScale;
-        int count = Physics.OverlapSphereNonAlloc(eye.position + radius * eye.forward, radius, cachedColliders,
-                     1 << LayerMask.NameToLayer("Characters"));
-
-        Critter target = null;
-        Vector3 targetCentre = Vector3.zero;
-        float nearestAngle = float.MaxValue;
-        for (int i = 0; i < count; i++)
-        {
-            if (cachedColliders[i] is not CharacterController body)
-            {
-                continue;
-            }
-
-            Critter critter = body.transform.root.GetComponent<Critter>();
-            if (critter == null || !critter.IsDamageable())
-            {
-                continue;
-            }
-
-            Vector3 centre = body.bounds.center;
-            Vector3 toCritter = centre - eye.position;
-            float distance = toCritter.magnitude;
-            if (distance > 0.0f
-                && Physics.Raycast(eye.position, toCritter / distance, distance, LayerMasks.EnvironmentAndCeiling))
-            {
-                continue;
-            }
-
-            float angle = Vector3.Angle(eye.forward, toCritter);
-            if (angle < nearestAngle)
-            {
-                nearestAngle = angle;
-                target = critter;
-                targetCentre = centre;
-            }
-        }
-
+        Critter target = aimDirection.HasValue ? CritterAimedAt(aimDirection.Value) : CritterInFront();
         if (target == null)
         {
-            return;
+            castStruckNothing = true;
+            return !aimDirection.HasValue;
         }
 
+        castStruckNothing = !target.Bleeds || Resistance.Immune(Resistance.Poison | Resistance.Magic, target.resistances);
+        PoisonCritter(target);
+        return true;
+    }
+
+    /// <summary>The farthest an aimed creature spell reaches: the far edge of the original's 6 x 6 square, seven tiles.</summary>
+    private const float AimedCreatureReachTiles = 7.0f;
+
+    /// <summary>The living creature the aim falls on, within seven tiles and in sight, or null.</summary>
+    private static Critter CritterAimedAt(Vector3 direction)
+    {
+        Transform eye = PlayerObject.Player.mainCamera.transform;
+        if (direction.sqrMagnitude < 1e-8f)
+        {
+            direction = eye.forward;
+        }
+        int mask = LayerMasks.EnvironmentAndCeiling | (1 << LayerMask.NameToLayer("Characters"));
+        if (Physics.SphereCast(eye.position, 0.2f, direction.normalized, out RaycastHit hit,
+                AimedCreatureReachTiles * Tile.xzScale, mask, QueryTriggerInteraction.Ignore))
+        {
+            Critter critter = hit.collider.transform.root.GetComponent<Critter>();
+            if (critter != null && critter.IsDamageable())
+            {
+                return critter;
+            }
+        }
+        return null;
+    }
+
+    private void PoisonCritter(Critter target)
+    {
         // Ours: a creature it hurts bleeds a sickly yellow, as from a blow to the body, and one it does not
         // shows nothing. The original puts its spell effect, object 455, on either (UW.EXE 0x34beb).
         if (target.Bleeds)
         {
-            target.MarkNextBlow(EBodyPart.Torso, targetCentre);
+            CharacterController body = target.GetComponentInChildren<CharacterController>();
+            target.MarkNextBlow(EBodyPart.Torso, body != null ? body.bounds.center : target.transform.position);
             target.MarkNextSplat(EParticleType.PoisonSplat, PoisonSplatTint);
             target.TryDamage(Utils.DiceRoll(PoisonDieFaces, PoisonDice), Skills.ESkillTestResult.Success,
                 Resistance.Poison | Resistance.Magic);
@@ -4417,50 +4789,118 @@ public class Magic : MonoBehaviour
     /// </summary>
     private const int SmiteUndeadDamage = 255;
 
+    /// <summary>
+    /// Smite Undead: the undead in front takes 255 of magic, which no undead resists (UW.EXE 0x34b8a, sp_ward_undead,
+    /// SPELLS.C, which passes over a living creature without spending the spell). It was every undead in a sphere ahead.
+    /// </summary>
     void CastSmiteUndead()
     {
-        // find enemies around and if undead, smite
-        float radius = 3.0f * Tile.xzScale;
-        int count = Physics.OverlapSphereNonAlloc(
-                     PlayerObject.Player.mainCamera.transform.position + radius * PlayerObject.Player.mainCamera.transform.forward, radius,
-                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
-        for (int i = 0; i < count; i++)
+        // not a body: a creature already smitten is still in the overlap while it dies (CrittersInCircle())
+        Critter critter = CritterInFront(c => (c.resistances & Resistance.Undead) != 0);
+        if (critter != null)
         {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
+            critter.TryDamage(SmiteUndeadDamage, Skills.ESkillTestResult.Success, Resistance.Magic);
+            critter.StruckByPlayer();
+        }
+        else
+        {
+            castStruckNothing = true;
+        }
+    }
+
+    /// <summary>Paralyze: the creature in front, unless it resists (UW.EXE 0x34d4b, sp_hold, SPELLS.C). It was every creature in a sphere ahead.</summary>
+    void CastParalyze()
+    {
+        Critter critter = CritterInFront();
+        if (critter != null && !ResistsSpell(critter))
+        {
+            critter.TryParalyze();
+            ParticleSpawner.SpawnSpellEffect(critter, ParticleSpawner.ParalyzeLights);
+        }
+        else
+        {
+            castStruckNothing = true;
+        }
+    }
+
+    /// <summary>
+    /// Mass Paralyze, which only an item could carry and none in the game does: Paralyze on up to 3d4 creatures ahead
+    /// (SomeCrittersAhead()). The original runs Cause Fear's callback instead, reading one past its table of four
+    /// (UW.EXE 0x3515a, nail_area, SPELLS.C); here it does what its name says, the user's choice of 15 December 2026
+    /// (fix 188), for a campaign that would use it.
+    /// </summary>
+    void CastMassParalyze()
+    {
+        castStruckNothing = true;
+        foreach (Critter critter in SomeCrittersAhead())
+        {
+            if (!ResistsSpell(critter))
             {
-                Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                // not a body: a creature already smitten is still in the overlap while it dies,
-                // and a second cast would hit it again
-                if (critter != null && critter.IsDamageable() && (critter.resistances & Resistance.Undead) != 0)
-                {
-                    critter.TryDamage(SmiteUndeadDamage, Skills.ESkillTestResult.Success, Resistance.Magic);
-                    critter.StruckByPlayer();
-                }
+                critter.TryParalyze();
+                ParticleSpawner.SpawnSpellEffect(critter, ParticleSpawner.ParalyzeLights);
+                castStruckNothing = false;
             }
         }
     }
 
-    void CastParalyze()
+    /// <summary>
+    /// Local Teleport, which only an item could carry and none in the game does: a blink, the player moved to a random
+    /// place two to five tiles away that he can see and stand in - at the same height when he flies or levitates, else
+    /// on the floor there, higher or lower. With none, "The spell has no discernable effect." (271). The original's
+    /// does nothing at all, class 11 minor 13 having no case (UW.EXE 0x359e5, xt_spells, SPELLS.C); this is the user's
+    /// design of 15 December 2026 (fix 188), for a campaign that would use it.
+    /// </summary>
+    bool CastLocalTeleport()
     {
-        // find enemies around and if undead, smite
-        float radius = 3.0f * Tile.xzScale;
-        int count = Physics.OverlapSphereNonAlloc(
-                     PlayerObject.Player.mainCamera.transform.position + radius * PlayerObject.Player.mainCamera.transform.forward, radius,
-                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
-        for (int i = 0; i < count; i++)
+        Transform player = PlayerObject.Player.transform;
+        Vector3 from = player.position;
+        bool airborne = IsSpellActive(ESpell.Fly) || IsSpellActive(ESpell.Levitate);
+        Vector2Int here = Critter.TileOf(from);
+        List<Vector3> places = new();
+        for (int x = here.x - 5; x <= here.x + 5; ++x)
         {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
+            for (int y = here.y - 5; y <= here.y + 5; ++y)
             {
-                Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable() && !ResistsSpell(critter))
+                Tile t = LevelLoader.GetTile(x, y);
+                if (t == null || t.type == 0)
                 {
-                    critter.TryParalyze();
-                    ParticleSpawner.SpawnSpellEffect(critter);
+                    continue;
+                }
+
+                float dx = (x + 0.5f) * Tile.xzScale - from.x;
+                float dz = (y + 0.5f) * Tile.xzScale - from.z;
+                float tiles = Mathf.Sqrt(dx * dx + dz * dz) / Tile.xzScale;
+                if (tiles < 2.0f || tiles > 5.0f)
+                {
+                    continue;
+                }
+
+                Vector3 floor = t.GetCenter();
+                Vector3 place = airborne && from.y > floor.y + 1.0f ? new Vector3(floor.x, from.y, floor.z) : floor + Vector3.up;
+                if (PlayerSees(place) && HasRoomForPlayer(place))
+                {
+                    places.Add(place);
                 }
             }
         }
+
+        if (places.Count == 0)
+        {
+            Messages.Add(1, 271); // "The spell has no discernable effect."
+            return true;
+        }
+
+        PlayerObject.Player.TeleportTo(places[Random.Range(0, places.Count)], player.rotation);
+        return true;
+    }
+
+    /// <summary>Whether the player fits at a place: nothing solid, no creature, no object within a body's width of it, nor just above.</summary>
+    private static bool HasRoomForPlayer(Vector3 place)
+    {
+        int mask = LayerMasks.EnvironmentAndCeiling | (1 << LayerMask.NameToLayer("Characters"))
+            | (1 << LayerMask.NameToLayer("Objects"));
+        return !Physics.CheckSphere(place, 0.4f, mask, QueryTriggerInteraction.Ignore)
+            && !Physics.CheckSphere(place + 0.8f * Vector3.up, 0.4f, mask, QueryTriggerInteraction.Ignore);
     }
 
     void CastCurse()
@@ -4481,7 +4921,7 @@ public class Magic : MonoBehaviour
 
                     // Ours: the curse shows on the creature, with the lights of the other spells that take on
                     // one (the user's choice of 5 December 2026; before, the glow and runes of Name Enchantment)
-                    ParticleSpawner.SpawnSpellEffect(critter);
+                    ParticleSpawner.SpawnSpellEffect(critter, ParticleSpawner.CurseLights);
                 }
             }
         }
@@ -4645,53 +5085,39 @@ public class Magic : MonoBehaviour
         return true;
     }
 
+    /// <summary>Ally: the creature in front, unless it resists (UW.EXE 0x34c98, sp_charm, SPELLS.C). It was every creature in a sphere ahead.</summary>
     private void CastAlly()
     {
-        // find enemies around and have them ally with the player
-        float radius = 3.0f * Tile.xzScale;
-        int count = Physics.OverlapSphereNonAlloc(
-                     PlayerObject.Player.mainCamera.transform.position + radius * PlayerObject.Player.mainCamera.transform.forward, radius,
-                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
-        for (int i = 0; i < count; i++)
+        Critter critter = CritterInFront();
+        if (critter == null)
         {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
-            {
-                Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable())
-                {
-                    if (ResistsSpell(critter))
-                    {
-                        critter.ResistedAlly();
-                    }
-                    else
-                    {
-                        critter.TryAlly();
-                        ParticleSpawner.SpawnSpellEffect(critter);
-                    }
-                }
-            }
+            castStruckNothing = true;
+            return;
+        }
+
+        if (ResistsSpell(critter))
+        {
+            critter.ResistedAlly();
+            castStruckNothing = true;
+        }
+        else
+        {
+            critter.TryAlly();
+            ParticleSpawner.SpawnSpellEffect(critter, ParticleSpawner.AllyLights);
         }
     }
 
+    /// <summary>Confusion: up to 3d4 creatures ahead (SomeCrittersAhead()), each unless it resists (UW.EXE 0x34d13, sp_confusion, SPELLS.C).</summary>
     private void CastConfusion()
     {
-        // find enemies around and confuse them
-        float radius = 3.0f * Tile.xzScale;
-        int count = Physics.OverlapSphereNonAlloc(
-                     PlayerObject.Player.mainCamera.transform.position + radius * PlayerObject.Player.mainCamera.transform.forward, radius,
-                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
-        for (int i = 0; i < count; i++)
+        castStruckNothing = true;
+        foreach (Critter critter in SomeCrittersAhead())
         {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
+            if (!ResistsSpell(critter))
             {
-                Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable() && !ResistsSpell(critter))
-                {
-                    critter.TryConfuse();
-                    ParticleSpawner.SpawnSpellEffect(critter);
-                }
+                critter.TryConfuse();
+                ParticleSpawner.SpawnSpellEffect(critter, ParticleSpawner.ConfusionLights);
+                castStruckNothing = false;
             }
         }
     }
@@ -4776,32 +5202,35 @@ public class Magic : MonoBehaviour
 
     private void CastSheetLightning()
     {
-        CastSheetLightning(PlayerObject.Player);
+        SpawnCascadingEffect(PlayerObject.Player, flameWind: false);
     }
 
     private void CastFlameWind()
     {
-        CastFlameWind(PlayerObject.Player);
+        SpawnCascadingEffect(PlayerObject.Player, flameWind: true);
     }
 
+    /// <summary>Sheet Lightning, by the player or a creature (CascadingSpellEffect).</summary>
     public void CastSheetLightning(MonoBehaviour owner)
     {
-        SpawnCascadingEffect(owner, sheetLightningParticle, "SheetLightning", 8, 12);
+        SpawnCascadingEffect(owner, flameWind: false);
     }
 
+    /// <summary>Flame Wind, by the player or a creature (CascadingSpellEffect).</summary>
     public void CastFlameWind(MonoBehaviour owner)
     {
-        SpawnCascadingEffect(owner, flameWindParticle, "FlameWind", 14, 18);
+        SpawnCascadingEffect(owner, flameWind: true);
     }
-    
-    private void SpawnCascadingEffect(MonoBehaviour owner, GameObject particlePrefab, string effectName, int minDamage, int maxDamage)
+
+    private CascadingSpellEffect SpawnCascadingEffect(MonoBehaviour owner, bool flameWind)
     {
         // Create the effect object
-        GameObject effectObj = new GameObject($"CascadingSpellEffect_{effectName}");
+        GameObject effectObj = new GameObject(flameWind ? "CascadingSpellEffect_FlameWind" : "CascadingSpellEffect_SheetLightning");
         CascadingSpellEffect effect = effectObj.AddComponent<CascadingSpellEffect>();
-        effect.Initialize(owner, particlePrefab, minDamage, maxDamage);
+        effect.Initialize(owner, flameWind);
         effect.levelIndex = LevelLoader.sLevelLoader.loadedLevel;
         LevelLoader.worldObj.AddLast(effect);
+        return effect;
     }
 
     public void StopDamageWaves()

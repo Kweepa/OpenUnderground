@@ -88,6 +88,16 @@ public static class Resistance
         return (resistances & mask) != 0 ? 0 : amount;
     }
 
+    /// <summary>
+    /// Whether the resistances stop every blow of the mask, as Filter() would at every roll: a bit outside magic in
+    /// common, or a mask of magic alone met by both magic bits.
+    /// </summary>
+    public static bool Immune(int mask, int resistances)
+    {
+        return (resistances & mask & ~Magic) != 0
+            || ((mask & ~Magic) == 0 && (mask & Magic) != 0 && (resistances & Magic) == Magic);
+    }
+
     /// <summary>The player's resistances now. See <see cref="global::Magic.GetResistances"/>.</summary>
     public static int Player => global::Magic.sMagic != null ? global::Magic.sMagic.GetResistances() : 0;
 

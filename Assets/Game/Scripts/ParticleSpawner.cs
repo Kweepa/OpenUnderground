@@ -66,13 +66,28 @@ public class ParticleSpawner : MonoBehaviour
         new Color(1.0f, 0.3f, 0.25f), new Color(1.0f, 0.95f, 0.3f), new Color(0.3f, 1.0f, 0.45f), new Color(0.35f, 0.55f, 1.0f),
     };
 
+    // One colour for each spell, the user's choice of 16 December 2026: the lights tell which spell took.
+    public static readonly Color FearLights = new(1.0f, 1.0f, 1.0f);
+    public static readonly Color ParalyzeLights = new(1.0f, 0.3f, 0.25f);
+    public static readonly Color AllyLights = new(0.3f, 1.0f, 0.45f);
+    public static readonly Color ConfusionLights = new(0.35f, 0.55f, 1.0f);
+    public static readonly Color CurseLights = new(1.0f, 0.95f, 0.3f);
+
     private static Material spellLightMaterial;
 
     /// <summary>How many of the spell effect's lights always gather about the creature's head: the user's choice, 5 December 2026.</summary>
     private const int SpellLightsAtHead = 5;
 
     /// <summary>
-    /// The sign that a spell has taken on a creature: fifteen small lights, red, yellow, green and blue, that
+    /// The size of each light, the same on every creature: the size a troll's had, the largest, the user's choice of 16
+    /// December 2026. It was 6% of the creature's height between 5 and 15 cm, so on a small creature they could hardly be
+    /// seen.
+    /// </summary>
+    private const float SpellLightSize = 0.15f;
+
+    /// <summary>
+    /// The sign that a spell has taken on a creature: fifteen small lights in the spell's colour (FearLights and the
+    /// others; red, yellow, green and blue at random with none given), that
     /// come and go about its body, starting one after another within three quarters of a second: five about
     /// its head, three of the rest gathered close about its middle, the others over the body from the hips
     /// up, none at the feet (the user's numbers, tuned by eye on 5 December 2026; the original's lights, as
@@ -86,7 +101,7 @@ public class ParticleSpawner : MonoBehaviour
     /// nothing in the assets changes: the material is a copy of the Name Enchantment effect's glow with a
     /// texture of its own (SpellLightMaterial()).
     /// </summary>
-    public static void SpawnSpellEffect(Critter target)
+    public static void SpawnSpellEffect(Critter target, Color? colour = null)
     {
         if (sParticleSpawner == null || target == null)
         {
@@ -99,7 +114,7 @@ public class ParticleSpawner : MonoBehaviour
             return;
         }
 
-        SpellLightPlaces(target, out Bounds body, out Bounds head, out float height);
+        SpellLightPlaces(target, out Bounds body, out Bounds head, out _);
 
         GameObject effect = new GameObject("SpellEffect");
         effect.transform.SetParent(target.transform, false);
@@ -107,10 +122,10 @@ public class ParticleSpawner : MonoBehaviour
         // on the surface of the body's box and of a box a little larger than the head, where the mesh does not hide them
         int rest = SpellLightCount - SpellLightsAtHead;
         int gathered = rest / 3;
-        float size = Mathf.Clamp(0.06f * height, 0.05f, 0.15f);
-        AddSpellLights(effect, rest - gathered, body.center, Vector3.Scale(body.size, new Vector3(1.0f, 0.95f, 1.0f)), size, material);
-        AddSpellLights(effect, gathered, body.center, Vector3.Scale(body.size, new Vector3(0.6f, 0.5f, 0.6f)), size, material);
-        AddSpellLights(effect, SpellLightsAtHead, head.center, Vector3.Scale(head.size, new Vector3(1.15f, 1.0f, 1.15f)), size, material);
+        float size = SpellLightSize;
+        AddSpellLights(effect, rest - gathered, body.center, Vector3.Scale(body.size, new Vector3(1.0f, 0.95f, 1.0f)), size, material, colour);
+        AddSpellLights(effect, gathered, body.center, Vector3.Scale(body.size, new Vector3(0.6f, 0.5f, 0.6f)), size, material, colour);
+        AddSpellLights(effect, SpellLightsAtHead, head.center, Vector3.Scale(head.size, new Vector3(1.15f, 1.0f, 1.15f)), size, material, colour);
 
         Destroy(effect, SpellLightStagger + SpellLightSeconds + 0.2f);
     }
@@ -224,7 +239,8 @@ public class ParticleSpawner : MonoBehaviour
     /// <paramref name="scale"/> centred at <paramref name="centre"/>, in the creature's space, on a child
     /// object of their own.
     /// </summary>
-    private static void AddSpellLights(GameObject effect, int count, Vector3 centre, Vector3 scale, float size, Material material)
+    private static void AddSpellLights(GameObject effect, int count, Vector3 centre, Vector3 scale, float size, Material material,
+                                       Color? colour)
     {
         GameObject group = new GameObject("SpellLights");
         group.transform.SetParent(effect.transform, false);
@@ -254,7 +270,9 @@ public class ParticleSpawner : MonoBehaviour
             keys[i] = new GradientColorKey(SpellLightColours[i], (i + 1) / (float)keys.Length);
         }
         colours.SetKeys(keys, new[] { new GradientAlphaKey(1.0f, 0.0f), new GradientAlphaKey(1.0f, 1.0f) });
-        main.startColor = new ParticleSystem.MinMaxGradient(colours) { mode = ParticleSystemGradientMode.RandomColor };
+        main.startColor = colour.HasValue
+            ? new ParticleSystem.MinMaxGradient(colour.Value)
+            : new ParticleSystem.MinMaxGradient(colours) { mode = ParticleSystemGradientMode.RandomColor };
 
         // the lights start one at a time, at random within the stagger
         ParticleSystem.EmissionModule emission = lights.emission;

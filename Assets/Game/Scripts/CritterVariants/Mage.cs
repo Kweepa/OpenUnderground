@@ -117,7 +117,9 @@ namespace Game.Scripts.CritterVariants
         {
             if (type == EObjectType.Tyball && movementType == EMovementType.Flying && animationName != "Attack")
             {
-                base.ChangeAnimation(animationName + "_Fly");
+                // his cast from afar in the air is the clip of his cast in the air (Caster.ChangeAnimation() picks
+                // Cast1 or Cast2 on the ground)
+                base.ChangeAnimation(animationName == "ProjectileAttack" ? "Cast_Fly" : animationName + "_Fly");
                 return;
             }
             base.ChangeAnimation(animationName);

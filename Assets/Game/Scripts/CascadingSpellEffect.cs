@@ -4,460 +4,354 @@ using UnityEngine;
 [System.Serializable]
 public class CascadingSpellEffectSaveData : LevelObjectSaveData
 {
-    public int currentState;
-    public float stateTimer;
     public int ownerObjectIndex;  // Track owner for damage attribution
     public bool isPlayerOwned;
     public string particlePrefabName;  // "SheetLightning" or "FlameWind"
-    public int minDamage;
-    public int maxDamage;
-    public Vector3 originPosition;
-    public Quaternion originRotation;
-    public Vector3[] wave1Positions;
-    public Vector3[] wave2Positions;
-    public Vector3[] wave3Positions;
+    /// <summary>The tiles drawn, the time each is struck, and whether it has been; null in a save of the waves before.</summary>
+    public int[] tileX;
+    public int[] tileY;
+    public float[] strikeTime;
+    public bool[] struck;
+    public float elapsed;
 }
 
+/// <summary>
+/// Sheet Lightning and Flame Wind, as the user designed them on 15 and 16 December 2026 (fix 265): the storm strikes every
+/// open tile of a 90 degree cone reaching seven tiles ahead of the caster that the caster can see, a wall or a closed
+/// door hiding the rest, his own tile first, then those one tile away, two, and so on, so that it rolls away from him,
+/// lightning or fire shown on each. Every creature on those tiles takes one blast of the original's (UW.EXE 0x35bca,
+/// damage_square, SPELLS.C): Sheet Lightning 6d5 magic, halved four times in five, Flame Wind 10d6 fire and magic, whole
+/// (UW.EXE 0x34a0e, sp_sheet_light, and 0x34a9b, sp_meteor; RollBlast()), no armour. The original's storm strikes only
+/// 3d4 tiles of a 6 x 6 square four tiles ahead, Flame Wind each with its four neighbours, drawn a tile at a time with a
+/// chance of the count left in 28, through walls (UW.EXE 0x3515a, nail_area, and 0x34d67, process_area): against nine
+/// golems Sheet Lightning did about 4 to each a cast and Flame Wind about 36 (measured under DOSBox by the user, 17
+/// December 2026). The caster takes nothing (the user's choice). This replaces Kweepa's nine points in three waves, each striking every
+/// creature within 6 m for 8-11 or 14-17; his particles are kept, one on each tile.
+/// </summary>
 public class CascadingSpellEffect : LevelObject
 {
-    public enum EState
-    {
-        Idle,
-        Wave1,
-        WaitForWave2,
-        Wave2,
-        WaitForWave3,
-        Wave3,
-        Cleanup1,
-        Cleanup2,
-        Cleanup3,
-        Complete
-    }
+    /// <summary>How far the cone reaches, in tiles: the far side of the original's square.</summary>
+    private const float ReachTiles = 7.0f;
 
-    private EState currentState = EState.Idle;
-    private float stateTimer;
-    
+    /// <summary>Half the cone's width: 90 degrees in all, the original square's area (the user's choice, 14 December 2026).</summary>
+    private const float HalfAngle = 45.0f;
+
+    /// <summary>The time between one tile of distance and the next.</summary>
+    private const float StepSeconds = 0.15f;
+
+    /// <summary>How long a tile's flash stays.</summary>
+    private const float ParticleSeconds = 1.5f;
+
     private MonoBehaviour owner;
+    private bool byPlayer;
     private GameObject particlePrefab;
-    private int minDamage;
-    private int maxDamage;
-    
-    private Vector3 originPosition;
-    private Quaternion originRotation;
-    
-    // Wave position arrays (in local space)
-    private Vector3[] zerothWave;
-    private Vector3[] firstWave;
-    private Vector3[] secondWave;
-    private Vector3[] thirdWave;
-    
-    // Spawned particles per wave
-    private List<GameObject> wave1Particles;
-    private List<GameObject> wave2Particles;
-    private List<GameObject> wave3Particles;
-    
+    private bool flameWind;
+
+    private readonly List<Vector2Int> tiles = new();
+    private readonly List<float> strikeTimes = new();
+    private readonly List<bool> struck = new();
+    private readonly List<GameObject> particles = new();
+    private readonly List<float> particleTimes = new();
+    private float elapsed;
+    private bool initialized;
+
     private readonly Collider[] cachedColliders = new Collider[32];
-    
-    private GameObject transformOwner; // For non-player casters
-    private bool initialized = false;
-    
-    public void Initialize(MonoBehaviour ownerMono, GameObject particle, int min, int max)
+
+    public void Initialize(MonoBehaviour ownerMono, bool isFlameWind)
     {
         owner = ownerMono;
-        particlePrefab = particle;
-        minDamage = min;
-        maxDamage = max;
-        
-        // Note: Not marking as temporary so it can be saved
-        // The spell completes in 4.5 seconds anyway
-        
-        // Set up transform
-        Transform tx = owner.transform;
-        if (owner != PlayerObject.Player)
+        flameWind = isFlameWind;
+        particlePrefab = flameWind ? Magic.sMagic.flameWindParticle : Magic.sMagic.sheetLightningParticle;
+
+        byPlayer = owner == PlayerObject.Player;
+        Vector3 origin = owner.transform.position;
+        Vector3 eye = byPlayer ? PlayerObject.Player.mainCamera.transform.position : CasterEye(owner);
+        Vector3 forward = byPlayer ? PlayerObject.Player.mainCamera.transform.forward : PlayerObject.Player.transform.position - origin;
+        forward.y = 0.0f;
+        forward = forward.sqrMagnitude > 1e-6f ? forward.normalized : owner.transform.forward;
+
+        Vector2Int home = Critter.TileOf(origin);
+        List<Vector2Int> cone = new();
+        int reach = Mathf.CeilToInt(ReachTiles);
+        for (int x = home.x - reach; x <= home.x + reach; ++x)
         {
-            transformOwner = new GameObject("CascadeTransform");
-            transformOwner.transform.position = tx.position;
-            transformOwner.transform.LookAt(PlayerObject.Player.transform.position);
-            tx = transformOwner.transform;
+            for (int y = home.y - reach; y <= home.y + reach; ++y)
+            {
+                Tile t = LevelLoader.GetTile(x, y);
+                if (t == null || t.type == 0)
+                {
+                    continue;
+                }
+
+                Vector3 to = TileCentre(new Vector2Int(x, y)) - origin;
+                to.y = 0.0f;
+                float tilesAway = to.magnitude / Tile.xzScale;
+                bool ownTile = x == home.x && y == home.y;
+                if (ownTile || (tilesAway <= ReachTiles && Vector3.Angle(forward, to) <= HalfAngle))
+                {
+                    cone.Add(new Vector2Int(x, y));
+                }
+            }
         }
-        
-        originPosition = tx.position;
-        originRotation = tx.rotation;
-        
-        // Define wave patterns (in local space)
-        zerothWave = new Vector3[] { Vector3.zero };
-        firstWave = new Vector3[] { new(-2.0f, 0.0f, 5.0f), new(2.0f, 0.0f, 5.0f) };
-        secondWave = new Vector3[] { new(-4.0f, 0.0f, 9.0f), new(0.0f, 0.0f, 9.0f), new(4.0f, 0.0f, 9.0f) };
-        thirdWave = new Vector3[] { new(-6.0f, 0.0f, 13.0f), new(-2.0f, 0.0f, 13.0f), new(2.0f, 0.0f, 13.0f), new(6.0f, 0.0f, 13.0f) };
-        
-        wave1Particles = new List<GameObject>();
-        wave2Particles = new List<GameObject>();
-        wave3Particles = new List<GameObject>();
-        
-        // Start the state machine
-        currentState = EState.Wave1;
-        stateTimer = 0f;
-        
+
+        // every tile of the cone the caster sees, his own included
+        foreach (Vector2Int tile in cone)
+        {
+            Vector3 point = StrikePoint(tile);
+            bool ownTile = tile == home;
+            if (!ownTile && !Sees(eye, point))
+            {
+                continue;
+            }
+
+            Vector3 flat = point - origin;
+            flat.y = 0.0f;
+            tiles.Add(tile);
+            strikeTimes.Add(StepSeconds * Mathf.Round(flat.magnitude / Tile.xzScale));
+            struck.Add(false);
+        }
+
         initialized = true;
     }
-    
+
+    private static Vector3 CasterEye(MonoBehaviour caster)
+    {
+        CharacterController body = caster.GetComponentInChildren<CharacterController>();
+        return body != null ? body.bounds.center + 0.5f * Vector3.up : caster.transform.position + Vector3.up;
+    }
+
+    private static Vector3 TileCentre(Vector2Int tile)
+    {
+        return new Vector3((tile.x + 0.5f) * Tile.xzScale, 0.0f, (tile.y + 0.5f) * Tile.xzScale);
+    }
+
+    /// <summary>Where a tile is struck and shown: a metre above its floor.</summary>
+    private static Vector3 StrikePoint(Vector2Int tile)
+    {
+        Tile t = LevelLoader.GetTile(tile.x, tile.y);
+        Vector3 floor = t != null ? t.GetCenter() : TileCentre(tile);
+        return floor + Vector3.up;
+    }
+
+    private static bool Sees(Vector3 eye, Vector3 point)
+    {
+        Vector3 to = point - eye;
+        float distance = to.magnitude;
+        return distance < 0.01f || !Physics.Raycast(eye, to / distance, distance, LayerMasks.EnvironmentAndCeiling);
+    }
+
     public void Stop()
     {
-        // Jump to cleanup state immediately
-        currentState = EState.Cleanup1;
-        stateTimer = 0f;
+        CleanupAndDestroy();
     }
-    
+
     public void Update()
     {
         if (!initialized || particlePrefab == null)
         {
             return;
         }
-        
-        stateTimer += Time.deltaTime;
-        
-        switch (currentState)
+
+        elapsed += Time.deltaTime;
+        bool waiting = false;
+        for (int i = 0; i < tiles.Count; ++i)
         {
-            case EState.Idle:
-                // Should not reach here normally
-                break;
-                
-            case EState.Wave1:
-                if (stateTimer >= 0.0f)
-                {
-                    SpawnWave(zerothWave, ref firstWave, wave1Particles);
-                    currentState = EState.WaitForWave2;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.WaitForWave2:
-                if (stateTimer >= 0.5f)
-                {
-                    currentState = EState.Wave2;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.Wave2:
-                if (stateTimer >= 0.0f)
-                {
-                    SpawnWave(firstWave, ref secondWave, wave2Particles);
-                    currentState = EState.WaitForWave3;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.WaitForWave3:
-                if (stateTimer >= 0.5f)
-                {
-                    currentState = EState.Wave3;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.Wave3:
-                if (stateTimer >= 0.0f)
-                {
-                    SpawnWave(secondWave, ref thirdWave, wave3Particles);
-                    currentState = EState.Cleanup1;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.Cleanup1:
-                if (stateTimer >= 1.0f)
-                {
-                    DestroyWaveParticles(wave1Particles);
-                    currentState = EState.Cleanup2;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.Cleanup2:
-                if (stateTimer >= 1.0f)
-                {
-                    DestroyWaveParticles(wave2Particles);
-                    currentState = EState.Cleanup3;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.Cleanup3:
-                if (stateTimer >= 1.0f)
-                {
-                    DestroyWaveParticles(wave3Particles);
-                    currentState = EState.Complete;
-                    stateTimer = 0f;
-                }
-                break;
-                
-            case EState.Complete:
-                CleanupAndDestroy();
-                break;
-        }
-    }
-    
-    private void SpawnWave(Vector3[] waveA, ref Vector3[] waveB, List<GameObject> particles)
-    {
-        Matrix4x4 transform = Matrix4x4.TRS(originPosition, originRotation, Vector3.one);
-        
-        for (int i = 0; i < waveB.Length; ++i)
-        {
-            Vector3 localPos = waveB[i] + RandomInCircle();
-            Vector3 worldPos = transform.MultiplyPoint3x4(localPos);
-            
-            float bestDist = 0.0f;
-            Vector3 bestPos = worldPos;
-            
-            for (int j = 0; j < waveA.Length; ++j)
+            if (struck[i])
             {
-                Vector3 startPos = j == 0 && waveA.Length == 1 ? originPosition : transform.MultiplyPoint3x4(waveA[j]);
-                Vector3 dir = worldPos - startPos;
-                float dist = dir.magnitude;
-                int layerMask = LayerMasks.EnvironmentAndCeiling;
-                
-                if (Physics.SphereCast(startPos, 0.5f, dir.normalized, out RaycastHit hit, dist, layerMask))
-                {
-                    if (hit.distance > bestDist)
-                    {
-                        bestPos = startPos + hit.distance / dist * dir;
-                        bestDist = hit.distance;
-                    }
-                }
-                else
-                {
-                    bestPos = worldPos;
-                    break;
-                }
+                continue;
             }
-            
-            waveB[i] = originRotation * Quaternion.Inverse(originRotation) * (bestPos - originPosition);
-            GameObject particle = Instantiate(particlePrefab, bestPos, Quaternion.identity);
-            particles.Add(particle);
-            
-            // Deal damage
-            DealDamageAtPosition(bestPos);
+            if (strikeTimes[i] <= elapsed)
+            {
+                struck[i] = true;
+                Strike(tiles[i]);
+            }
+            else
+            {
+                waiting = true;
+            }
+        }
+
+        for (int i = particles.Count - 1; i >= 0; --i)
+        {
+            if (elapsed - particleTimes[i] >= ParticleSeconds)
+            {
+                if (particles[i] != null)
+                {
+                    Destroy(particles[i]);
+                }
+                particles.RemoveAt(i);
+                particleTimes.RemoveAt(i);
+            }
+        }
+
+        if (!waiting && particles.Count == 0)
+        {
+            CleanupAndDestroy();
         }
     }
-    
+
+    private void Strike(Vector2Int tile)
+    {
+        particles.Add(Instantiate(particlePrefab, StrikePoint(tile), Quaternion.identity));
+        particleTimes.Add(elapsed);
+
+        DamageTile(tile);
+    }
+
     /// <summary>
     /// The kind of damage the blasts do: Flame Wind's are fire and magic, Sheet Lightning's magic
     /// alone (the original's table at DS:0x9d3, read by UW.EXE 0x35bca).
     /// </summary>
-    private int DamageMask => particlePrefab == Magic.sMagic.flameWindParticle ? Resistance.FlameWind : Resistance.SheetLightning;
+    private int DamageMask => flameWind ? Resistance.FlameWind : Resistance.SheetLightning;
 
-    private void DealDamageAtPosition(Vector3 position)
+    /// <summary>
+    /// One blast, rolled for each creature: 10d6 or 6d5 (UW.EXE 0x35bca's table: ten d6, six d5). Sheet Lightning's is
+    /// halved four times in five, about the odds that the original's 3d4 tiles miss the creature's tile (the user's
+    /// design of 16 December 2026): about 11 a creature, where the original's does about 4 to each of a group of nine
+    /// golems (measured under DOSBox by the user, 17 December 2026). Flame Wind's is whole: the original's 3d4 crosses
+    /// of five tiles strike about every tile of its square once, so each creature of a group takes about one blast,
+    /// 35 (measured the same day); a third halved left it weaker than the original's, and the user wanted it whole.
+    /// </summary>
+    private int RollBlast()
     {
-        // If owner is null or is the player, damage enemies
-        if (owner == null || owner == PlayerObject.Player)
+        if (flameWind)
         {
-            List<Critter> hitList = new();
-            int count = Physics.OverlapSphereNonAlloc(position, 6.0f, cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
-            for (int j = 0; j < count; j++)
+            return Utils.DiceRoll(6, 10);
+        }
+
+        int roll = Utils.DiceRoll(5, 6);
+        return Random.value < 4.0f / 5.0f ? (roll + 1) / 2 : roll;
+    }
+
+    // The creatures already struck, and the player: each takes one blast, on whichever of its tiles comes first.
+    private readonly List<Critter> struckCritters = new();
+    private bool struckPlayer;
+
+    /// <summary>Every creature on the tile takes a blast, and the player too when a creature cast it; never the caster.</summary>
+    private void DamageTile(Vector2Int tile)
+    {
+        int count = Physics.OverlapSphereNonAlloc(TileCentre(tile) + StrikePoint(tile).y * Vector3.up, Tile.xzScale,
+                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
+        List<Critter> hit = new();
+        for (int j = 0; j < count; j++)
+        {
+            Critter critter = cachedColliders[j].transform.root.GetComponent<Critter>();
+            // not a body: a creature dying still has its collider, and it was struck again, its hit points
+            // falling below zero and its pack alarm sounding from the corpse (fix 400)
+            if (critter != null && (owner == null || critter != owner) && critter.IsDamageable() && !hit.Contains(critter)
+                && !struckCritters.Contains(critter) && Critter.TileOf(critter.transform.position) == tile)
             {
-                Critter critter = cachedColliders[j].transform.root.GetComponent<Critter>();
-                // not a body: a creature dying still has its collider, and each wave struck it again, its
-                // hit points falling below zero and its pack alarm sounding from the corpse (fix 400)
-                if (critter != null && critter.IsDamageable() && !hitList.Contains(critter))
+                hit.Add(critter);
+                struckCritters.Add(critter);
+                critter.TryDamage(RollBlast(), Skills.ESkillTestResult.Success, DamageMask);
+                if (byPlayer)
                 {
-                    hitList.Add(critter);
-                    critter.TryDamage(Random.Range(minDamage, maxDamage), Skills.ESkillTestResult.Success, DamageMask);
-                    if (owner == PlayerObject.Player)
-                    {
-                        critter.StruckByPlayer();
-                    }
+                    critter.StruckByPlayer();
                 }
             }
         }
-        else
+
+        if (!byPlayer && !struckPlayer && Critter.TileOf(PlayerObject.Player.transform.position) == tile)
         {
-            // Enemy cast - damage player
-            Vector3 playerPos = PlayerObject.Player.transform.position;
-            Vector3 off = playerPos - position;
-            if (off.magnitude < 6.0f)
-            {
-                if (!Physics.Raycast(position, off.normalized, 6.0f, LayerMasks.EnvironmentAndCeiling))
-                {
-                    // Neither armour nor the shield spells take anything off a blast: the original
-                    // sends it straight to the damage gate, past the blow routine, and only its
-                    // kind can stop it (UW.EXE 0x35bca).
-                    int damage = Random.Range(minDamage, maxDamage);
-                    PlayerObject.Player.Damage(Skills.ESkillTestResult.Success, damage, EDamageType.Damage, DamageMask);
-                }
-            }
+            struckPlayer = true;
+            // Neither armour nor the shield spells take anything off a blast: the original sends it
+            // straight to the damage gate, past the blow routine, and only its kind can stop it
+            // (UW.EXE 0x35bca).
+            PlayerObject.Player.Damage(Skills.ESkillTestResult.Success, RollBlast(), EDamageType.Damage, DamageMask);
         }
     }
-    
-    private Vector3 RandomInCircle()
-    {
-        Vector3 r = Random.insideUnitSphere;
-        r.y = 0.0f;
-        return r;
-    }
-    
-    private void DestroyWaveParticles(List<GameObject> particles)
-    {
-        if (particles != null)
-        {
-            foreach (GameObject go in particles)
-            {
-                if (go != null)
-                {
-                    Destroy(go);
-                }
-            }
-            particles.Clear();
-        }
-    }
-    
+
     private void CleanupAndDestroy()
     {
-        DestroyWaveParticles(wave1Particles);
-        DestroyWaveParticles(wave2Particles);
-        DestroyWaveParticles(wave3Particles);
-        
-        if (transformOwner != null)
+        foreach (GameObject go in particles)
         {
-            Destroy(transformOwner);
+            if (go != null)
+            {
+                Destroy(go);
+            }
         }
-        
+        particles.Clear();
+        particleTimes.Clear();
+
         LevelLoader.worldObj.Remove(this);
         Destroy(gameObject);
     }
-    
+
     protected override void PopulateSaveData(LevelObjectSaveData data)
     {
         base.PopulateSaveData(data);
-        
+
         if (data is CascadingSpellEffectSaveData effectData)
         {
-            effectData.currentState = (int)currentState;
-            effectData.stateTimer = stateTimer;
-            effectData.isPlayerOwned = (owner == PlayerObject.Player);
-            
-            // Store owner reference
+            effectData.isPlayerOwned = byPlayer;
             if (!effectData.isPlayerOwned && owner is UUObject uuOwner)
             {
                 effectData.ownerObjectIndex = uuOwner.objectIndex;
             }
-            
-            // Store particle prefab name
-            if (particlePrefab == Magic.sMagic.sheetLightningParticle)
+            effectData.particlePrefabName = flameWind ? "FlameWind" : "SheetLightning";
+            effectData.elapsed = elapsed;
+            effectData.tileX = new int[tiles.Count];
+            effectData.tileY = new int[tiles.Count];
+            for (int i = 0; i < tiles.Count; ++i)
             {
-                effectData.particlePrefabName = "SheetLightning";
+                effectData.tileX[i] = tiles[i].x;
+                effectData.tileY[i] = tiles[i].y;
             }
-            else if (particlePrefab == Magic.sMagic.flameWindParticle)
-            {
-                effectData.particlePrefabName = "FlameWind";
-            }
-            
-            effectData.minDamage = minDamage;
-            effectData.maxDamage = maxDamage;
-            effectData.originPosition = originPosition;
-            effectData.originRotation = originRotation;
-            
-            // Save wave positions
-            effectData.wave1Positions = firstWave != null ? (Vector3[])firstWave.Clone() : null;
-            effectData.wave2Positions = secondWave != null ? (Vector3[])secondWave.Clone() : null;
-            effectData.wave3Positions = thirdWave != null ? (Vector3[])thirdWave.Clone() : null;
+            effectData.strikeTime = strikeTimes.ToArray();
+            effectData.struck = struck.ToArray();
         }
     }
-    
+
     protected override void RestoreFromSaveData(LevelObjectSaveData data)
     {
         base.RestoreFromSaveData(data);
-        
-        if (data is CascadingSpellEffectSaveData effectData)
+
+        if (data is not CascadingSpellEffectSaveData effectData)
         {
-            currentState = (EState)effectData.currentState;
-            stateTimer = effectData.stateTimer;
-            
-            // Restore owner reference
-            if (effectData.isPlayerOwned)
-            {
-                owner = PlayerObject.Player;
-            }
-            else if (effectData.ownerObjectIndex > 0)
-            {
-                UUObject ownerObj = LevelLoader.GetObj(effectData.ownerObjectIndex);
-                if (ownerObj != null)
-                {
-                    owner = ownerObj.GetComponent<MonoBehaviour>();
-                }
-            }
-            
-            // Restore particle prefab
-            if (effectData.particlePrefabName == "SheetLightning")
-            {
-                particlePrefab = Magic.sMagic.sheetLightningParticle;
-            }
-            else if (effectData.particlePrefabName == "FlameWind")
-            {
-                particlePrefab = Magic.sMagic.flameWindParticle;
-            }
-            
-            minDamage = effectData.minDamage;
-            maxDamage = effectData.maxDamage;
-            originPosition = effectData.originPosition;
-            originRotation = effectData.originRotation;
-            
-            // Restore wave positions
-            firstWave = effectData.wave1Positions ?? new Vector3[] { new(-2.0f, 0.0f, 5.0f), new(2.0f, 0.0f, 5.0f) };
-            secondWave = effectData.wave2Positions ?? new Vector3[] { new(-4.0f, 0.0f, 9.0f), new(0.0f, 0.0f, 9.0f), new(4.0f, 0.0f, 9.0f) };
-            thirdWave = effectData.wave3Positions ?? new Vector3[] { new(-6.0f, 0.0f, 13.0f), new(-2.0f, 0.0f, 13.0f), new(2.0f, 0.0f, 13.0f), new(6.0f, 0.0f, 13.0f) };
-            zerothWave = new Vector3[] { Vector3.zero };
-            
-            wave1Particles = new List<GameObject>();
-            wave2Particles = new List<GameObject>();
-            wave3Particles = new List<GameObject>();
-            
-            // Re-spawn particles for already-spawned waves based on current state
-            Matrix4x4 transform = Matrix4x4.TRS(originPosition, originRotation, Vector3.one);
-            
-            if ((int)currentState >= (int)EState.WaitForWave2)
-            {
-                // Wave 1 was already spawned
-                foreach (Vector3 localPos in firstWave)
-                {
-                    Vector3 worldPos = transform.MultiplyPoint3x4(localPos);
-                    GameObject particle = Instantiate(particlePrefab, worldPos, Quaternion.identity);
-                    wave1Particles.Add(particle);
-                }
-            }
-            
-            if ((int)currentState >= (int)EState.WaitForWave3)
-            {
-                // Wave 2 was already spawned
-                foreach (Vector3 localPos in secondWave)
-                {
-                    Vector3 worldPos = transform.MultiplyPoint3x4(localPos);
-                    GameObject particle = Instantiate(particlePrefab, worldPos, Quaternion.identity);
-                    wave2Particles.Add(particle);
-                }
-            }
-            
-            if ((int)currentState >= (int)EState.Cleanup1)
-            {
-                // Wave 3 was already spawned
-                foreach (Vector3 localPos in thirdWave)
-                {
-                    Vector3 worldPos = transform.MultiplyPoint3x4(localPos);
-                    GameObject particle = Instantiate(particlePrefab, worldPos, Quaternion.identity);
-                    wave3Particles.Add(particle);
-                }
-            }
-            
-            initialized = true;
+            return;
         }
+
+        byPlayer = effectData.isPlayerOwned;
+        if (byPlayer)
+        {
+            owner = PlayerObject.Player;
+        }
+        else if (effectData.ownerObjectIndex > 0)
+        {
+            UUObject ownerObj = LevelLoader.GetObj(effectData.ownerObjectIndex);
+            if (ownerObj != null)
+            {
+                owner = ownerObj.GetComponent<MonoBehaviour>();
+            }
+        }
+
+        flameWind = effectData.particlePrefabName == "FlameWind";
+        particlePrefab = flameWind ? Magic.sMagic.flameWindParticle : Magic.sMagic.sheetLightningParticle;
+        elapsed = effectData.elapsed;
+
+        // A save of the waves before this rule has no tiles: the storm is over at the load. The flashes already
+        // shown are not drawn again; the tiles still to come are struck on time.
+        tiles.Clear();
+        strikeTimes.Clear();
+        struck.Clear();
+        int n = effectData.tileX != null && effectData.tileY != null && effectData.strikeTime != null && effectData.struck != null
+            ? Mathf.Min(Mathf.Min(effectData.tileX.Length, effectData.tileY.Length), Mathf.Min(effectData.strikeTime.Length, effectData.struck.Length))
+            : 0;
+        for (int i = 0; i < n; ++i)
+        {
+            tiles.Add(new Vector2Int(effectData.tileX[i], effectData.tileY[i]));
+            strikeTimes.Add(effectData.strikeTime[i]);
+            struck.Add(effectData.struck[i]);
+        }
+
+        initialized = true;
     }
-    
+
     public override ObjectSaveData SaveToData()
     {
         CascadingSpellEffectSaveData data = new CascadingSpellEffectSaveData();
         PopulateSaveData(data);
-        
+
         return new ObjectSaveData
         {
             objectTypeName = GetType().Name,
@@ -467,15 +361,13 @@ public class CascadingSpellEffect : LevelObject
             jsonData = JsonUtility.ToJson(data)
         };
     }
-    
+
     public override void LoadFromData(ObjectSaveData objData)
     {
         if (objData == null || string.IsNullOrEmpty(objData.jsonData))
             return;
-        
+
         CascadingSpellEffectSaveData data = JsonUtility.FromJson<CascadingSpellEffectSaveData>(objData.jsonData);
         RestoreFromSaveData(data);
     }
 }
-
-
