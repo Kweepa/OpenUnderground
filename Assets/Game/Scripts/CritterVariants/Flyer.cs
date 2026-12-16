@@ -97,8 +97,17 @@ namespace Game.Scripts.CritterVariants
                             Utils.DestroyCritter(this);
                             break;
                         default:
-                            cachedAnimator.CrossFade("Death_HitFloor", 0.0f);
                             hitFloor = true;
+                            if (cachedAnimator != null)
+                            {
+                                cachedAnimator.CrossFade("Death_HitFloor", 0.0f);
+                            }
+                            else
+                            {
+                                // the wisp has no animator and no clip to end its death: it is dead on the floor
+                                // (since mod 2330 an area spell can kill it; it threw on every frame)
+                                actionDone = true;
+                            }
                             break;
                         }
                     }

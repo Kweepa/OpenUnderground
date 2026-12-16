@@ -1027,6 +1027,14 @@ public class UUObject : LevelObject
         }
     }
 
+    /// <summary>Whether a look at this object sets off a look trigger (SendLookToTrigger()): what Reveal looks for (Magic.CastReveal()).</summary>
+    public bool HasLookTrigger => GetFirstTrigger() is { type: EObjectType.LookTrigger };
+
+    /// <summary>The kind of the trap a look at this object sets off first, 0 when none: what Reveal tells of it.</summary>
+    public EObjectType LookTriggerTrapType =>
+        GetFirstTrigger() is { type: EObjectType.LookTrigger } trigger && trigger.link != 0
+        && LevelLoader.GetObj(trigger.link) is UUObject trap ? trap.type : 0;
+
     /// <summary>
     /// The pick-up trigger that taking this object from the world sets off, or null.
     /// </summary>

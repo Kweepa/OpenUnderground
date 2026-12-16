@@ -65,8 +65,8 @@ public static class SpellHelp
         new(Instantaneous, "Heals your minor wounds."),
         // the second sentence is ours, what the message tells
         new(Instantaneous, "Reveals the presence of hidden or unperceived enemies. It tells how many creatures are about and where; with skill, what they are."),
-        // the manual: "May cause an opponent to lose heart and flee."; here every hostile creature around
-        new(Instantaneous, "May cause the hostile creatures around you to lose heart and flee."),
+        // the second sentence is ours: the creature in front (Magic.CritterInFront())
+        new(Instantaneous, "May cause an opponent to lose heart and flee. It takes the creature you face, a few paces ahead."),
         // the manual: "Places an enchantment in an area which will report if anything disturbs it."; here only a hostile
         // creature does, and it is wounded
         new(Instantaneous, "Places an enchantment in the area ahead which will report if a hostile creature disturbs it, and wound the first one that does."),
@@ -91,7 +91,7 @@ public static class SpellHelp
         // Fifth Circle
         // the second sentence is ours
         new(Targeted, "Hurls a mighty flaming missile at your opponent. It bursts where it strikes."),
-        Secret(Instantaneous, "Destroys the undead creatures just ahead of you."),
+        Secret(Instantaneous, "Destroys the undead creature you face, a few paces ahead."),
         new(Targeted, "Reveals the true nature of the object on which you cast the spell."),
         // the second sentence is ours: the manual calls a fireball a missile too
         new(Duration, "Renders you invulnerable to missiles. Fire and lightning can still harm you."),
@@ -102,26 +102,26 @@ public static class SpellHelp
         new(Instantaneous, "Brings you back to your original vigor (full Vitality)."),
         Secret(Instantaneous, "Sends bursts of lightning crackling across the area ahead of you."),
         new(Instantaneous, "Allows you to travel instantly to a moonstone."),
-        // the manual: "Prevents target from moving."; here every creature just ahead, until struck
-        new(Instantaneous, "Prevents the creatures just ahead of you from moving, until they are struck."),
+        // the second sentence is ours
+        new(Instantaneous, "Prevents target from moving, until it is struck. It takes the creature you face, a few paces ahead."),
         new(Duration, "Provides bright illumination for extended periods of time."),
         new(Duration, "Allows you to pick up a single item and use it from a distance."),
         // Seventh Circle
         new(Duration, "Allows you to fly through the air for a time, and then glide gently to the ground."),
         // ours: the manual's "Causes the ensorcelled being to fight the last enemy he or she saw you attack." is one
         // creature and no more
-        new(Instantaneous, "Makes the creatures just ahead of you your allies for a while: they fight the foes you strike, and resent being used or robbed."),
+        new(Instantaneous, "Makes the creature you face, a few paces ahead, your ally for a while: it fights the foes you strike, and resents being used or robbed."),
         Secret(Instantaneous, "Calls up a creature of a kind you have met, to fight on your side."),
         // the second sentence is ours
         new(Duration, "Causes you to become nearly impossible to see. You can creep up on a foe unseen, though it can still hear you unless you move quietly, with Sneak or Stealth."),
         // the second sentence is ours
-        new(Instantaneous, "Causes foes to act as if drunk. It affects the creatures just ahead of you, until they are struck."),
+        new(Instantaneous, "Causes foes to act as if drunk. It affects a few of the creatures you can see ahead of you, until they are struck."),
         new(Instantaneous, "Reveals hidden objects and concealed exits from current location."),
         // Eighth Circle
         // the manual: "Greatly increases your resistance to damage."; here blows only, and nothing with the option off
         new(Duration, "Greatly increases your resistance to damage from blows."),
         // the second sentence is ours
-        new(Instantaneous, "Causes the ground to quake and rocks to burst. Rocks fall around you, hurting and frightening the creatures nearby."),
+        new(Instantaneous, "Causes the ground to quake and rocks to burst. Rocks fall on the area ahead of you, through walls, hurting and frightening every creature there."),
         // the second sentence is ours
         new(Duration, "Allows you to see the world from a bird's-eye view. Your body stays behind."),
         new(Instantaneous, "Casts multiple flaming missiles into the area."),

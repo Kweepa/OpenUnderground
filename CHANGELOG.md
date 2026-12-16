@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Spells on creatures take the one you face, or a few you can see ahead, as in the original; Sheet Lightning and Flame Wind roll forward as a wave. A flask of Poison is aimed before it is thrown.
+
 - Spells and mana work as in the original: timed spells last as long as there, healing spells and mana potions roll their amounts, and mana comes back a little at a time.
 
 - People of the dungeon who cannot see in the dark now carry a light - an outcast a candle, a knight a torch, a mage a magic glow, or the best lantern, torch or candle they own - so knights are seen coming down a dark corridor. Torches in iron rings burn beside the banners and standards, orbs beside the seers' standards, the glowing rocks glow, and nearby lights cast soft shadows; a new Shadows setting under Display keeps them for your own light, or turns them off.

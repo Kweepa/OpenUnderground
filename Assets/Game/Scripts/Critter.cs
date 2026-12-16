@@ -2841,15 +2841,39 @@ public class Critter : UUObject
         // A shot or a cast is the creature's answer too, a summoning included: a critical can make it
         // flinch again (TryDamage()).
         flinchSpent = false;
-        if (type == EObjectType.Tyball)
+
+        // Tyball casts from the clips of his attack too, in the melee band: there the spell is rolled here
+        // from his row's first two, Fireball eleven times in sixteen and Sheet Lightning five, as the
+        // original's attack rolls them (UW.EXE 0x19d4f, crit_magik_attack, AI.C); his third, a heal, does
+        // nothing from a creature and is not an attack. From afar his cast state rolls it (ChooseCastSpell()).
+        if (type == EObjectType.Tyball && state != EState.ProjectileAttack)
         {
-            // choose from a few possibilities. for now launch sheet lightning to see
-            Magic.sMagic.CastSheetLightning(this);
+            castSpell = Random.Range(0, 16) < 11 ? stats.Spells[0] : stats.Spells[1];
         }
-        else
+
+        // Sheet Lightning and Flame Wind are no missiles: the storm of the player's spell, from the creature
+        // towards the player (CascadingSpellEffect), cast by mage 115 and Tyball (UW.EXE 0x19d4f,
+        // crit_magik_attack, AI.C, through cast() and do_spell, SPELLS.C)
+        if ((state == EState.ProjectileAttack || type == EObjectType.Tyball) && castSpell is SpellSheetLightning or SpellFlameWind)
         {
-            LaunchProjectile();
+            if (!IsOnNoMagicTile())
+            {
+                bool flameWind = castSpell == SpellFlameWind;
+                Utils.PlayClipOccluded(Magic.sMagic.castSpellSound[(int)(flameWind ? Magic.ESpell.FlameWind : Magic.ESpell.SheetLightning)],
+                    transform.position);
+                if (flameWind)
+                {
+                    Magic.sMagic.CastFlameWind(this);
+                }
+                else
+                {
+                    Magic.sMagic.CastSheetLightning(this);
+                }
+            }
+            return;
         }
+
+        LaunchProjectile();
     }
 
     protected bool actionDone;
@@ -3621,6 +3645,8 @@ public class Critter : UUObject
     private const int SpellThickSkin = 17;
     private const int SpellHeal = 19;
     private const int SpellTremor = 43;
+    private const int SpellSheetLightning = 31;
+    private const int SpellFlameWind = 45;
 
     /// <summary>
     /// The spell of the cast under way, by the original's number, rolled as the cast starts
@@ -3973,7 +3999,7 @@ public class Critter : UUObject
     /// in that stance, under a second between swings, a troll cast it once in some twenty blows. A creature
     /// with a cast of its own casts it so - the summoning mage summons, its creature placed beside it when
     /// the spot ahead is taken (Mage.SummonMonster()); one without stands for it as beyond reach. Not
-    /// Tyball, who keeps his own way of fighting.
+    /// Tyball, whose third spell, a heal, does nothing from a creature and would only stop his attack.
     /// </summary>
     private bool TryDefensiveCastInMelee()
     {
@@ -5687,7 +5713,8 @@ public class Critter : UUObject
             }
         }
 
-        if (paralyzed)
+        // a paralysed creature that dies falls at once, as a frozen one does (fix 498)
+        if (paralyzed && state is not (EState.Die or EState.Dead or EState.Cleanup))
         {
             if (cachedAnimator != null)
             {

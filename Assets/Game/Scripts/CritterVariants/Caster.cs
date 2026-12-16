@@ -13,8 +13,11 @@ namespace Game.Scripts.CritterVariants
 
         private bool effectsActive;
 
-        // Tyball keeps his own way of fighting; a mage on level 7 with the orb whole has no magic to cast.
-        protected override bool CastsFromRange => type != EObjectType.Tyball && !MagicTakenByTheOrb;
+        // Every caster keeps its distance and casts, Tyball too, as the original's (his row has bit 0 of byte 0x2d,
+        // crit_offense, AI.C): he ran at the player to fight hand to hand, where his fireball had no room to leave
+        // (the user's report of 17 December 2026; Kweepa's had kept him close). A mage on level 7 with the orb whole
+        // has no magic to cast.
+        protected override bool CastsFromRange => !MagicTakenByTheOrb;
 
         /// <summary>The states that cast a spell, from afar; GetAttackCandidateStates() has those for the melee band.</summary>
         protected virtual string[] GetCastStates()
@@ -45,16 +48,9 @@ namespace Game.Scripts.CritterVariants
             return MissileOfSpell(spell) is EObjectType.LightningBolt or EObjectType.MagicMissile ? "Cast2" : "Cast1";
         }
 
-        /// <summary>
-        /// Every caster rolls its spell as the original does (Critter.ChooseCastSpell()) but two: mage 115,
-        /// whose Sheet Lightning and Flame Wind wait for those spells' damage to be the original's (fixes
-        /// 265 and 266, the user's choice of 30 November 2026), and Tyball, who keeps his own way of
-        /// fighting. Their clips choose, as before.
-        /// </summary>
-        protected override int ChooseCastSpell()
-        {
-            return type is EObjectType.MageF or EObjectType.Tyball ? -1 : base.ChooseCastSpell();
-        }
+        // Every caster rolls its spell as the original does (Critter.ChooseCastSpell()): mage 115 too, Sheet
+        // Lightning and Flame Wind, and Tyball, Fireball and Sheet Lightning, now that those two spells strike as
+        // the original's (fix 265; until then their clips chose, the user's choice of 30 November 2026).
 
         private void EffectsEvent(int active)
         {
@@ -129,7 +125,9 @@ namespace Game.Scripts.CritterVariants
         {
             // A cast throws the spell rolled for it, whatever the clip says: none for one that does
             // nothing or for a summoning (Mage.LaunchProjectile()). The knife is the clip's.
-            if (state == EState.ProjectileAttack && castSpell >= 0)
+            // Tyball casts from his attack's clips (Mage.GetAttackCandidateStates()), with the spell rolled for
+            // the cast (Critter.ProjectileEvent()).
+            if ((state == EState.ProjectileAttack || type == EObjectType.Tyball) && castSpell >= 0)
             {
                 return MissileOfSpell(castSpell);
             }

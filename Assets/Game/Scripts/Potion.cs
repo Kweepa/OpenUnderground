@@ -95,7 +95,13 @@ public class Potion : UUObject
     {
         // assume potions can't be stacked for now
 
-        // Ours: the potion of Poison is thrown at a creature, not drunk (see below)
+        // Ours: the potion of Poison is thrown at a creature, not drunk: the red circle waits, and the click throws it
+        // (Magic.TryReadyPoisonPotion(), fix 604), the potion used up then
+        if (!isLinked && enchantmentNumber == PoisonPotion && Magic.sMagic != null && Magic.sMagic.TryReadyPoisonPotion(this))
+        {
+            return EEquipAction.Nothing;
+        }
+
         if (!isLinked && enchantmentNumber == PoisonPotion)
         {
             Utils.PlayClip2d(Inventory.sInv.throwClip);
@@ -126,6 +132,7 @@ public class Potion : UUObject
 
     public override string GetUseText()
     {
-        return "Drink";
+        // the potion of Poison is thrown, not drunk (Equip())
+        return !isLinked && enchantmentNumber == PoisonPotion ? "Use" : "Drink";
     }
 }
