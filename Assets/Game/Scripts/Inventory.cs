@@ -5894,8 +5894,20 @@ public class Inventory : MonoBehaviour
                         // Really shouldn't because emerald puzzle relies on a good throw.
                         // Times the mass, so that the item leaves the hand at the speed FullThrowSpeed() gives it.
                         Vector3 force = speed * rig.mass * throwDir;
-                        rig.AddForceAtPosition(force, rig.transform.position, ForceMode.Impulse);
+                        if (FliesWithoutSpin(itemToThrow))
+                        {
+                            // through the centre of mass: it flies without turning
+                            rig.angularVelocity = Vector3.zero;
+                            rig.AddForce(force, ForceMode.Impulse);
+                        }
+                        else
+                        {
+                            rig.AddForceAtPosition(force, rig.transform.position, ForceMode.Impulse);
+                        }
                     }
+
+                    // and should it still go through a wall or a floor, it is put back in the open
+                    itemToThrow.WatchUntilRest();
 
                     Utils.PlayClip2d(throwClip);
 
@@ -5914,6 +5926,15 @@ public class Inventory : MonoBehaviour
             pendingMouseScreenRayWorldQuery = null;
         }
     }
+
+    /// <summary>
+    /// The Standard, a pole 1.5 m long whose origin is its foot. Pushed there, as everything else is, it spins fast
+    /// in flight, and an end could cross a wall or a floor within one physics step, which ContinuousDynamic does not
+    /// see: it ended inside the rock or under the floor, and the ending needs it. Pushed through the centre of mass it
+    /// flies without turning, like a javelin; everything else keeps its tumble, the pole too, which no quest needs.
+    /// The user's choices of 17 December 2026.
+    /// </summary>
+    private static bool FliesWithoutSpin(UUObject item) => item is Standard;
 
     /// <summary>
     /// Takes the item leaving the hand out of the pack: the number chosen in How many? when it is part of a

@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A thrown standard flies straight instead of spinning, and no thrown object or sling stone passes through a wall or the floor any more: a standard thrown hard at a wall could end up inside the rock or under the floor, out of reach for good.
+
 - Spells on creatures take the one you face, or a few you can see ahead, as in the original; Sheet Lightning and Flame Wind roll forward as a wave. A flask of Poison is aimed before it is thrown.
 
 - Spells and mana work as in the original: timed spells last as long as there, healing spells and mana potions roll their amounts, and mana comes back a little at a time.

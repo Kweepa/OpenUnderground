@@ -605,6 +605,8 @@ public class RangedWeapon : WeaponBase
                 proj.oldPos = start;
                 LevelLoader.AddToWorld(proj);
                 proj.doDamage = true;
+                // a missile that goes through a wall or a floor is put back in the open (UUObject.WatchUntilRest())
+                proj.WatchUntilRest();
                 Rigidbody rb = proj.gameObject.GetComponent<Rigidbody>();
                 if (rb != null)
                 {

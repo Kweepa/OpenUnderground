@@ -626,6 +626,11 @@ public class UUObject : LevelObject
             FixOnceAtRest();
         }
 
+        if (watchFlight)
+        {
+            WatchFlight();
+        }
+
         if (stopAfterPushAt > 0.0f && Time.time >= stopAfterPushAt)
         {
             StopAfterPush();
@@ -1781,6 +1786,111 @@ public class UUObject : LevelObject
         rb.linearVelocity = Vector3.zero;
         rb.angularVelocity = Vector3.zero;
         rb.Sleep();
+    }
+
+    // A thrown or fired object is watched until it rests (WatchUntilRest()).
+    [System.NonSerialized] private bool watchFlight;
+    private bool hasOpenPose;
+    private Vector3 openPosition;
+    private Quaternion openRotation;
+    private float watchStillSeconds;
+    private int watchedFrame;
+    private int putBacks;
+
+    // How far below its tile's floor a point of a thrown object may go before it counts as through the floor: its
+    // centre of mass a few centimetres, since a body resting on the floor holds it above; its origin a little more,
+    // since a model's origin, usually at its base, can sit a little under it.
+    private const float CentreThroughFloor = 0.05f;
+    private const float OriginThroughFloor = 0.1f;
+
+    // How many times one flight may be put back: if the body is still found through at the place it is put back, it
+    // is left where it is, rather than put back over and over.
+    private const int MaxPutBacks = 3;
+
+    /// <summary>
+    /// Watches a thrown or fired object until it comes to rest: should its centre go through a wall or a floor of
+    /// the level, it is put back where it last was in the open, at rest, and falls from there. The level's walls
+    /// are one-sided, so a long object spinning in flight could cross one within a physics step and be pushed out
+    /// on the far side, inside the rock or under the floor, where nobody could reach it; the Standard of Honor
+    /// did so against a wall. The original's objects never leave the open tiles.
+    /// </summary>
+    public void WatchUntilRest()
+    {
+        watchFlight = true;
+        hasOpenPose = false;
+        putBacks = 0;
+        watchStillSeconds = 0.0f;
+        watchedFrame = Time.frameCount;
+    }
+
+    private void WatchFlight()
+    {
+        // the body may be on a child of the object, as Inventory.TryThrow() finds it
+        Rigidbody rb = GetComponentInChildren<Rigidbody>();
+        // gone back to a hand or a pack in between (an inactive object is not updated), or its body taken away
+        if (rb == null || rb.isKinematic || Time.frameCount - watchedFrame > 1)
+        {
+            watchFlight = false;
+            return;
+        }
+        watchedFrame = Time.frameCount;
+
+        // the centre of mass, and the body's origin: the foot of a long object such as the Standard is 0.75 m from
+        // its centre, and could stay in the rock with the centre in the open
+        if (IsInTheOpen(rb.worldCenterOfMass, CentreThroughFloor) && IsInTheOpen(rb.position, OriginThroughFloor))
+        {
+            hasOpenPose = true;
+            openPosition = rb.position;
+            openRotation = rb.rotation;
+        }
+        else if (hasOpenPose)
+        {
+            if (++putBacks > MaxPutBacks)
+            {
+                Debug.Log($"Level {LevelLoader.sLevelLoader.loadedLevel}: {name} still through a wall or a floor at {rb.worldCenterOfMass} after {MaxPutBacks} put-backs. Left there.");
+                watchFlight = false;
+                return;
+            }
+            Debug.Log($"Level {LevelLoader.sLevelLoader.loadedLevel}: {name} went through a wall or a floor at {rb.worldCenterOfMass}, origin {rb.position}. Put back in the open.");
+            rb.position = openPosition;
+            rb.rotation = openRotation;
+            rb.transform.SetPositionAndRotation(openPosition, openRotation);
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
+
+        bool still = rb.IsSleeping()
+            || (rb.linearVelocity.sqrMagnitude < 0.0025f && rb.angularVelocity.sqrMagnitude < 0.01f);
+        watchStillSeconds = still ? watchStillSeconds + Time.deltaTime : 0.0f;
+        if (rb.IsSleeping() || watchStillSeconds >= 0.5f)
+        {
+            watchFlight = false;
+        }
+    }
+
+    /// <summary>
+    /// True when a point is in the open part of a tile, not deeper than <paramref name="belowFloor"/> under its floor:
+    /// not in a solid tile, nor in the solid half of a diagonal one (Tile.GetCenter() gives the open half's corner).
+    /// </summary>
+    private static bool IsInTheOpen(Vector3 p, float belowFloor)
+    {
+        Tile t = LevelLoader.GetTile(p);
+        if (t == null || t.type == 0)
+        {
+            return false;
+        }
+
+        float u = p.x / Tile.xzScale - t.x;
+        float v = p.z / Tile.xzScale - t.y;
+        bool openHalf = t.type switch
+        {
+            2 => u > v,
+            3 => u + v < 1.0f,
+            4 => u + v > 1.0f,
+            5 => u < v,
+            _ => true,
+        };
+        return openHalf && p.y >= t.GetStandingFloorY(p.x, p.z) - belowFloor;
     }
 
     /// <summary>Takes the body away once it has been still for half a second: from then on nothing moves it.</summary>
