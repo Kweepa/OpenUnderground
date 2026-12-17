@@ -6,7 +6,7 @@ Button names use the Xbox layout (A / B / X / Y, LB / RB, LT / RT, Start, Select
 
 If you use the **Left-handed** option, Attack and Stats swap triggers on the gamepad (see notes under each section).
 
-In the game, the CONTROLS tab of the game menu draws the same keys and buttons on a keyboard and on a pad, and changes them: pick an action, press Enter (A on the pad), then the new key or button. The two swap: the action that had it takes the old one. Keys can be combined with Ctrl, Shift or Alt, and the mouse's middle and side buttons can be bound too. On the keyboard, Delete on a selected action, after a Yes, leaves it with no key, and *Classic keys* sets the whole keyboard to the original game's, from its reference card. The tables below are the defaults.
+In the game, the CONTROLS tab of the game menu draws the same keys and buttons on a keyboard and on a pad, and changes them: pick an action, press Enter (A on the pad), then the new key or button. The two swap: the action that had it takes the old one. The five keyboard modifiers - Sprint, Walk quietly, Look with the mouse and the two attack modifiers - may share their keys, except the two attack modifiers with each other and Sprint with Walk quietly, and never swap: each takes only a key no other action holds. Keys can be combined with Ctrl, Shift or Alt, and the mouse's middle and side buttons can be bound too. On the keyboard, Delete on a selected action, after a Yes, leaves it with no key, and *Classic keys* sets the whole keyboard to the original game's, from its reference card. The tables below are the defaults.
 
 **[Gamepad](#gamepad)** · **[Keyboard & Mouse](#keyboard--mouse)**
 
@@ -34,10 +34,12 @@ In the game, the CONTROLS tab of the game menu draws the same keys and buttons o
 |X|Examine / look at what you are aiming at|
 |Y|Use or pick up (when the name turns yellow)|
 |B|Cancel a weapon charge, or clear a carried item from the world cursor|
-|Right trigger (hold, then release)|Charge attack, then swing|
+|Right trigger (hold, then release)|Charge attack, then swing, with the weapon's own stroke|
 |B (while charging)|Cancel the charge|
 
 *Left-handed:* use the **left** trigger to charge and swing instead of the right.
+
+*Strokes:* on the pad every blow is the weapon's own stroke, its strongest. Choosing a bash, a slash or a thrust is for the keyboard and mouse (see there).
 
 ### Panels \& menus
 
@@ -183,7 +185,7 @@ time.
 |Mouse (cursor locked)|Look|
 |Left Shift (hold)|Sprint (forward only; uses stamina)|
 |Left Shift (hold), with a panel open or a spell waiting for its target|Look with the mouse; a click aims at the crosshair|
-|Ctrl (hold)|Walk slowly and quietly|
+|Ctrl (hold)|Walk slowly and quietly; not in a fight, where it is Attack modifier 1 (see below)|
 |Space|Jump|
 |Shift + Space|Standing long jump: from standing, a leap forward; on the move, a jump|
 |T / G (hold)|Fly up / down, with Fly or Levitate|
@@ -201,8 +203,12 @@ Look speed and invert options are in the game menu, under CONTROLS.
 |Left click (short)|Examine / look at what is under the crosshair or free cursor|
 |Left click (hold or drag)|Use or pick up (when the name turns yellow)|
 |F|Use, or pick up straight into your pack (when the name turns yellow); with an item on the cursor, put it in your pack|
-|Right mouse (hold, then release)|Charge attack, then swing|
+|Right mouse (hold, then release)|Charge attack, then swing, with the weapon's own stroke|
+|Ctrl (Attack modifier 1) + right mouse, in a fight|A thrust; with a weapon whose own stroke is the thrust, a slash|
+|Shift (Attack modifier 2) + right mouse, in a fight|A bash; with a weapon whose own stroke is the bash, a slash|
 |X|Cancel a weapon charge|
+
+*Strokes:* each weapon does different damage with a bash, a slash and a thrust, and its own stroke is its strongest: the slash of swords and axes, the bash of maces, the thrust of daggers. A bash lands one part higher than you aim (the legs become the body, the body the head), a thrust one part lower, a slash where you aim. The two attack modifiers count when pressed during a fight or together with the click; held from before, as when you run into a fight, the blow is the weapon's own. In a fight Ctrl does not slow you down. With bare hands, Attack modifier 1 punches with the other hand and Attack modifier 2 throws a one-two; the damage is the same. *Bash*, *Slash* and *Thrust* have no key unless you give them one (hold to charge, release to strike); *Classic keys* puts them on P, ; and ., as in the original.
 
 ### Panels \& menus
 

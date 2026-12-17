@@ -179,6 +179,13 @@ public static class GameActions
         public readonly InputAction LongJump;
         /// <summary>The inventory, then the stats, then closed: the original's F7, which turns the character panel over.</summary>
         public readonly InputAction CharacterPanel;
+        /// <summary>Held: charges a blow of that stroke and strikes on release, the original's P, ; and . (WeaponBase.ChooseStroke()).</summary>
+        public readonly InputAction Bash;
+        public readonly InputAction Slash;
+        public readonly InputAction Thrust;
+        /// <summary>Held with the attack in a fight: the lower of the two strokes not the weapon's own, or the higher.</summary>
+        public readonly InputAction AttackModifier1;
+        public readonly InputAction AttackModifier2;
 
         internal KeysWorldActions(InputActionMap map)
         {
@@ -221,6 +228,13 @@ public static class GameActions
                 .With("Modifier", "<Keyboard>/shift")
                 .With("Binding", "<Keyboard>/space");
             CharacterPanel = Button(map, "CharacterPanel", "<Keyboard>/f7");
+            // no key but on the Classic keys: the right click with Walk quietly or Sprint chooses the stroke instead
+            Bash = Button(map, "Bash", null);
+            Slash = Button(map, "Slash", null);
+            Thrust = Button(map, "Thrust", null);
+            // on the keys of Walk quietly and Sprint, which a fight leaves free
+            AttackModifier1 = Button(map, "AttackModifier1", "<Keyboard>/ctrl");
+            AttackModifier2 = Button(map, "AttackModifier2", "<Keyboard>/leftShift");
         }
     }
 

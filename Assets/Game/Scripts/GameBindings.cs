@@ -211,6 +211,11 @@ public static class GameBindings
         KeyEntry(k.FlyDown, EBindKind.Held, "Fly down");
         KeyEntry(k.LongJump, EBindKind.Press, "Standing long jump");
         KeyEntry(k.CharacterPanel, EBindKind.Press, "Inventory and stats");
+        KeyEntry(k.Bash, EBindKind.Held, "Bash");
+        KeyEntry(k.Slash, EBindKind.Held, "Slash");
+        KeyEntry(k.Thrust, EBindKind.Held, "Thrust");
+        KeyEntry(k.AttackModifier1, EBindKind.Held, "Attack modifier 1");
+        KeyEntry(k.AttackModifier2, EBindKind.Held, "Attack modifier 2");
 
         const EPadPages walking = EPadPages.Walking;
         // the walking actions that still act with the inventory or the magic panel open: the sticks
@@ -1057,14 +1062,29 @@ public static class GameBindings
     }
 
     /// <summary>
-    /// Sprint and Look with the mouse share Left Shift by design: one walks, the other turns with a panel open. They are
-    /// the one pair that may share a key; any other two actions on one key are refused. On the pad the Map and the
-    /// Notebook share a button the same way: a press opens the map, held it turns to the notebook.
+    /// The five keyboard modifiers - Sprint, Walk quietly, Look with the mouse and the two attack modifiers - may share
+    /// their keys, any two of them: they are held for things that do not get in each other's way (Sprint on Shift with
+    /// Look with the mouse, which turns the view with a panel open; the attack modifiers on the keys of Walk quietly and
+    /// Sprint, which a fight leaves free, WeaponBase.ChooseStroke()). They never swap with another action: moved, one
+    /// takes a key no other action holds, the other four left out of that check (the user's rule, 17 December 2026);
+    /// but the two attack modifiers never share one, nor Sprint and Walk quietly (18 December 2026). Any other two
+    /// actions on one key are refused. On the pad the Map and the Notebook share a button the same way: a press opens
+    /// the map, held it turns to the notebook.
     /// </summary>
     private static bool MayShare(BindEntry a, BindEntry b)
     {
-        return Pair(a, b, "Keys.World/Sprint", "Keys.World/MouseLook") || Pair(a, b, "Pad.World/Map", "Pad.World/Notebook");
+        return (IsModifier(a) && IsModifier(b)
+                && !Pair(a, b, "Keys.World/AttackModifier1", "Keys.World/AttackModifier2")
+                && !Pair(a, b, "Keys.World/Sprint", "Keys.World/WalkQuietly"))
+            || Pair(a, b, "Pad.World/Map", "Pad.World/Notebook");
     }
+
+    private static readonly string[] HeldModifierIds =
+    {
+        "Keys.World/Sprint", "Keys.World/WalkQuietly", "Keys.World/MouseLook", "Keys.World/AttackModifier1", "Keys.World/AttackModifier2",
+    };
+
+    private static bool IsModifier(BindEntry e) => Array.IndexOf(HeldModifierIds, e.Id) >= 0;
 
     private static bool Pair(BindEntry a, BindEntry b, string first, string second)
     {
@@ -1166,9 +1186,9 @@ public static class GameBindings
         }
         string old = e.Current;
         List<BindEntry> moved = e.Device == EBindDevice.Gamepad ? PadMovers(e, binding, old) : KeyMovers(e, binding);
-        // an action that shares its key - Sprint or Look with the mouse while both are on Shift - moves only to a free key:
-        // a swap would hand the shared key to a third action (the user's rule, 2 November 2026)
-        if (e.Device == EBindDevice.Keyboard && moved.Count > 1 && Shares(e))
+        // an action that shares its key moves only to a free key: a swap would hand the shared key to a third action (the
+        // user's rule, 2 November 2026); and a modifier never swaps, either way (17 December 2026)
+        if (e.Device == EBindDevice.Keyboard && moved.Count > 1 && (Shares(e) || moved.Exists(IsModifier)))
         {
             return "Please select a free key.";
         }
@@ -1408,6 +1428,10 @@ public static class GameBindings
         { "Keys.World/LookUp", "<Keyboard>/3" },
         { "Keys.World/FlyUp", "<Keyboard>/e" },
         { "Keys.World/FlyDown", "<Keyboard>/q" },
+        // the card's Combat mode
+        { "Keys.World/Bash", "<Keyboard>/p" },
+        { "Keys.World/Slash", "<Keyboard>/semicolon" },
+        { "Keys.World/Thrust", "<Keyboard>/period" },
     };
 
     private static string ClassicOf(BindEntry e)

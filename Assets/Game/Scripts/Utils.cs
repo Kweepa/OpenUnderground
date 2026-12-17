@@ -436,6 +436,29 @@ public class Utils
     }
 
     /// <summary>
+    /// The part a blow lands on <paramref name="steps"/> parts above the one aimed at, or below for a negative number:
+    /// legs, then arms or torso (which <paramref name="roll"/> decides, as in <see cref="AimedBodyPart"/>), then
+    /// head. Never past the head or the legs, nor onto a part the body has no line for: a spider is all body
+    /// (<see cref="Critter.GetAimLines"/>). For the player's strokes, the bash high and the thrust low.
+    /// </summary>
+    public static EBodyPart ShiftedBodyPart(EBodyPart aimed, int steps, float roll,
+                                            float legsBelow = AimLegsBelow, float headAbove = AimHeadAbove)
+    {
+        int band = aimed == EBodyPart.Legs ? 0 : aimed == EBodyPart.Head ? 2 : 1;
+        int lowest = Mathf.Min(band, legsBelow > 0.0f ? 0 : 1);
+        int highest = Mathf.Max(band, headAbove < 1.0f ? 2 : 1);
+        int shifted = Mathf.Clamp(band + steps, lowest, highest);
+        if (shifted == band)
+        {
+            return aimed;
+        }
+
+        return shifted == 0 ? EBodyPart.Legs
+            : shifted == 2 ? EBodyPart.Head
+            : roll < AimArmsShare ? EBodyPart.Arms : EBodyPart.Torso;
+    }
+
+    /// <summary>
     /// What a blow gains for landing on a back instead of a face: 0 face to face, 4 from straight
     /// behind, and the steps in between.
     /// </summary>
