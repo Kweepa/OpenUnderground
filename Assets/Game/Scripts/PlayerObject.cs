@@ -590,6 +590,12 @@ public class PlayerObject : MonoBehaviour
         cachedMoveDirection *= slowWalkFraction;
     }
 
+    /// <summary>The Walk quietly modifier held outside a fight: in one it chooses a blow's stroke instead (<see cref="InBattle"/>).</summary>
+    private bool WalkQuietlyModifierSlows()
+    {
+        return GameActions.KeysWorld.WalkQuietly.IsPressed() && !InBattle;
+    }
+
     // floor(10 * f * 28 / 32) - 5 is -2 at f = 12/28 (UpdateNoise()).
     private const float slowWalkFraction = 12.0f / 28.0f;
 
@@ -1079,6 +1085,16 @@ public class PlayerObject : MonoBehaviour
         return touchingTerrain;
     }
 
+    /// <summary>
+    /// In a fight: the fight music playing, or the weapon swung in the last two seconds. The sprint is barred then and the
+    /// Walk quietly modifier does not slow the walk: on the default keys theirs are the attack modifiers', which choose a
+    /// blow's stroke (WeaponBase.ChooseStroke()).
+    /// </summary>
+    public bool InBattle => Music.IsInCombat() || IsWeaponBlockingSprint();
+
+    /// <summary>Whether the player walks this frame, any way: what WeaponBase.ChooseStroke() asks of a held modifier.</summary>
+    public bool IsMoving => cachedMoveDirection.sqrMagnitude > 0.0001f;
+
     private bool IsWeaponBlockingSprint()
     {
         WeaponBase weapon = GetHeldWeapon();
@@ -1399,8 +1415,9 @@ public class PlayerObject : MonoBehaviour
         bool sprintModifierHeld = usingKeyboardMove
             ? GameActions.KeysWorld.Sprint.IsPressed()
             : GameActions.PadWorld.Sprint.IsPressed();
-        // Move forward quietly, the original's S, walks at the same slow pace (mod 1080)
-        bool slowWalk = usingKeyboardMove && (GameActions.KeysWorld.WalkQuietly.IsPressed() || PlayerInput.WalkSlowlyHeld());
+        // Move forward quietly, the original's S, walks at the same slow pace (mod 1080). In a fight the Walk quietly
+        // modifier slows nothing: its key is Attack modifier 1's (the user's choice, 17 December 2026).
+        bool slowWalk = usingKeyboardMove && (WalkQuietlyModifierSlows() || PlayerInput.WalkSlowlyHeld());
 
         bool wantsSprint = PlayerInput.Sprint
                           && !overloaded
@@ -1799,7 +1816,7 @@ public class PlayerObject : MonoBehaviour
         Vector3 desiredFlightVelocity = forward
             * RatedDirection(AsideRate, BackRate, moveControl, mainCamera.transform.right, mainCamera.transform.forward);
         // The slow walk flies slowly too, as the original's S does (the user's table of 28 November 2026).
-        if (usingKeyboardMove && (GameActions.KeysWorld.WalkQuietly.IsPressed() || PlayerInput.WalkSlowlyHeld()))
+        if (usingKeyboardMove && (WalkQuietlyModifierSlows() || PlayerInput.WalkSlowlyHeld()))
         {
             desiredFlightVelocity *= slowWalkFraction;
         }

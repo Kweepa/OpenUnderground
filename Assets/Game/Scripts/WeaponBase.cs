@@ -70,22 +70,349 @@ public class WeaponBase : UUObject
     //private bool previousLeftHanded;
     private Vector3 originalScale;
 
-    private enum EAttack
+    /// <summary>
+    /// The three strokes of a melee blow, the original's bash, slash and thrust: each takes its own of the weapon's
+    /// three damages (UW.EXE 0x25406, DoPlayerWeapon, COMBAT.C) and lands at its own height, the bash high and the
+    /// thrust low (towhere in resolve_attack, COMBAT.C, UW.EXE 0x24876).
+    /// </summary>
+    private enum EStroke
     {
         Slash,
         Bash,
-        Stab
+        Thrust
     }
 
-    // these are the most powerful attacks per weapon
-    private static readonly EAttack[] attacks =
+    // The weapon's own stroke, the one a plain attack and the pad make, and the one its prefab's poses draw: each
+    // weapon's most powerful (Kweepa's table; the shortsword's thrust and slash are both 6). Indexed by type & 15,
+    // the fist last: bare hands do the same damage with every stroke (UW.EXE 0x25406), so the fist's own is the
+    // slash, and a plain punch lands where it is aimed.
+    private static readonly EStroke[] ownStrokes =
     {
-        EAttack.Slash, EAttack.Slash, EAttack.Slash, // axes
-        EAttack.Stab, EAttack.Stab, EAttack.Slash, EAttack.Slash, // swords
-        EAttack.Bash, EAttack.Bash, EAttack.Bash, // maces
-        EAttack.Slash, EAttack.Slash, EAttack.Slash, EAttack.Slash, EAttack.Bash, // jewelled etc
-        EAttack.Stab // fist
+        EStroke.Slash, EStroke.Slash, EStroke.Slash, // axes
+        EStroke.Thrust, EStroke.Thrust, EStroke.Slash, EStroke.Slash, // swords
+        EStroke.Bash, EStroke.Bash, EStroke.Bash, // maces
+        EStroke.Slash, EStroke.Slash, EStroke.Slash, EStroke.Slash, EStroke.Bash, // jewelled etc
+        EStroke.Slash // fist
     };
+
+    private EStroke OwnStroke => ownStrokes[(int)type & 15];
+
+    // The stroke of the blow under way, chosen as its charge starts (ChooseStroke()); between blows, the own stroke.
+    private EStroke? blowStroke;
+
+    private EStroke Stroke => blowStroke ?? OwnStroke;
+
+    /// <summary>Whether this weapon strikes with strokes: the melee ones and the fist, not the launchers.</summary>
+    private bool HasStrokes => (int)type <= (int)EObjectType.Fist;
+
+    /// <summary>How many parts above the one aimed at a stroke lands: the bash one higher, the thrust one lower.</summary>
+    private static int StrokeSteps(EStroke stroke) => stroke switch
+    {
+        EStroke.Bash => 1,
+        EStroke.Thrust => -1,
+        _ => 0,
+    };
+
+    // The poses of a stroke not the weapon's own, prepare then swing, and the user's corrections of 17 December 2026 on
+    // how each should look. Every weapon lies along its +z, the pommel behind the origin, the blade ahead of it.
+    //
+    // The slash: the swords' and axes' sweep from right to left.
+    private static readonly Vector3[] slashPositions = { new(0.6f, -0.2f, 0.5f), new(-0.6f, -0.2f, 0.4f) };
+    private static readonly Vector3[] slashRotations = { new(-10.0f, 70.0f, 0.0f), new(-10.0f, -80.0f, 0.0f) };
+
+    // The thrust of every weapon, its own included: drawn back below the view, the point up, until only the end of
+    // the blade shows at the bottom (DrawnPoint()); then out at 20 degrees up as the dagger strikes (its prefab's swing
+    // pose: the origin at (0.1, -0.2, 0.7), its model 0.376 m behind), turned in toward the middle of the view.
+    private static readonly Vector3 ThrustDrawnRotation = new(-30.0f, 0.0f, 0.0f);
+    private const float ThrustSwingPitch = -20.0f;
+    // the pommel at the end: where the dagger's goes, but half as far in from where it was drawn back (the user, 18
+    // December 2026), the weapon then turned so that its point ends on the middle of the view, from the right hand
+    private static readonly Vector3 ThrustSwingPommel = new(0.15f, -0.33f, 0.35f);
+    // where the point is when drawn back: aside as the dagger is held, this far ahead
+    private const float ThrustDrawnTipAside = 0.2f;
+    private const float ThrustDrawnTipAhead = 0.45f;
+    // the weapon's picture is drawn for a view 60 degrees high whatever the Field of view row (PlayerObject.WeaponView)
+    private static readonly float ViewHalfHeight = Mathf.Tan(30.0f * Mathf.Deg2Rad);
+
+    // How much of the dagger and of the shortsword shows at the bottom of the view while a thrust is drawn back,
+    // from the point: a twentieth and a tenth (the user, 18 December 2026). A longer weapon is drawn back with its point
+    // where the shortsword's is, then a tenth of its own length further along (the user, the same day).
+    private const float DaggerPointShowing = 0.05f;
+    private const float ShortswordPointShowing = 0.1f;
+    private const float LongerPointAhead = 0.1f;
+    private static readonly Vector3 LongerThrustLower = new(0.0f, -0.1f, 0.0f);
+    // the shortsword's length, pommel to point (004_lp.fbx)
+    private const float ShortswordLength = 0.604f;
+
+    /// <summary>
+    /// Where the point is with the thrust drawn back, for a weapon pointing <paramref name="along"/>: aside and ahead
+    /// as the dagger is held, and high enough that <paramref name="showing"/> metres of it are above the bottom of the
+    /// view.
+    /// </summary>
+    private static Vector3 DrawnPoint(Vector3 along, float showing)
+    {
+        float edgeZ = ThrustDrawnTipAhead - showing * along.z;
+        return new Vector3(ThrustDrawnTipAside, -ViewHalfHeight * edgeZ + showing * along.y, ThrustDrawnTipAhead);
+    }
+
+    // The bash: raised overhead until only the hilt shows at the top of the view, the pommel here and the blade up
+    // and a little forward, out of sight; then down onto the target as the maces strike.
+    private static readonly Vector3 BashPommel = new(0.3f, 0.12f, 0.45f);
+    private static readonly Vector3 BashRaised = new(-80.0f, 0.0f, 0.0f);
+    private static readonly Vector3 BashSwingPosition = new(0.1f, -0.5f, 0.7f);
+    private static readonly Vector3 BashSwingRotation = new(20.0f, 0.0f, 0.0f);
+
+    // A blade turned a quarter round its own length, so that it strikes with the edge: anticlockwise as the player
+    // sees it (a positive roll) for the bash of a sword or an axe; clockwise for the slash of the dagger and the
+    // shortsword, whose models lie turned in the hand for their thrust, and their bash not turned at all (the user's
+    // corrections of 17 and 18 December 2026).
+    private const float EdgeTurn = 90.0f;
+
+    // Bare hands draw no stroke of their own, the arm being made for the one punch: Attack modifier 1 punches with the
+    // other hand, Attack modifier 2 throws a one-two, the hand in use then the other. Only a look: the blow is one, its
+    // damage the same (the user's idea, 17 December 2026).
+    private bool OneTwoPunch => type == EObjectType.Fist && Stroke == EStroke.Bash;
+
+    // How long the one-two's first punch stays out before the second: the plain punch's after-swing, cut short.
+    private const float OneTwoPause = 0.1f;
+
+    /// <summary>The after-swing: for a one-two, the pause, the second punch and then the plain after-swing.</summary>
+    private float PostSwingSeconds => OneTwoPunch ? OneTwoPause + times[3] + times[4] : times[4];
+
+    /// <summary>Whether the fist is the other hand now: the whole blow of the lower stroke, the second punch of a one-two.</summary>
+    private bool PunchesWithTheOtherHand()
+    {
+        if (type != EObjectType.Fist || state is not (EState.Prepare or EState.Swing or EState.PostSwing))
+        {
+            return false;
+        }
+        return Stroke == EStroke.Thrust || (OneTwoPunch && state == EState.PostSwing && postSwingTime >= OneTwoPause);
+    }
+
+    /// <summary>
+    /// Half a turn round its blade for the dagger in a left hand, in every pose: the mirroring shows the other side of
+    /// it, in the hand at rest as in the thrust and the bash (the user, 18 December 2026; the shortsword needs none).
+    /// </summary>
+    private float LeftHandedDaggerTurn() => type == EObjectType.Dagger && PlayerData.sData.leftHanded ? 180.0f : 0.0f;
+
+    private bool modelMeasured;
+    private float pommelZ;
+    private float pointZ;
+
+    /// <summary>The weapon's pommel in its own frame: the back end of its model along +z (0 without a model).</summary>
+    private float PommelZ()
+    {
+        MeasureModel();
+        return pommelZ;
+    }
+
+    /// <summary>The weapon's point in its own frame: the front end of its model along +z.</summary>
+    private float PointZ()
+    {
+        MeasureModel();
+        return pointZ;
+    }
+
+    private void MeasureModel()
+    {
+        if (modelMeasured)
+        {
+            return;
+        }
+        modelMeasured = true;
+        MeshFilter model = GetComponentInChildren<MeshFilter>(true);
+        if (model == null || model.sharedMesh == null)
+        {
+            return;
+        }
+        Bounds b = model.sharedMesh.bounds;
+        pommelZ = float.PositiveInfinity;
+        pointZ = float.NegativeInfinity;
+        for (int corner = 0; corner < 8; corner++)
+        {
+            Vector3 c = b.center + Vector3.Scale(b.extents,
+                new Vector3((corner & 1) == 0 ? -1 : 1, (corner & 2) == 0 ? -1 : 1, (corner & 4) == 0 ? -1 : 1));
+            float z = transform.InverseTransformPoint(model.transform.TransformPoint(c)).z;
+            pommelZ = Mathf.Min(pommelZ, z);
+            pointZ = Mathf.Max(pointZ, z);
+        }
+    }
+
+    /// <summary>
+    /// The pose of state <paramref name="i"/> for the blow under way: the weapon's own, but the prepare, swing and
+    /// after-swing of a thrust or a bash are those strokes' for every weapon (the user, 18 December 2026: the maces bash
+    /// as the longsword does, and the dagger shows its point drawn back), and a slash not the weapon's own is the swords'.
+    /// Bare hands keep their punch for every stroke: the arm is drawn for it alone.
+    /// </summary>
+    private void GetPose(int i, out Vector3 pose, out Vector3 turn)
+    {
+        pose = positions[i];
+        turn = rotations[i];
+        if (!HasStrokes || type == EObjectType.Fist || (Stroke == EStroke.Slash && OwnStroke == EStroke.Slash)
+            || i < (int)EState.Prepare)
+        {
+            return;
+        }
+
+        int k = i == (int)EState.Prepare ? 0 : 1;
+        float roll = rotations[0].z;
+        bool modelledToThrust = OwnStroke == EStroke.Thrust;
+        switch (Stroke)
+        {
+        case EStroke.Slash:
+            pose = slashPositions[k];
+            turn = slashRotations[k] + new Vector3(0.0f, 0.0f, roll - (modelledToThrust ? EdgeTurn : 0.0f));
+            if (LeftHandedDaggerTurn() != 0.0f)
+            {
+                // the left hand's slash wants the dagger's other side again: the half turn undone, the way that turns it
+                // a quarter from its rest (80 to 170 degrees) rather than three quarters (the user, 18 December 2026)
+                turn.z += 180.0f;
+            }
+            break;
+        case EStroke.Thrust:
+            // a longer weapon than the dagger and the shortsword: turned a quarter anticlockwise round its length and
+            // carried 10 cm lower all the way (the user, 18 December 2026)
+            bool longer = type is not (EObjectType.Dagger or EObjectType.Shortsword);
+            float thrustRoll = roll + (longer ? EdgeTurn : 0.0f);
+            Vector3 lower = longer ? LongerThrustLower : Vector3.zero;
+            if (k == 0)
+            {
+                // the point placed so that the end of the weapon shows above the bottom of the view
+                turn = ThrustDrawnRotation + new Vector3(0.0f, 0.0f, thrustRoll);
+                Vector3 along = Quaternion.Euler(turn) * Vector3.forward;
+                float length = PointZ() - PommelZ();
+                Vector3 point = type switch
+                {
+                    EObjectType.Dagger => DrawnPoint(along, DaggerPointShowing * length),
+                    EObjectType.Shortsword => DrawnPoint(along, ShortswordPointShowing * length),
+                    _ => DrawnPoint(along, ShortswordPointShowing * ShortswordLength) + LongerPointAhead * length * along,
+                };
+                pose = point - Quaternion.Euler(turn) * new Vector3(0.0f, 0.0f, PointZ()) + lower;
+            }
+            else
+            {
+                // turned in so that the point, a length ahead of the pommel, is on the middle of the view
+                float length = Mathf.Max(PointZ() - PommelZ(), 0.01f);
+                float across = ThrustSwingPommel.x / (length * Mathf.Cos(ThrustSwingPitch * Mathf.Deg2Rad));
+                float yaw = -Mathf.Asin(Mathf.Min(across, 1.0f)) * Mathf.Rad2Deg;
+                turn = new Vector3(ThrustSwingPitch, yaw, thrustRoll);
+                pose = ThrustSwingPommel - Quaternion.Euler(turn) * new Vector3(0.0f, 0.0f, PommelZ()) + lower;
+            }
+            break;
+        case EStroke.Bash:
+            float edge = roll + (modelledToThrust ? 0.0f : EdgeTurn);
+            if (k == 0)
+            {
+                turn = BashRaised + new Vector3(0.0f, 0.0f, edge);
+                pose = BashPommel - Quaternion.Euler(turn) * new Vector3(0.0f, 0.0f, PommelZ());
+            }
+            else
+            {
+                turn = BashSwingRotation + new Vector3(0.0f, 0.0f, edge);
+                pose = BashSwingPosition;
+            }
+            break;
+        }
+    }
+
+    /// <summary>One of the two stroke modifiers, as ChooseStroke() reads it.</summary>
+    private sealed class StrokeModifier
+    {
+        public float downAt = float.NegativeInfinity;
+        // whether the player has walked since it went down: it was then the Sprint's or the Walk quietly's
+        public bool movedWith;
+    }
+
+    private static readonly StrokeModifier lowerModifier = new StrokeModifier();
+    private static readonly StrokeModifier higherModifier = new StrokeModifier();
+    private static float battleSince = float.PositiveInfinity;
+    private static bool wasInBattle;
+
+    /// <summary>Keeps what <see cref="ChooseStroke"/> reads: run every frame by the weapon in hand.</summary>
+    private static void TrackStrokeModifiers()
+    {
+        GameActions.KeysWorldActions keys = GameActions.KeysWorld;
+        bool moving = PlayerObject.Player != null && PlayerObject.Player.IsMoving;
+        Track(keys.AttackModifier1, lowerModifier, moving);
+        Track(keys.AttackModifier2, higherModifier, moving);
+
+        bool inBattle = PlayerObject.Player != null && PlayerObject.Player.InBattle;
+        if (inBattle && !wasInBattle)
+        {
+            battleSince = Time.time;
+        }
+        wasInBattle = inBattle;
+    }
+
+    private static void Track(UnityEngine.InputSystem.InputAction key, StrokeModifier modifier, bool moving)
+    {
+        if (key.WasPressedThisFrame())
+        {
+            modifier.downAt = Time.time;
+            modifier.movedWith = false;
+        }
+        if (moving && key.IsPressed())
+        {
+            modifier.movedWith = true;
+        }
+    }
+
+    /// <summary>
+    /// Whether a stroke modifier held now chooses the stroke: unless the player has walked with it held, which makes
+    /// it the move's - on its default key, the Sprint of a player running into the fight or the Walk quietly of one
+    /// creeping up - and the blow the weapon's own; but one pressed after the fight began counts even on the move.
+    /// </summary>
+    private static bool StrokeModifierCounts(UnityEngine.InputSystem.InputAction key, StrokeModifier modifier)
+    {
+        if (!key.IsPressed())
+        {
+            return false;
+        }
+
+        return !modifier.movedWith || (wasInBattle && modifier.downAt >= battleSince);
+    }
+
+    /// <summary>
+    /// The stroke of a blow whose charge is starting. The original takes it from the third of the view clicked, or
+    /// from its keys P, ; and . (UW.EXE 0x26fa9, player_3dattack, INTERACT.C; the keys in game/PLAYER.C). Here the
+    /// mouse turns the view, so the choice has keys of its own: Bash, Slash and Thrust (the original's on the Classic
+    /// keys), and on the right click Attack modifier 1 for the lower of the other two strokes and Attack modifier 2
+    /// for the higher, thrust being below slash and slash below bash. A plain right click, and the pad, make
+    /// the weapon's own stroke: a choice on the pad would cost the fight its flow. The user's choices of 17 December
+    /// 2026; the maintainer asked on itch for a choice that keeps the fight fluid (31 March 2026).
+    /// </summary>
+    private EStroke ChooseStroke()
+    {
+        if (!HasStrokes || GameInput.LastActiveDevice != GameInputDevice.MouseKeyboard)
+        {
+            return OwnStroke;
+        }
+
+        GameActions.KeysWorldActions keys = GameActions.KeysWorld;
+        if (keys.Bash.IsPressed())
+        {
+            return EStroke.Bash;
+        }
+        if (keys.Slash.IsPressed())
+        {
+            return EStroke.Slash;
+        }
+        if (keys.Thrust.IsPressed())
+        {
+            return EStroke.Thrust;
+        }
+
+        EStroke own = OwnStroke;
+        if (StrokeModifierCounts(keys.AttackModifier1, lowerModifier))
+        {
+            return own == EStroke.Thrust ? EStroke.Slash : EStroke.Thrust;
+        }
+        if (StrokeModifierCounts(keys.AttackModifier2, higherModifier))
+        {
+            return own == EStroke.Bash ? EStroke.Slash : EStroke.Bash;
+        }
+        return own;
+    }
 
     public override void Initialize(ushort[] objData, byte[] critterData)
     {
@@ -142,11 +469,13 @@ public class WeaponBase : UUObject
         switch (state)
         {
         case EState.Reset:
+            blowStroke = null;
             break;
         case EState.Prepare:
             prepareTime = 0.0f;
             break;
         case EState.Hold:
+            blowStroke = null;
             WeaponChargeGem.sChargeGem.power = 0.0f;
             resetTime = 0.0f;
             hasAttacked = false;
@@ -277,7 +606,13 @@ public class WeaponBase : UUObject
         {
             aimedCritter.GetAimLines(out legsBelow, out headAbove);
         }
-        aimedPart = best != null ? Utils.AimedBodyPart(bestShare, Random.value, legsBelow, headAbove) : EBodyPart.Torso;
+        float roll = Random.value;
+        aimedPart = best != null ? Utils.AimedBodyPart(bestShare, roll, legsBelow, headAbove) : EBodyPart.Torso;
+        if (best is Critter)
+        {
+            // a bash lands a part higher than the aim, a thrust a part lower, within the body
+            aimedPart = Utils.ShiftedBodyPart(aimedPart, StrokeSteps(Stroke), roll, legsBelow, headAbove);
+        }
         return best;
     }
 
@@ -391,6 +726,7 @@ public class WeaponBase : UUObject
         if (hold)
         {
             IsRaised = raisedOnPurpose && state != EState.Reset;
+            TrackStrokeModifiers();
         }
 
         switch (state)
@@ -448,6 +784,13 @@ public class WeaponBase : UUObject
                 }
 
                 bool wasWoundUp = prepareTime > WindUpSeconds;
+                // a modifier pressed just after the button, while the weapon is still being raised, still chooses
+                if (!wasWoundUp && blowStroke == OwnStroke && usingKeyboardMouse
+                    && (GameActions.KeysWorld.AttackModifier1.WasPressedThisFrame()
+                        || GameActions.KeysWorld.AttackModifier2.WasPressedThisFrame()))
+                {
+                    blowStroke = ChooseStroke();
+                }
                 prepareTime += Time.deltaTime;
                 if (!wasWoundUp && prepareTime > WindUpSeconds)
                 {
@@ -501,7 +844,7 @@ public class WeaponBase : UUObject
         case EState.PostSwing:
             SetPosition(hold);
             postSwingTime += Time.deltaTime;
-            if (postSwingTime > times[4])
+            if (postSwingTime > PostSwingSeconds)
             {
                 lastSwingEndTime = Time.time;
                 ChangeState(EState.Hold);
@@ -522,14 +865,20 @@ public class WeaponBase : UUObject
         return GameActions.KeysWorld.CancelCharge.IsPressed();
     }
 
+    /// <summary>The right button, or a key of a stroke (<see cref="ChooseStroke"/>), pressed this frame.</summary>
     private static bool IsAttackPressedMouseKeyboard()
     {
-        return GameInput.CurrentMouse?.rightButton.wasPressedThisFrame ?? false;
+        GameActions.KeysWorldActions keys = GameActions.KeysWorld;
+        return (GameInput.CurrentMouse?.rightButton.wasPressedThisFrame ?? false)
+               || keys.Bash.WasPressedThisFrame() || keys.Slash.WasPressedThisFrame() || keys.Thrust.WasPressedThisFrame();
     }
 
+    /// <summary>The right button, or a key of a stroke, held: either charges the blow, as the original's keys did.</summary>
     private static bool IsAttackHeldMouseKeyboard()
     {
-        return GameInput.CurrentMouse?.rightButton.isPressed ?? false;
+        GameActions.KeysWorldActions keys = GameActions.KeysWorld;
+        return (GameInput.CurrentMouse?.rightButton.isPressed ?? false)
+               || keys.Bash.IsPressed() || keys.Slash.IsPressed() || keys.Thrust.IsPressed();
     }
 
     /// <summary>The trigger of the weapon hand: <see cref="GameActions.Refresh"/> follows the hand.</summary>
@@ -607,25 +956,46 @@ public class WeaponBase : UUObject
         {
             int stateIndex = (int)state;
             float time = times[stateIndex];
+            GetPose(stateIndex, out Vector3 pose, out Vector3 turn);
+            bool oneTwo = OneTwoPunch;
             if (state == EState.Swing)
             {
+                GetPose(stateIndex - 1, out Vector3 fromPose, out Vector3 fromTurn);
                 float t = Mathf.Min(swingTime / times[3], 1.0f);
-                position = Vector3.Lerp(positions[stateIndex - 1], positions[stateIndex], t * t);
-                rotation = Vector3.Lerp(rotations[stateIndex - 1], rotations[stateIndex], t * t);
+                position = Vector3.Lerp(fromPose, pose, t * t);
+                rotation = Vector3.Lerp(fromTurn, turn, t * t);
+            }
+            else if (state == EState.PostSwing && oneTwo && postSwingTime >= OneTwoPause)
+            {
+                // the second punch of the one-two, with the other hand, as the first went: drawn back and thrown out
+                GetPose((int)EState.Prepare, out Vector3 fromPose, out Vector3 fromTurn);
+                GetPose((int)EState.Swing, out Vector3 toPose, out Vector3 toTurn);
+                float t = Mathf.Min((postSwingTime - OneTwoPause) / times[3], 1.0f);
+                position = Vector3.Lerp(fromPose, toPose, t * t);
+                rotation = Vector3.Lerp(fromTurn, toTurn, t * t);
             }
             else
             {
-                position = Utils.DampedApproach(position, positions[stateIndex], time);
-                rotation = Utils.DampedApproach(rotation, rotations[stateIndex], time);
+                position = Utils.DampedApproach(position, pose, time);
+                rotation = Utils.DampedApproach(rotation, turn, time);
             }
             
-            // Flip for left-handed players
+            // Flip for left-handed players, and for the other hand's punch
+            bool otherHand = PunchesWithTheOtherHand();
             Vector3 finalPosition = position;
             Vector3 finalRotation = rotation;
-            if (PlayerData.sData.leftHanded)
+            if (PlayerData.sData.leftHanded != otherHand)
             {
                 finalPosition.x = -finalPosition.x;
                 finalRotation.y = -finalRotation.y;
+            }
+            finalRotation.z += LeftHandedDaggerTurn();
+            if (type == EObjectType.Fist)
+            {
+                // the fist's model is a left arm: flipped for a right-handed player (Equip()), and back for the other hand
+                Vector3 scale = transform.localScale;
+                scale.x = PlayerData.sData.leftHanded == otherHand ? -Mathf.Abs(scale.x) : Mathf.Abs(scale.x);
+                transform.localScale = scale;
             }
             
             transform.SetLocalPositionAndRotation(finalPosition, Quaternion.Euler(finalRotation));
@@ -727,6 +1097,8 @@ public class WeaponBase : UUObject
     {
         if (CanStartAttack(announce))
         {
+            // before the state changes: the prepare pose is the stroke's
+            blowStroke = ChooseStroke();
             ChangeState(EState.Prepare);
         }
     }
@@ -801,16 +1173,17 @@ public class WeaponBase : UUObject
         }
         else
         {
+            // the blow's stroke; the panel shows the own stroke's, the one a plain attack makes
             int weaponDamage = 0;
-            switch (attacks[(int)type & 15])
+            switch (asKnown ? OwnStroke : Stroke)
             {
-            case EAttack.Slash:
+            case EStroke.Slash:
                 weaponDamage = meleeData.Slash;
                 break;
-            case EAttack.Bash:
+            case EStroke.Bash:
                 weaponDamage = meleeData.Bash;
                 break;
-            case EAttack.Stab:
+            case EStroke.Thrust:
                 weaponDamage = meleeData.Stab;
                 break;
             }
@@ -1180,7 +1553,7 @@ public class WeaponBase : UUObject
             rotation.y = -rotation.y;
         }
         
-        transform.SetLocalPositionAndRotation(position, Quaternion.Euler(rotation));
+        transform.SetLocalPositionAndRotation(position, Quaternion.Euler(rotation + new Vector3(0.0f, 0.0f, LeftHandedDaggerTurn())));
         
         // Flip scale: weapons flip for left-handed, fist (left-handed model) flips for right-handed
         Vector3 scale = originalScale;
