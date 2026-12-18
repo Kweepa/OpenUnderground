@@ -93,7 +93,7 @@ namespace Game.Scripts.CritterVariants
                     shrinkTime = 0.0f;
                     fullScale = transform.localScale;
                 }
-                shrinkTime += Time.deltaTime;
+                shrinkTime += WorldTime.DeltaTime;
                 transform.localScale = Mathf.Max(0.0f, 1.0f - shrinkTime / ShrinkSeconds) * fullScale;
                 if (shrinkTime >= ShrinkSeconds)
                 {
@@ -106,7 +106,7 @@ namespace Game.Scripts.CritterVariants
             base.Update();
             
             // Apply gentle vertical bobbing while keeping X and Z locked to spawn position
-            wispBobTime += Time.deltaTime;
+            wispBobTime += WorldTime.DeltaTime;
             Vector3 currentPos = transform.position;
             currentPos.x = spawnPosition.x;
             currentPos.y = spawnPosition.y + bobMagnitude * Mathf.Sin(wispBobTime * bobSpeed);
@@ -119,7 +119,7 @@ namespace Game.Scripts.CritterVariants
             
             foreach (RotationLayer layer in rotationLayers)
             {
-                layer.time += Time.deltaTime;
+                layer.time += WorldTime.DeltaTime;
                 
                 if (layer.time >= layer.duration)
                 {
@@ -141,7 +141,7 @@ namespace Game.Scripts.CritterVariants
                 }
                 
                 // Accumulate rotation angle based on rotational velocity and S-curve
-                float rotationDelta = layer.velocity * Time.deltaTime * smoothT;
+                float rotationDelta = layer.velocity * WorldTime.DeltaTime * smoothT;
                 
                 // Create rotation quaternion for this layer
                 Quaternion layerRotation = Quaternion.AngleAxis(rotationDelta, layer.axis);

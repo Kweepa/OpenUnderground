@@ -1052,7 +1052,7 @@ public class Critter : UUObject
         {
             direction.Normalize();
             transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(direction),
-                turnSpeed * Time.deltaTime);
+                turnSpeed * WorldTime.DeltaTime);
             return Vector3.Angle(transform.forward, direction) < doneAngle;
         }
 
@@ -1105,7 +1105,7 @@ public class Critter : UUObject
             return;
         }
 
-        mLungeTime -= Time.deltaTime;
+        mLungeTime -= WorldTime.DeltaTime;
 
         // Check tile one character radius ahead for dangerous terrain
         Vector3 checkAheadPos = transform.position + mLungeDirection * cachedCharacterController.radius;
@@ -1158,10 +1158,10 @@ public class Critter : UUObject
 
         if (finalTileAcceptable && safeTerrain)
         {
-            Vector3 move = mLungeDirection * (LungeSpeed * Time.deltaTime);
+            Vector3 move = mLungeDirection * (LungeSpeed * WorldTime.DeltaTime);
             if (movementType != EMovementType.Flying)
             {
-                move.y += Physics.gravity.y * Time.deltaTime;
+                move.y += Physics.gravity.y * WorldTime.DeltaTime;
             }
 
             // Apply overlap avoidance to prevent moving into other critters
@@ -1283,10 +1283,7 @@ public class Critter : UUObject
 
     public override int GetDefence()
     {
-        if (Magic.sMagic.IsSpellActive(Magic.ESpell.FreezeTime))
-        {
-            return 0;
-        }
+        // a frozen creature keeps it: UW.EXE 0x24ac9 (frp_check, COMBAT.C) never looks at Freeze Time (fix 601)
         return (int)(baseDefence * curseMultiplier);
     }
 
@@ -1449,15 +1446,16 @@ public class Critter : UUObject
     /// </summary>
     private void ScaleGait(float speed)
     {
-        if (cachedAnimator == null || cachedAnimator.speed != 1.0f || speed <= 0.0f)
+        if (cachedAnimator == null || cachedAnimator.speed != WorldTime.CreatureScale || speed <= 0.0f)
         {
             return;
         }
 
+        // the speed is in the creatures' time, the animator plays in the player's (WorldTime)
         float clipSpeed = currentAnimation == "Run" ? runClipSpeed : currentAnimation == "Walk" ? walkClipSpeed : 0.0f;
         if (clipSpeed > 0.0f)
         {
-            cachedAnimator.speed = Mathf.Clamp(speed / clipSpeed, MinGaitRate, MaxGaitRate);
+            cachedAnimator.speed = Mathf.Clamp(speed / clipSpeed, MinGaitRate, MaxGaitRate) * WorldTime.CreatureScale;
         }
     }
 
@@ -1493,9 +1491,9 @@ public class Critter : UUObject
     private bool UpdateCombatStep()
     {
         bool wasStepping = combatStepTime > 0.0f;
-        combatStepDecisionTime -= Time.deltaTime;
-        combatStepTime -= Time.deltaTime;
-        stepCarryTime -= Time.deltaTime;
+        combatStepDecisionTime -= WorldTime.DeltaTime;
+        combatStepTime -= WorldTime.DeltaTime;
+        stepCarryTime -= WorldTime.DeltaTime;
         if (combatStepTime > 0.0f && (stepCarryTime > 0.0f || IsCrowdedInCombat()) && IsCombatStepSafe(combatStepDirection))
         {
             MoveCombatStep();
@@ -1628,7 +1626,7 @@ public class Critter : UUObject
     /// </summary>
     private void CarryStepInSwing()
     {
-        stepCarryTime -= Time.deltaTime;
+        stepCarryTime -= WorldTime.DeltaTime;
         if (stepCarryTime <= 0.0f || !IsCombatStepSafe(combatStepDirection))
         {
             stepCarryTime = 0.0f;
@@ -1641,10 +1639,10 @@ public class Critter : UUObject
     private void MoveStepFrame()
     {
         ScaleGait(combatStepSpeed);
-        Vector3 motion = combatStepDirection * (combatStepSpeed * Time.deltaTime);
+        Vector3 motion = combatStepDirection * (combatStepSpeed * WorldTime.DeltaTime);
         if (movementType != EMovementType.Flying)
         {
-            motion -= 3.0f * Time.deltaTime * Vector3.up;
+            motion -= 3.0f * WorldTime.DeltaTime * Vector3.up;
         }
         motion = ApplyOverlapAvoidance(motion, updateWallRubTime: false);
         RememberPushSpeed(motion);
@@ -1656,7 +1654,7 @@ public class Critter : UUObject
 
     private void RememberPushSpeed(Vector3 motion)
     {
-        pushSpeed = new Vector3(motion.x, 0.0f, motion.z).magnitude / Mathf.Max(Time.deltaTime, 0.0001f);
+        pushSpeed = new Vector3(motion.x, 0.0f, motion.z).magnitude / Mathf.Max(WorldTime.DeltaTime, 0.0001f);
     }
 
     /// <summary>A creature walking into a chair, an orb, a boulder or a nightstand pushes it, as the player does.</summary>
@@ -1688,7 +1686,7 @@ public class Critter : UUObject
 
         AnimatorStateInfo info = cachedAnimator.GetCurrentAnimatorStateInfo(0);
         float length = info.shortNameHash == walk && info.length > 0.01f && !float.IsInfinity(info.length) ? info.length : 1.0f;
-        walkBackwardTime = Mathf.Repeat(walkBackwardTime - Time.deltaTime / length, 1.0f);
+        walkBackwardTime = Mathf.Repeat(walkBackwardTime - WorldTime.DeltaTime / length, 1.0f);
         cachedAnimator.Play(walk, 0, walkBackwardTime);
         cachedAnimator.speed = 0.0f;
         currentAnimation = "Walk";
@@ -1776,7 +1774,7 @@ public class Critter : UUObject
                     motion += overlap * bToA;
                     if (updateWallRubTime)
                     {
-                        wallRubTime += Time.deltaTime;
+                        wallRubTime += WorldTime.DeltaTime;
                     }
 
                     // A fleeing one does not stop: it would go idle beside the player it runs from, and notice
@@ -1927,7 +1925,7 @@ public class Critter : UUObject
             else
             {
                 // bob
-                flyerBobTime += Time.deltaTime;
+                flyerBobTime += WorldTime.DeltaTime;
                 targetY += flyerBobMagnitude * Mathf.Sin(flyerBobTime * flyerBobSpeed);
             }
 
@@ -1957,14 +1955,14 @@ public class Critter : UUObject
                 done = true;
             }
         }
-        else if (Time.deltaTime > 1e-7f)
+        else if (WorldTime.DeltaTime > 1e-7f)
         {
             ScaleGait(moveSpeed);
-            float distance = Mathf.Min(moveSpeed * Time.deltaTime, off.magnitude);
+            float distance = Mathf.Min(moveSpeed * WorldTime.DeltaTime, off.magnitude);
             Vector3 motion = distance * off.normalized;
             if (climbFirst)
             {
-                motion = Mathf.Min(moveSpeed * Time.deltaTime, Mathf.Max(0.0f, off.y)) * Vector3.up;
+                motion = Mathf.Min(moveSpeed * WorldTime.DeltaTime, Mathf.Max(0.0f, off.y)) * Vector3.up;
             }
 
             // Apply steering corrections for doors
@@ -1987,7 +1985,7 @@ public class Critter : UUObject
                 if (!climbing)
                 {
                     // push down hard to keep on ground
-                    motion -= 3.0f * Time.deltaTime * Vector3.up;
+                    motion -= 3.0f * WorldTime.DeltaTime * Vector3.up;
                 }
             }
 
@@ -2016,7 +2014,7 @@ public class Critter : UUObject
                 // held against the face of a step while it climbs it: not rubbing a wall
                 if (actualMovement.magnitude < 0.5f * motion.magnitude && !climbing)
                 {
-                    wallRubTime += Time.deltaTime;
+                    wallRubTime += WorldTime.DeltaTime;
                 }
             }
         }
@@ -2037,14 +2035,14 @@ public class Critter : UUObject
     private bool IsClimbingStep(Vector3 motion)
     {
         CharacterController body = cachedCharacterController;
-        if (!takesFloorStep || body.stepOffset >= FloorStep || Time.deltaTime <= 1e-7f)
+        if (!takesFloorStep || body.stepOffset >= FloorStep || WorldTime.DeltaTime <= 1e-7f)
         {
             return false;
         }
 
         float feet = transform.position.y;
         bool going = !float.IsNaN(stepClimbTop) && stepClimbFrame >= Time.frameCount - 1
-            && Time.time - stepClimbStart < StepClimbLimit;
+            && WorldTime.Now - stepClimbStart < StepClimbLimit;
         if (going)
         {
             if (FloorUnderWalker(transform.position, feet) >= stepClimbTop - 0.05f)
@@ -2072,7 +2070,7 @@ public class Critter : UUObject
             }
 
             stepClimbTop = top;
-            stepClimbStart = Time.time;
+            stepClimbStart = WorldTime.Now;
             stepClimbWay = ahead.normalized;
         }
 
@@ -2097,8 +2095,8 @@ public class Critter : UUObject
     /// </summary>
     private void HopUpStep()
     {
-        float lift = Mathf.Min(LungeSpeed * Time.deltaTime, stepClimbTop + 0.02f - transform.position.y);
-        Vector3 hop = lift > 0.001f ? lift * Vector3.up : LungeSpeed * Time.deltaTime * stepClimbWay;
+        float lift = Mathf.Min(LungeSpeed * WorldTime.DeltaTime, stepClimbTop + 0.02f - transform.position.y);
+        Vector3 hop = lift > 0.001f ? lift * Vector3.up : LungeSpeed * WorldTime.DeltaTime * stepClimbWay;
         CharacterController body = cachedCharacterController;
         Vector3 centre = transform.TransformPoint(body.center) + hop;
         Vector3 half = Mathf.Max(0.0f, 0.5f * body.height - body.radius) * Vector3.up;
@@ -2165,7 +2163,7 @@ public class Critter : UUObject
         float excess = transform.position.y - GetFlightLimit(cachedCurrentTile, transform.position.y);
         if (excess > 0.05f)
         {
-            cachedCharacterController.Move(Mathf.Min(excess, 3.0f * Time.deltaTime) * Vector3.down);
+            cachedCharacterController.Move(Mathf.Min(excess, 3.0f * WorldTime.DeltaTime) * Vector3.down);
         }
     }
 
@@ -2201,7 +2199,7 @@ public class Critter : UUObject
         float dz = wanted - currentY;
         if (Mathf.Abs(dz) > yScale)
         {
-            cachedCharacterController.Move(Mathf.Sign(dz) * Mathf.Min(Mathf.Abs(dz), 1.0f * Time.deltaTime) * Vector3.up);
+            cachedCharacterController.Move(Mathf.Sign(dz) * Mathf.Min(Mathf.Abs(dz), 1.0f * WorldTime.DeltaTime) * Vector3.up);
         }
     }
 
@@ -2882,7 +2880,7 @@ public class Critter : UUObject
     /// it does, another critical does not make it flinch (TryDamage()). Not saved: a load clears it.
     /// </summary>
     private bool flinchSpent;
-    /// <summary>When the current state began (Time.time), for LeftClip().</summary>
+    /// <summary>When the current state began (WorldTime.Now), for LeftClip().</summary>
     private float stateStartTime;
     private bool deathProcessed;
     private bool remainsSpawned;
@@ -3037,8 +3035,8 @@ public class Critter : UUObject
     /// </summary>
     private void UpdateCorpse(float squaredDistanceToPlayer, bool inPvs)
     {
-        stateTime += Time.deltaTime;
-        corpseCheckTime -= Time.deltaTime;
+        stateTime += WorldTime.DeltaTime;
+        corpseCheckTime -= WorldTime.DeltaTime;
         if (corpseCheckTime > 0.0f)
         {
             return;
@@ -3114,7 +3112,7 @@ public class Critter : UUObject
     /// </summary>
     private bool LeftClip()
     {
-        return cachedAnimator != null && Time.time - stateStartTime > 0.25f && !cachedAnimator.IsInTransition(0)
+        return cachedAnimator != null && WorldTime.Now - stateStartTime > 0.25f && !cachedAnimator.IsInTransition(0)
             && !cachedAnimator.GetCurrentAnimatorStateInfo(0).IsName(currentAnimation);
     }
 
@@ -3162,7 +3160,7 @@ public class Critter : UUObject
             inCover = false;
         }
         state = newState;
-        stateStartTime = Time.time;
+        stateStartTime = WorldTime.Now;
         frameTime = 0.0f;
         frameIndex = 0;
         actionDone = false;
@@ -3805,7 +3803,7 @@ public class Critter : UUObject
             HealSelf(Utils.DiceRoll(8, 4), Magic.ESpell.Heal);
             break;
         case SpellThickSkin:
-            thickSkinUntil = Time.time + ThickSkinSeconds;
+            thickSkinUntil = WorldTime.Now + ThickSkinSeconds;
             PlaySpellSound(Magic.ESpell.ThickSkin);
             ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, transform.position + Vector3.up);
             break;
@@ -3854,7 +3852,7 @@ public class Critter : UUObject
 
     private int ThickSkinSoak()
     {
-        return Time.time < thickSkinUntil ? ThickSkinPoints : 0;
+        return WorldTime.Now < thickSkinUntil ? ThickSkinPoints : 0;
     }
 
     /// <summary>
@@ -4177,7 +4175,7 @@ public class Critter : UUObject
             perceptionClock = Random.Range(0.0f, perceptionTickSeconds);
         }
 
-        perceptionClock -= Time.deltaTime;
+        perceptionClock -= WorldTime.DeltaTime;
         perceptionTick = perceptionClock <= 0.0f;
         if (perceptionTick)
         {
@@ -4485,7 +4483,7 @@ public class Critter : UUObject
         Perception.EResult heard = Perception.Hear(player.NoiseLevel, stats.Hearing, d2);
         if (heard == Perception.EResult.Near)
         {
-            lastPerceivedTime = Time.time;
+            lastPerceivedTime = WorldTime.Now;
         }
         if (heard == Perception.EResult.Sensed)
         {
@@ -4613,13 +4611,13 @@ public class Critter : UUObject
     /// </summary>
     private bool SneaksPastNearHearing()
     {
-        if (Time.time >= sneakRollUntil)
+        if (WorldTime.Now >= sneakRollUntil)
         {
             float step = Mathf.Clamp(PlayerObject.SneakForNoise(), 0, 30) / 10.0f;
             int below = Mathf.Min((int)step, 2);
             float chance = Mathf.Lerp(sneakPastChance[below], sneakPastChance[below + 1], step - below);
             sneakingPast = Random.value < chance;
-            sneakRollUntil = Time.time + Random.Range(2.0f, 3.0f);
+            sneakRollUntil = WorldTime.Now + Random.Range(2.0f, 3.0f);
         }
 
         return sneakingPast;
@@ -4631,13 +4629,13 @@ public class Critter : UUObject
     /// </summary>
     private void PlayNoticeSound()
     {
-        if (attitude != EAttitude.Hostile || hasPlayedAlertForCurrentDetection || Time.time < nextAlertSoundTime)
+        if (attitude != EAttitude.Hostile || hasPlayedAlertForCurrentDetection || WorldTime.Now < nextAlertSoundTime)
         {
             return;
         }
 
         PlayAlertSound();
-        nextAlertSoundTime = Time.time + alertSoundSpacing;
+        nextAlertSoundTime = WorldTime.Now + alertSoundSpacing;
     }
 
     /// <summary>Turns the alerted creature one octant toward the player (UW.EXE 0x1abca).</summary>
@@ -5468,7 +5466,7 @@ public class Critter : UUObject
         ForgetIfPlayerLongGone();
         if (awareOfPlayer)
         {
-            lastPerceivedTime = Time.time;
+            lastPerceivedTime = WorldTime.Now;
         }
 
         // Update cached current tile
@@ -5477,7 +5475,9 @@ public class Critter : UUObject
 
         // Check PVS visibility and update renderer visibility
         bool inPvs = LevelLoader.GetLevel().pvs.IsVisible(cachedCurrentTile) && !IsOccludedByDoor();
-        if (inPvs)
+        // Roaming Sight's eye looks down on the level through the rock, where the table of what a tile sees has no entry:
+        // every creature is drawn while it flies (fix 585)
+        if (inPvs || (Magic.sMagic != null && Magic.sMagic.RoamingSightRunning))
         {
             cachedVisibilityGroup.Show();
         }
@@ -5621,7 +5621,7 @@ public class Critter : UUObject
 
             if (curseTime > 0.0f)
             {
-                curseTime -= Time.deltaTime;
+                curseTime -= WorldTime.DeltaTime;
                 if (curseTime <= 0.0f)
                 {
                     curseTime = 0.0f;
@@ -5631,12 +5631,12 @@ public class Critter : UUObject
 
             if (damagedTimer > 0.0f)
             {
-                damagedTimer -= Time.deltaTime;
+                damagedTimer -= WorldTime.DeltaTime;
             }
 
             if (theftDetectedTimer > 0.0f)
             {
-                theftDetectedTimer -= Time.deltaTime;
+                theftDetectedTimer -= WorldTime.DeltaTime;
             }
 
             AdvancePerceptionClock();
@@ -5733,7 +5733,8 @@ public class Critter : UUObject
         {
             if (cachedAnimator != null)
             {
-                cachedAnimator.speed = 1.0f;
+                // half under Time Warp (WorldTime)
+                cachedAnimator.speed = WorldTime.CreatureScale;
             }
             switch (state)
             {
@@ -5831,7 +5832,7 @@ public class Critter : UUObject
                         }
                     }
 
-                    bool reaches = GetPath(out path, transform.position, GetTargetFootPos(), mayCrossLava: Time.time >= lavaCrossingBarredUntil);
+                    bool reaches = GetPath(out path, transform.position, GetTargetFootPos(), mayCrossLava: WorldTime.Now >= lavaCrossingBarredUntil);
                     // A way to his tile is no way to him when he stands high above its end: a player at
                     // the edge of a ledge, his centre over the tile at its foot (mod 2140).
                     if (reaches && attackTarget == null && !CouldStrikePlayerFrom(path.Count > 0 ? path[^1] : transform.position))
@@ -5915,7 +5916,7 @@ public class Critter : UUObject
                     if (OutOfHomeZoneAfterPlayer())
                     {
                         // Out of its zone: it waits while it still hears the player, then runs home.
-                        if (Time.time - lastPerceivedTime >= strayForgetSeconds)
+                        if (WorldTime.Now - lastPerceivedTime >= strayForgetSeconds)
                         {
                             RunHome();
                         }
@@ -5948,7 +5949,7 @@ public class Critter : UUObject
                 }
                 else
                 {
-                    stateTime -= Time.deltaTime;
+                    stateTime -= WorldTime.DeltaTime;
                     bool fidgetEnd = state == EState.Fidget && ((cachedAnimator == null && stateTime < 0.0f) || (cachedAnimator != null && (actionDone || LeftClip())));
                     bool idleEnd = state == EState.Idle && stateTime < 0.0f;
                     if (fidgetEnd)
@@ -5972,7 +5973,7 @@ public class Critter : UUObject
                 else if (alertTurnYaw.HasValue)
                 {
                     Quaternion facing = Quaternion.Euler(0.0f, alertTurnYaw.Value, 0.0f);
-                    transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, wanderTurnSpeed * Time.deltaTime);
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, wanderTurnSpeed * WorldTime.DeltaTime);
                     if (Quaternion.Angle(transform.rotation, facing) < 1.0f)
                     {
                         alertTurnYaw = null;
@@ -6075,8 +6076,8 @@ public class Critter : UUObject
                 Vector3 toPlayer = PlayerObject.Player.mainCamera.transform.position - transform.position;
                 toPlayer.y = 0.0f;
                 transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(toPlayer),
-                    540.0f * Time.deltaTime);
-                frameTime -= Time.deltaTime;
+                    540.0f * WorldTime.DeltaTime);
+                frameTime -= WorldTime.DeltaTime;
                 if (frameTime < 0.0f)
                 {
                     switch (frameIndex)
@@ -6169,7 +6170,7 @@ public class Critter : UUObject
                 }
                 if (UpdateCombatStep())
                 {
-                    stateTime -= Time.deltaTime;
+                    stateTime -= WorldTime.DeltaTime;
                     if (stateTime < 0.0f)
                     {
                         CheckTransitionToAttack();
@@ -6190,7 +6191,7 @@ public class Critter : UUObject
                     }
                 }
 
-                stateTime -= Time.deltaTime;
+                stateTime -= WorldTime.DeltaTime;
                 if (stateTime < 0.0f)
                 {
                     CheckTransitionToAttack();
@@ -6202,7 +6203,7 @@ public class Critter : UUObject
                     || cachedAnimator == null
                     || !cachedAnimator.HasState(0, Animator.StringToHash("Turn_L")))
                 {
-                    stateTime -= Time.deltaTime;
+                    stateTime -= WorldTime.DeltaTime;
                 }
                 if (stateTime < 0.0f || actionDone)
                 {
@@ -6225,7 +6226,7 @@ public class Critter : UUObject
                 {
                     if (stateTime > 0.0f)
                     {
-                        stateTime -= Time.deltaTime;
+                        stateTime -= WorldTime.DeltaTime;
                         if (stateTime <= 0.0f)
                         {
                             // try to damage player
@@ -6251,7 +6252,7 @@ public class Critter : UUObject
                 // A caster backs away while it waits to cast again.
                 if (CastsFromRange && UpdateCombatStep())
                 {
-                    stateTime -= Time.deltaTime;
+                    stateTime -= WorldTime.DeltaTime;
                     if (stateTime < 0.0f)
                     {
                         EndProjectileIdle();
@@ -6260,7 +6261,7 @@ public class Critter : UUObject
                 }
                 TurnTo(GetTargetFootPos(), projectileTurnSpeed, 30.0f);
 
-                stateTime -= Time.deltaTime;
+                stateTime -= WorldTime.DeltaTime;
                 if (Slings)
                 {
                     AdvanceAnim(0.3f);
@@ -6290,7 +6291,7 @@ public class Critter : UUObject
                 {
                     if (stateTime > 0.0f)
                     {
-                        stateTime -= Time.deltaTime;
+                        stateTime -= WorldTime.DeltaTime;
                         if (stateTime <= 0.0f)
                         {
                             ProjectileEvent();
@@ -6336,7 +6337,7 @@ public class Critter : UUObject
                 bool arrived;
                 if (backOffLeft > 0.0f)
                 {
-                    backOffLeft = Mathf.Max(0.0f, backOffLeft - Time.deltaTime);
+                    backOffLeft = Mathf.Max(0.0f, backOffLeft - WorldTime.DeltaTime);
                     TurnTo(PlayerObject.Player.transform.position, fleeTurnSpeed, 20.0f);
                     PlayWalkBackward();
                     arrived = MoveAlongPath(BackOffSpeed, 0.3f);
@@ -6383,7 +6384,7 @@ public class Critter : UUObject
                 }
                 break;
             case EState.Die:
-                stateTime += Time.deltaTime;
+                stateTime += WorldTime.DeltaTime;
                 if (cachedAnimator == null)
                 {
                     if (AdvanceAnim(0.3f))
@@ -6457,7 +6458,7 @@ public class Critter : UUObject
                 if (state != EState.Die && state != EState.Dead && movementType == EMovementType.Flying)
                 {
                     // bob
-                    bobTime += Time.deltaTime;
+                    bobTime += WorldTime.DeltaTime;
                     if (bobTime > 2.0f * Mathf.PI)
                     {
                         bobTime -= 2.0f * Mathf.PI;
@@ -6510,7 +6511,7 @@ public class Critter : UUObject
     /// </summary>
     private bool TryTakeUpMissile()
     {
-        missileCheckTime -= Time.deltaTime;
+        missileCheckTime -= WorldTime.DeltaTime;
         if (!HasProjectileWeapon || CastsFromRange || stepCarryTime > 0.0f || missileCheckTime > 0.0f
             || (stanceAfterShot && !Slings && !advancingAfterMiss))
         {
@@ -6547,7 +6548,7 @@ public class Critter : UUObject
         {
             return;
         }
-        advanceShotTime -= Time.deltaTime;
+        advanceShotTime -= WorldTime.DeltaTime;
         if (advanceShotTime > 0.0f)
         {
             return;
@@ -7450,7 +7451,7 @@ public class Critter : UUObject
         if (!AvoidsLava() || !StandsInLava())
         {
             // A moment out - a hop, the edge of a tile - is not a way out: it takes a second.
-            timeOutOfLava += Time.deltaTime;
+            timeOutOfLava += WorldTime.DeltaTime;
             if (timeOutOfLava > 1.0f)
             {
                 wasInLava = false;
@@ -7473,15 +7474,15 @@ public class Critter : UUObject
             return;
         }
 
-        if (Time.time >= nextLavaExitTime
+        if (WorldTime.Now >= nextLavaExitTime
             && hp > 0
             && state is EState.Idle or EState.Fidget or EState.CombatIdle or EState.CombatTurn or EState.ProjectileIdle)
         {
-            nextLavaExitTime = Time.time + 1.0f;
+            nextLavaExitTime = WorldTime.Now + 1.0f;
             LeaveLava();
         }
 
-        timeToNextLavaDamage -= Time.deltaTime;
+        timeToNextLavaDamage -= WorldTime.DeltaTime;
         if (timeToNextLavaDamage <= 0.0f)
         {
             timeToNextLavaDamage += PlayerObject.LavaBurnSeconds;
@@ -7561,7 +7562,7 @@ public class Critter : UUObject
             {
                 if (fighting)
                 {
-                    lavaCrossingBarredUntil = Time.time + 5.0f;
+                    lavaCrossingBarredUntil = WorldTime.Now + 5.0f;
                 }
                 SetState(fighting ? EState.TurnToApproach : EState.TurnToWander);
             }
@@ -7860,7 +7861,7 @@ public class Critter : UUObject
     private bool AdvanceAnim(float frameDuration)
     {
         bool animOver = false;
-        frameTime += Time.deltaTime;
+        frameTime += WorldTime.DeltaTime;
         if (frameTime > frameDuration)
         {
             frameTime = 0.0f;
@@ -10583,7 +10584,7 @@ public class Critter : UUObject
     /// </summary>
     private bool IdleSetsOff()
     {
-        idleTick -= Time.deltaTime;
+        idleTick -= WorldTime.DeltaTime;
         if (idleTick > 0.0f)
         {
             return false;
@@ -10610,7 +10611,7 @@ public class Critter : UUObject
     /// </summary>
     private bool WanderStops()
     {
-        wanderTick -= Time.deltaTime;
+        wanderTick -= WorldTime.DeltaTime;
         if (wanderTick > 0.0f)
         {
             return false;
@@ -10647,7 +10648,7 @@ public class Critter : UUObject
     private void DrunkWalk()
     {
         int lazy = stats.Lazy;
-        drunkTick -= Time.deltaTime;
+        drunkTick -= WorldTime.DeltaTime;
         if (drunkTick <= 0.0f)
         {
             bool wasStanding = drunkStanding;
@@ -10699,10 +10700,10 @@ public class Critter : UUObject
         AdvanceAnim(drunkStanding ? 0.8f : 0.3f);
 
         // The sway: the heading swings to and fro, and the walk follows the body.
-        float sway = drunkSwayDegrees * Mathf.Sin(2.0f * Mathf.PI * (Time.time - stateStartTime) / drunkSwaySeconds);
+        float sway = drunkSwayDegrees * Mathf.Sin(2.0f * Mathf.PI * (WorldTime.Now - stateStartTime) / drunkSwaySeconds);
         Quaternion facing = Quaternion.Euler(0.0f, drunkYaw + (drunkStanding ? 0.0f : sway), 0.0f);
-        transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, wanderTurnSpeed * Time.deltaTime);
-        if (drunkStanding || Time.deltaTime <= 1e-7f)
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, facing, wanderTurnSpeed * WorldTime.DeltaTime);
+        if (drunkStanding || WorldTime.DeltaTime <= 1e-7f)
         {
             return;
         }
@@ -10710,17 +10711,17 @@ public class Critter : UUObject
         Vector3 dir = transform.forward;
         dir.y = 0.0f;
         dir.Normalize();
-        if (!DrunkMoveAllowed(dir, WalkSpeed * Time.deltaTime))
+        if (!DrunkMoveAllowed(dir, WalkSpeed * WorldTime.DeltaTime))
         {
             drunkBumped = true;
             return;
         }
 
         ScaleGait(WalkSpeed);
-        Vector3 motion = WalkSpeed * Time.deltaTime * dir;
+        Vector3 motion = WalkSpeed * WorldTime.DeltaTime * dir;
         if (movementType != EMovementType.Flying)
         {
-            motion -= 3.0f * Time.deltaTime * Vector3.up;
+            motion -= 3.0f * WorldTime.DeltaTime * Vector3.up;
         }
         motion = ApplyOverlapAvoidance(motion, updateWallRubTime: false);
         if (movementType == EMovementType.Swimming)
@@ -10844,7 +10845,12 @@ public class Critter : UUObject
         returnToPost = false;
     }
 
-    public void TryCurse(float _curseTime = 30.0f)
+    /// <summary>
+    /// Halves the creature's strength, weapon damage and defence, and its missiles' damage, for <paramref name="_curseTime"/>
+    /// seconds: the remake's own, for the orb of level 7 (OrbRock). The Curse spell cast it on the creatures ahead for 30 s
+    /// until 18 December 2026; it now wards the caster, as the original's (Magic.CurseWard(), fix 171).
+    /// </summary>
+    public void TryCurse(float _curseTime)
     {
         curseTime = _curseTime;
         curseMultiplier = 0.5f;
@@ -10952,9 +10958,9 @@ public class Critter : UUObject
 
         bool first = stepHalfCycle < 0;
         stepHalfCycle = halfCycle;
-        if (!first && Time.time >= stepBusyUntil)
+        if (!first && WorldTime.Now >= stepBusyUntil)
         {
-            stepBusyUntil = Time.time + 0.75f * PlayFootstep("");
+            stepBusyUntil = WorldTime.Now + 0.75f * PlayFootstep("");
         }
     }
 
@@ -11119,7 +11125,7 @@ public class Critter : UUObject
             }
             state = (EState)critterData.state;
             // The animator is put back on its saved clip at its next update: LeftClip() waits for it.
-            stateStartTime = Time.time;
+            stateStartTime = WorldTime.Now;
             stateTime = critterData.stateTime;
             playerAlly = critterData.playerAlly;
             summonerIndex = critterData.summonerIndex;

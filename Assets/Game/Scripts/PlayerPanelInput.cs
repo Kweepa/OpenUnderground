@@ -326,6 +326,18 @@ public class PlayerPanelInput : MonoBehaviour
         PlayerPanelState.SetPanel(EPlayerPanel.Magic);
     }
 
+    /// <summary>The inventory, for a spell that wants an item of the pack (Name Enchantment, Magic.OpenPackForNaming()).</summary>
+    public static void OpenInventoryPanel()
+    {
+        if (!PlayerPanelState.ArePanelsAvailable || PlayerPanelState.ActivePanel == EPlayerPanel.Inventory)
+        {
+            return;
+        }
+
+        StatsPanel.sStatsPanel?.Hide();
+        PlayerPanelState.SetPanel(EPlayerPanel.Inventory, fromUserToggle: false);
+    }
+
     private static void ToggleStatsPanel()
     {
         if (!PlayerPanelState.ArePanelsAvailable)

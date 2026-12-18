@@ -104,7 +104,7 @@ namespace Game.Scripts.CritterVariants
                 {
                     FireSoundEnvelope env = envelopes[envelopeIndex];
                     
-                    phaseElapsedTime += Time.deltaTime;
+                    phaseElapsedTime += WorldTime.DeltaTime;
                     
                     switch (currentPhase)
                     {

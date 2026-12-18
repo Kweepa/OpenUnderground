@@ -281,44 +281,24 @@ public static class TrapSearch
     }
 
     /// <summary>
-    /// Remove Trap: every trap a look could find on the objects within searchRangeTiles of the
-    /// player - the automatic look's square, all around - is disarmed, for certain, with the
-    /// disarm's own message; nothing is said when there is none.
+    /// Remove Trap on the object it was cast at (Magic.CastRemoveTrap()): its trap disarmed, with the disarm's own
+    /// message; false on an object with none, which the spell answers with *The spell has no discernable effect.*, a
+    /// line the user chose on 18 December 2026 where the original says nothing.
     /// </summary>
     /// <remarks>
-    /// In the original Remove Trap is a targeted spell, one object in reach, and runs the same
-    /// finder and disarm with the skill at 45, which always succeeds against 8 (UW.EXE 0x35900).
-    /// Here it works on an area around the player, the user's choice of 27 September 2026, and
-    /// ours: the automatic look's reach, so that a trap it points out can be removed. It stays
-    /// silent when nothing is in range, as the original is on an object with no trap: a message
-    /// would tell a player that a trap is somewhere near.
+    /// The original runs the look's finder and the disarm with the skill at 45, which always succeeds against 8
+    /// (UW.EXE 0x35900, obj_spells, SPELLS.C). From mod 130 it worked on an area around the player, the user's choice
+    /// of 27 September 2026; aimed again, as the original's, by his choice of 17 December 2026 (fix 663).
     /// </remarks>
-    public static void RemoveTrap()
+    public static bool RemoveTrapFrom(UUObject obj)
     {
-        Vector3 playerPos = PlayerObject.Player.transform.position;
-        int tileX = Tile.GetTileX(playerPos.x);
-        int tileY = Tile.GetTileY(playerPos.z);
-
-        List<UUObject> trapped = new List<UUObject>();
-        foreach (UUObject obj in LevelLoader.GetLevel().objects)
+        if (!FindDisarmable(obj, out _, out _))
         {
-            if (obj == null || !obj.isActiveAndEnabled || obj.link == 0)
-            {
-                continue;
-            }
-
-            Vector3 pos = obj.transform.position;
-            int tileDistance = Mathf.Max(Mathf.Abs(Tile.GetTileX(pos.x) - tileX), Mathf.Abs(Tile.GetTileY(pos.z) - tileY));
-            if (tileDistance <= searchRangeTiles && FindDisarmable(obj, out _, out _))
-            {
-                trapped.Add(obj);
-            }
+            return false;
         }
 
-        foreach (UUObject obj in trapped)
-        {
-            Disarm(obj, removeTrapSkill);
-        }
+        Disarm(obj, removeTrapSkill);
+        return true;
     }
 
     /// <summary>

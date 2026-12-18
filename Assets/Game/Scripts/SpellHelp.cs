@@ -60,7 +60,9 @@ public static class SpellHelp
         new(Duration, "Briefly makes you much quieter, making it less likely that creatures will notice you. You can creep up on a foe unheard, though it can still see you unless Conceal, Invisibility or the dark hide you."),
         Secret(Duration, "Lets you jump much farther, unless you carry too much."),
         // Second Circle
-        Secret(Instantaneous, "Weakens the creatures just ahead of you for a little while: they strike and defend themselves less well."),
+        // not in the manual; the original's ward, 3 off every blow's roll (Magic.CurseWard()). The name says nothing of
+        // it, so the line does (the user's words, 18 December 2026)
+        Secret(Duration, "Causes your foes to hit you less often, by raising your defense."),
         new(Duration, "Briefly allows you to float in the air like a feather."),
         new(Instantaneous, "Heals your minor wounds."),
         // the second sentence is ours, what the message tells
@@ -86,8 +88,7 @@ public static class SpellHelp
         new(Instantaneous, "Poisons your opponent with toxic venom."),
         // with the option Partial resistances off, as in the original; on, the manual's line (OptionLine)
         new(Duration, "Shields you from fire."),
-        // the manual: "Negates the targeted snare."; here it takes no aim and reaches the traps around you
-        new(Instantaneous, "Negates the snares on the objects around you."),
+        new(Targeted, "Negates the targeted snare."),
         // Fifth Circle
         // the second sentence is ours
         new(Targeted, "Hurls a mighty flaming missile at your opponent. It bursts where it strikes."),
@@ -111,7 +112,8 @@ public static class SpellHelp
         // ours: the manual's "Causes the ensorcelled being to fight the last enemy he or she saw you attack." is one
         // creature and no more
         new(Instantaneous, "Makes the creature you face, a few paces ahead, your ally for a while: it fights the foes you strike, and resents being used or robbed."),
-        Secret(Instantaneous, "Calls up a creature of a kind you have met, to fight on your side."),
+        // not in the manual; the kind comes from the Casting skill (Magic.SummonedType())
+        Secret(Instantaneous, "Calls up a creature to fight on your side. The greater your skill in Casting, the mightier it may be."),
         // the second sentence is ours
         new(Duration, "Causes you to become nearly impossible to see. You can creep up on a foe unseen, though it can still hear you unless you move quietly, with Sneak or Stealth."),
         // the second sentence is ours
@@ -125,9 +127,9 @@ public static class SpellHelp
         // the second sentence is ours
         new(Duration, "Allows you to see the world from a bird's-eye view. Your body stays behind."),
         new(Instantaneous, "Casts multiple flaming missiles into the area."),
-        // the manual: "Stops the flow of time for all but you."; here missiles fly on
-        new(Duration, "Stops the flow of time for every creature but you."),
-        Secret(Instantaneous, "Brings an end to everything: every creature and every thing, all you carry and your runes too."),
+        new(Duration, "Stops the flow of time for all but you."),
+        // not in the manual; doors, bridges and wall writings stay (Magic.CastArmageddon())
+        Secret(Instantaneous, "Brings an end to everything: every creature and every thing, here and wherever you go after, all you carry and your runes too."),
     };
 
     // Lines that change with an option of the game: the shield spells soak nothing with it off, as in the original

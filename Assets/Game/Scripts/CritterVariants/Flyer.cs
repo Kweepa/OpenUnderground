@@ -79,8 +79,8 @@ namespace Game.Scripts.CritterVariants
                 {
                     // make the flyer fall down, and when it hits the ground, determine whether to splash/burn or play the impact
                 
-                    deathFall += Time.deltaTime * 9.81f * Vector3.down;
-                    CollisionFlags collisionFlags = cachedCharacterController.Move(deathFall * Time.deltaTime);
+                    deathFall += WorldTime.DeltaTime * 9.81f * Vector3.down;
+                    CollisionFlags collisionFlags = cachedCharacterController.Move(deathFall * WorldTime.DeltaTime);
                     if (collisionFlags != CollisionFlags.None)
                     {
                         Tile t = LevelLoader.GetClosestTile(transform.position);

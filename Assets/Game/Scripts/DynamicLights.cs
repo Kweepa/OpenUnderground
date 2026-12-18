@@ -522,6 +522,11 @@ public class DynamicLights : MonoBehaviour
     public static void CreateWallLights()
     {
         ClearWallLights();
+        // none after Armageddon, which takes every object (Magic.SweepAfterArmageddon())
+        if (PlayerData.sData != null && PlayerData.sData.armageddon)
+        {
+            return;
+        }
 
         LevelLoader loader = LevelLoader.sLevelLoader;
         Level level = loader.levels[loader.loadedLevel];

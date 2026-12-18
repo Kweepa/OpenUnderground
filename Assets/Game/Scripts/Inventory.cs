@@ -6103,7 +6103,8 @@ public class Inventory : MonoBehaviour
     }
 
     /// <summary>
-    /// Magic protection per body part - what a "of Protection" piece gives. It is kept apart from
+    /// Magic protection per body part - what a "of Protection" piece gives, and the Curse spell's ward on
+    /// top (Magic.CurseWard()), which the original adds to the same four cells. It is kept apart from
     /// the armour above because the original spends it in a different place: armour comes off the
     /// damage of a blow that lands, this comes off the attack score of the creature swinging, so it
     /// stops the blow from landing (UW.EXE 0x24b8a).
@@ -6146,6 +6147,13 @@ public class Inventory : MonoBehaviour
         {
             protection[(int)EBodyPart.Torso] += Of(shield, asKnown);
             protection[(int)EBodyPart.Arms] += Of(shield, asKnown);
+        }
+
+        // Curse cast fills the same cells, 3 on every part (Magic.CurseWard())
+        int ward = Magic.sMagic != null ? Magic.sMagic.CurseWard() : 0;
+        for (int part = 0; part < protection.Length; ++part)
+        {
+            protection[part] += ward;
         }
 
         return protection;

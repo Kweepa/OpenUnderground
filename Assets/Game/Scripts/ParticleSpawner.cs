@@ -71,7 +71,6 @@ public class ParticleSpawner : MonoBehaviour
     public static readonly Color ParalyzeLights = new(1.0f, 0.3f, 0.25f);
     public static readonly Color AllyLights = new(0.3f, 1.0f, 0.45f);
     public static readonly Color ConfusionLights = new(0.35f, 0.55f, 1.0f);
-    public static readonly Color CurseLights = new(1.0f, 0.95f, 0.3f);
 
     private static Material spellLightMaterial;
 

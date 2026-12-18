@@ -379,6 +379,9 @@ public class Magic : MonoBehaviour
     /// <summary>The potion of Poison waiting to be thrown (TryReadyPoisonPotion()); used up when it is.</summary>
     private Potion mousePrimedPotion;
 
+    /// <summary>A spell readied by reading a scroll: paid for by the scroll, used up at the reading (TryReadyScrollSpell()).</summary>
+    private bool mousePrimedFromScroll;
+
     /// <summary>Ignore the LMB press that primed the spell (and IMGUI/Input System frame skew) until release.</summary>
     private bool suppressMousePrimedAimUntilPrimaryReleased;
 
@@ -525,7 +528,7 @@ public class Magic : MonoBehaviour
         Conceal,
         Lightning,
         NightVision,
-        Speed,
+        TimeWarp,
         StrengthenDoor,
         ThickSkin,
 
@@ -612,8 +615,10 @@ public class Magic : MonoBehaviour
 
         // second circle
         new SSpell("QC", "Create Fear", 6, -1, 0, 266, 113), // done (PAK: Cause Fear)
-        new SSpell("AS", "Curse", 24, 5, 0, 262, 49, _circle: 8), // gotten from crowns on level 7, also on a scroll on level 4. guess at level
-        // (Curse: second circle and 6 mana in the original; the eighth and 24 are kept with the remake's own effect, fix 171)
+        // Curse wards the caster: 3 off every creature's swing at him, on each body part, for 2d3 ticks (CurseWard()), second
+        // circle and 6 mana as in the original (UW.EXE 0x78ec8, player_cast, RUNES.C; fixes 171 and 712). It was a curse on the
+        // creatures ahead at the eighth circle and 24 mana, the remake's own.
+        new SSpell("AS", "Curse", 6, 5, 0, 262, 49, _length: ESpellLength.Short),
         new SSpell("WM", "Detect Monster", 6, -1, 0, 265, 177), // done
         new SSpell("IBM", "Lesser Heal", 6, -1, 0, 264, 66), // done
         new SSpell("IJ", "Rune of Warding", 6, -1, 0, 267, 131), // done
@@ -623,7 +628,7 @@ public class Magic : MonoBehaviour
         new SSpell("BSL", "Conceal", 9, 7, 0, 269, 51, _length: ESpellLength.Short), // done (can't be seen)
         new SSpell("OG", "Lightning", 9, -1, 0, 271, 82), // done (PAK: Electrical Bolt)
         new SSpell("QL", "Night Vision", 9, 12, 0, 270, 5, _length: ESpellLength.Long), // done
-        new SSpell("RTP", "Speed", 9, 13, 0, 268, 176, _length: ESpellLength.Short), // done
+        new SSpell("RTP", TimeWarpName, 9, 13, 0, StringIndexTimeWarp, 176, _length: ESpellLength.Short), // the original's Speed: see WorldTime
         new SSpell("SJ", "Strengthen Door", 9, -1, 0, 272, 178), // spikes the door: Door.Spike()
         new SSpell("IS", "Thick Skin", 9, 16, 0, 273, 35, _length: ESpellLength.Medium), // done; third circle, UW.EXE 0x78ec8: was 12
 
@@ -657,7 +662,7 @@ public class Magic : MonoBehaviour
         new SSpell("VSL", "Invisibility", 21, 8, 0, 295, 52, _length: ESpellLength.Medium), // done (can't be seen; creatures still hear: UW.EXE 0x7e31d, parse_spells, PLAYDATA.C)
         new SSpell("VAW", "Confusion", 21, -1, 0, 296, 99),
         new SSpell("OAQ", "Reveal", 21, -1, 0, 297, 97), // done
-        new SSpell("KM", "Summon Monster", 21, -1, 0, 294, 132), // guessing the circle...
+        new SSpell("KM", "Summon Monster", 21, -1, 0, 294, 132), // seventh circle, UW.EXE 0x78ec8 (player_cast, RUNES.C)
 
         // eighth circle
         new SSpell("VKC", "Armageddon", 24, -1, 0, 303, 188), // done
@@ -694,10 +699,20 @@ public class Magic : MonoBehaviour
         for (int i = 0; i < spells.Count; ++i)
         {
             SSpell spell = spells[i];
-            spell.name = StringLoader.GetString(6, spell.stringIndex);
+            spell.name = i == (int)ESpell.TimeWarp ? TimeWarpName : StringLoader.GetString(6, spell.stringIndex);
             spells[i] = spell;
         }
     }
+
+    /// <summary>
+    /// The name of the original's Speed (block 6, 268; *Haste* among the active spells, 397), ours, the user's choice of
+    /// 14 December 2026 (fix 561): the spell slows the creatures and every missile and leaves the player as he is
+    /// (WorldTime), and *Speed* read as the player's own. In English whatever the strings file's language.
+    /// </summary>
+    public const string TimeWarpName = "Time Warp";
+
+    /// <summary>The original's Speed in block 6, which the runes cast and a potion of the debris' loot carries (DebrisLootTables).</summary>
+    public const int StringIndexTimeWarp = 268;
 
     private readonly List<SActiveSpell> activeSpells = new();
 
@@ -795,8 +810,8 @@ public class Magic : MonoBehaviour
     private static bool IsCastableSpell(int i) => spells[i].stringIndex >= 256 && spells[i].stringIndex < 256 + 8 * 6;
 
     /// <summary>
-    /// A spell's circle as the manual gives it, the grouping of block 6, six names to a circle: not
-    /// <see cref="SSpell.circle"/>, which differs for Curse.
+    /// A spell's circle as the manual gives it, the grouping of block 6, six names to a circle, the same as
+    /// <see cref="SSpell.circle"/> for every spell the runes cast.
     /// </summary>
     private static int SpellListCircle(int i) => (spells[i].stringIndex - 256) / 6 + 1;
 
@@ -1710,8 +1725,16 @@ public class Magic : MonoBehaviour
         }
     }
 
+    /// <summary>The bodies in flight at the world's pace: held under Freeze Time, at half under Time Warp (WorldTime).</summary>
+    private void FixedUpdate()
+    {
+        WorldTime.StepBodies(IsSpellActive(ESpell.FreezeTime) ? 0.0f
+            : IsSpellActive(ESpell.TimeWarp) ? WorldTime.TimeWarpScale : 1.0f);
+    }
+
     public void Update()
     {
+        WorldTime.Tick(IsSpellActive(ESpell.TimeWarp));
         AnnounceSpellListAdditions();
 
         if (suppressWorldMousePrimaryUntilReleased)
@@ -2094,9 +2117,69 @@ public class Magic : MonoBehaviour
         case "OWY":
         case "SJ":
         case "EY":
+        case "AJ":
             return true;
         default:
             return false;
+        }
+    }
+
+    /// <summary>
+    /// The object spells that wait for an object within reach, as the original's object cursor does (UW.EXE 0x359e5,
+    /// xt_spells, and 0x35900, obj_spells, SPELLS.C): Name Enchantment and Remove Trap. A click on nothing, or on an
+    /// object out of reach, keeps the blue star waiting and costs nothing (fixes 663, 721).
+    /// </summary>
+    private static bool ObjectSpellWaitsForTarget(string runes) => runes is "OWY" or "AJ";
+
+    /// <summary>
+    /// The object an object spell takes: along <paramref name="aimDirection"/> from the eye, or with none the one at the
+    /// crosshair; null for none, or for one out of the hand's reach (Telekinesis counted), which <paramref name="say"/>
+    /// tells: *You cannot reach that.*, the original's (block 1, 94), and for Name Enchantment a line of ours on a miss.
+    /// </summary>
+    private UUObject ObjectSpellTarget(string runes, Vector3? aimDirection, bool say)
+    {
+        UUObject target;
+        if (aimDirection.HasValue)
+        {
+            Camera c = PlayerObject.Player.mainCamera;
+            Vector3 d = aimDirection.Value.sqrMagnitude < 1e-8f ? c.transform.forward : aimDirection.Value.normalized;
+            TryGetBestUuObjectAlongAimRay(c.transform.position, d, out target, out _);
+        }
+        else
+        {
+            target = Interaction.sInt.centeredObject;
+        }
+
+        if (target == null)
+        {
+            if (say && runes == "OWY")
+            {
+                Messages.Add(aimDirection.HasValue ? "You must click on an item to identify." : "You must be looking at an item to identify.");
+            }
+            return null;
+        }
+
+        if (!Interaction.sInt.IsWithinUseReach(target))
+        {
+            if (say)
+            {
+                Messages.Add(1, 94); // you cannot reach that
+            }
+            return null;
+        }
+
+        return target;
+    }
+
+    /// <summary>
+    /// Casting Name Enchantment opens the pack, where nearly every use of it lies: ours, the user's request of 18 December
+    /// 2026 (fix 721). The blue star still takes an object in the world within reach.
+    /// </summary>
+    private static void OpenPackForNaming(string runes)
+    {
+        if (runes == "OWY")
+        {
+            PlayerPanelInput.OpenInventoryPanel();
         }
     }
 
@@ -2140,6 +2223,7 @@ public class Magic : MonoBehaviour
         mousePrimedSpellWasCritical = false;
         mousePrimedWand = null;
         mousePrimedPotion = null;
+        mousePrimedFromScroll = false;
         primedOnPad = false;
         suppressMousePrimedAimUntilPrimaryReleased = false;
         suppressWorldMousePrimaryUntilReleased = false;
@@ -2397,6 +2481,7 @@ public class Magic : MonoBehaviour
         mousePrimedFrame = Time.frameCount;
         ApplyPrimedSpellCursorTexture();
         Utils.PlayClip2d(primeSpellSound);
+        OpenPackForNaming(spells[spellIndex].runes);
     }
 
     /// <summary>
@@ -2444,6 +2529,30 @@ public class Magic : MonoBehaviour
 
         BeginMousePrimedSpell(spellIndex, false, wand);
 
+        return true;
+    }
+
+    /// <summary>
+    /// Reading a scroll whose spell is aimed readies it, as the runes and a wand do: the red circle for a missile, the
+    /// blue star for an object spell. The scroll is used up at the reading, and the spell costs nothing more, as the
+    /// original casts a scroll's spell with the reader as the caster and its missile leaves on the click (UW.EXE
+    /// 0x37f88, UseBook, USEITEMS.C; 0x34418, do_spell, SPELLS.C; fix 767: the scroll of Fireball of level 4 went off
+    /// at once along the view). False for a scroll whose spell is not aimed, which is cast at once as before.
+    /// </summary>
+    public bool TryReadyScrollSpell(UUObject scroll)
+    {
+        if (scroll == null || !TryFindSpellIndexFromNumber(scroll.enchantmentNumber, out int spellIndex)
+            || !SpellUsesMousePrimedAiming(spells[spellIndex].runes))
+        {
+            return false;
+        }
+
+        // the items' wait, as any scroll's; too soon or where magic is forbidden the scroll goes for nothing, as before
+        if (BeginItemSpell(false) == EItemSpell.Cast)
+        {
+            BeginMousePrimedSpell(spellIndex, false, null);
+            mousePrimedFromScroll = true;
+        }
         return true;
     }
 
@@ -2557,6 +2666,31 @@ public class Magic : MonoBehaviour
             suppressWorldMousePrimaryUntilReleased = !onPad;
             return;
         }
+
+        // an object spell waits for an object within reach: the click is answered and the star stays (fixes 663, 721)
+        if (ObjectSpellWaitsForTarget(spells[i].runes) && nameEnchantInventoryItem == null
+            && ObjectSpellTarget(spells[i].runes, worldAimDirection, say: true) == null)
+        {
+            suppressMousePrimedAimUntilPrimaryReleased = true;
+            suppressWorldMousePrimaryUntilReleased = !onPad;
+            return;
+        }
+
+        if (mousePrimedFromScroll)
+        {
+            // paid for by the scroll; with no room for the missile the circle keeps waiting
+            if (MissileHasNoRoom(i, worldAimDirection))
+            {
+                suppressMousePrimedAimUntilPrimaryReleased = true;
+                suppressWorldMousePrimaryUntilReleased = !onPad;
+                return;
+            }
+            ClearMousePrimedSpellIfAny();
+            Cast(i, false, worldAimDirection, nameEnchantInventoryItem);
+            suppressWorldMousePrimaryUntilReleased = !onPad;
+            return;
+        }
+
         if (!keepWandPrimed)
         {
             mousePrimedSpellIndex = -1;
@@ -2836,12 +2970,15 @@ public class Magic : MonoBehaviour
         return true;
     }
 
+    /// <summary>How far an object spell's aim looks along the pointer: 10 m, or as far as Telekinesis reaches while it lasts.</summary>
+    private float AimRayReach() => IsSpellActive(ESpell.Telekinesis) ? Interaction.TelekinesisReach : 10.0f;
+
     private bool TryGetBestUuObjectAlongAimRay(Vector3 rayOrigin, Vector3 rayDir, out UUObject best, out float bestDist)
     {
         best = null;
         bestDist = float.MaxValue;
         rayDir.Normalize();
-        const float maxDist = 10.0f;
+        float maxDist = AimRayReach();
         float radius = 0.1f;
         int fatRayMask =
             (1 << LayerMask.NameToLayer("Objects")) |
@@ -2932,7 +3069,7 @@ public class Magic : MonoBehaviour
     {
         doorOut = null;
         rayDir.Normalize();
-        const float maxDist = 10.0f;
+        float maxDist = AimRayReach();
         float radius = 0.1f;
         int fatRayMask =
             (1 << LayerMask.NameToLayer("Objects")) |
@@ -3036,8 +3173,10 @@ public class Magic : MonoBehaviour
             {
                 // a held key: not at all (see the parameter)
             }
-            else if (timeBeforeCanCastAgain > 0.0f)
+            else if (timeBeforeCanCastAgain > 0.0f || (spells[i].runes == "OPW" && RoamingSightFading))
             {
+                // Roaming Sight cast again while the eye fades out is refused the same way, as its view is still
+                // being put away: it spent the mana and did nothing (fix 515).
                 // Too soon after the last cast the original prints nothing, it only plays a
                 // sound (UW.EXE 0x78e2e). Here that sound is lost under the cast sound of the
                 // spell just cast, so the refusal gets a line of its own, which the original's
@@ -3243,20 +3382,23 @@ public class Magic : MonoBehaviour
     /// </summary>
     /// <summary>
     /// The names the original prints for its active spells, block 6 from 384 (UW.EXE 0x78d09 (try_clear,
-    /// RUNES.C), through 0x7e23e (parse_aspells, PLAYDATA.C)). Speed is "Haste" there: the spell starts
-    /// the active spell of class 11, minor 2 (UW.EXE 0x359e5 (xt_spells, SPELLS.C)), which is string 397.
+    /// RUNES.C), through 0x7e23e (parse_aspells, PLAYDATA.C)). Time Warp, the original's Speed, is "Haste" there,
+    /// string 397 (class 11, minor 2, UW.EXE 0x359e5 (xt_spells, SPELLS.C)), and is left out for its own name.
     /// </summary>
     private static readonly Dictionary<ESpell, int> ActiveSpellStrings = new()
     {
         { ESpell.Leap, 384 }, { ESpell.SlowFall, 385 }, { ESpell.Levitate, 386 }, { ESpell.WaterWalk, 387 },
         { ESpell.Fly, 388 }, { ESpell.Curse, 389 }, { ESpell.Stealth, 390 }, { ESpell.Conceal, 391 },
         { ESpell.Invisibility, 392 }, { ESpell.MissileProtection, 393 }, { ESpell.Flameproof, 394 },
-        { ESpell.FreezeTime, 395 }, { ESpell.RoamingSight, 396 }, { ESpell.Speed, 397 }, { ESpell.Telekinesis, 398 },
+        { ESpell.FreezeTime, 395 }, { ESpell.RoamingSight, 396 }, { ESpell.Telekinesis, 398 },
         { ESpell.ResistBlows, 399 }, { ESpell.ThickSkin, 400 }, { ESpell.Light, 401 }, { ESpell.IronFlesh, 402 },
         { ESpell.NightVision, 403 }, { ESpell.Daylight, 404 },
     };
 
-    /// <summary>An active spell's name as a click on its icon prints it; one the original has no active spell for, Poison Resistance, by its own name.</summary>
+    /// <summary>
+    /// An active spell's name as a click on its icon prints it; one the original has no active spell for, Poison Resistance,
+    /// and Time Warp, renamed (TimeWarpName), by its own name.
+    /// </summary>
     private static string ActiveSpellName(int spell)
     {
         return ActiveSpellStrings.TryGetValue((ESpell)spell, out int index)
@@ -3620,7 +3762,7 @@ public class Magic : MonoBehaviour
             CastStrengthenDoor(mouseWorldAimDirOpt);
             break;
         case "AJ":
-            CastRemoveTrap();
+            CastRemoveTrap(mouseWorldAimDirOpt);
             break;
         case "VRP":
             CastGateTravel();
@@ -3660,9 +3802,6 @@ public class Magic : MonoBehaviour
             break;
         case "FH":
             CastFlameWind();
-            break;
-        case "AS":
-            CastCurse();
             break;
         }
 
@@ -3743,37 +3882,78 @@ public class Magic : MonoBehaviour
         PlayerData.sData.poison = 0;
     }
 
+    /// <summary>
+    /// Create Food: one of the seven foods, as fresh as it goes, on the floor 9/8 of a tile ahead (CreationSpot()), as
+    /// UW.EXE 0x351e5 (creat_spell, SPELLS.C) makes it: 176 + rand() % 7, quality 63. With no room there, *There is no
+    /// room to create that.* (block 1, 277), the mana spent (fix 765). It went up to 4 m ahead, short of a wall, and
+    /// never failed.
+    /// </summary>
     void CastCreateFood()
     {
-        // find a spot on the ground if possible (could be jumping or flying or swimming)
-        // if you are swimming it will just splash and disappear I guess
-        // start at 4m away so it's visible if you are looking straight ahead
-        Vector3 start = PlayerObject.Player.transform.position + Vector3.up;
-        Vector3 dir = PlayerObject.Player.transform.forward;
-        int layerMask = LayerMasks.EnvironmentAndCeiling | (1 << LayerMask.NameToLayer("Objects"));
-        RaycastHit hit;
-        bool bam = Physics.SphereCast(start, 0.25f, dir, out hit, 4.0f, layerMask);
-        start += dir * (bam ? hit.distance : 4.0f);
-        bam = Physics.SphereCast(start, 0.2f, Vector3.down, out hit, 2.0f, layerMask);
-        start += Vector3.down * (bam ? hit.distance : 2.0f);
-        // spawn food here - weight heavily towards fish, since these are specifically needed for a couple of puzzles
-        // The fish does turn up now. The draw above it could never produce one outside that
-        // half, because Random.Range excludes the top of an integer range and Fish is the top
-        // of it, so the other half covered the six foods below it and the 50% branch was the
-        // only way to get a fish at all. With the range closed, all seven are equally likely,
-        // which is what the original does: 176 + rand() % 7, and quality 63 rather than 48
-        // (UW.EXE 0x351e5). A fish now comes up once in seven castings instead of once in two.
-        // The puzzles that want one are presumably meant to be solved with the fishing pole,
-        // which otherwise has nothing to do in the game.
+        if (!CreationSpot(CreateFoodEighths, FoodRoomRadius, FoodRoomRadius + 0.05f, out Vector3 spot))
+        {
+            castStruckNothing = true;
+            Messages.Add(1, NoRoomToCreate);
+            return;
+        }
+
         EObjectType foodToSpawn =
             (EObjectType)Random.Range((int)EObjectType.PieceOfMeat, (int)EObjectType.Fish + 1);
         UUObject obj = LevelLoader.CreateObjectOfType(foodToSpawn);
-        obj.transform.position = start;
+        obj.transform.position = spot;
         obj.quality = 63; // as fresh as it goes: the original writes the top of the scale, 0x351e5
         obj.PostLoadInitialize(); // Initialize name properties so food has proper inspect name
         LevelLoader.AddToWorld(obj);
 
-        ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, start);
+        ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, spot);
+    }
+
+    /// <summary>*There is no room to create that.* (block 1), when Create Food or Summon Monster find no room (UW.EXE 0x351e5).</summary>
+    private const int NoRoomToCreate = 277;
+
+    /// <summary>How far ahead Create Food and Summon Monster make what they make, in eighths of a tile (UW.EXE 0x351e5).</summary>
+    private const int CreateFoodEighths = 9;
+    private const int SummonMonsterEighths = 12;
+
+    /// <summary>The room a piece of food needs, and a summoned creature's body, as the mages' summoning takes it (Mage).</summary>
+    private const float FoodRoomRadius = 0.2f;
+    private const float CreatureRoomRadius = 0.5f;
+
+    /// <summary>
+    /// Where Create Food and Summon Monster put what they make, as UW.EXE 0x351e5 (creat_spell, SPELLS.C) finds it:
+    /// <paramref name="eighths"/> of a tile along the caster's heading turned by up to 13/256 of a turn either way,
+    /// on the floor there. False when there is no room, as UW.EXE 0x29498 (can_place, COLLIDE.C) answers for the spot
+    /// alone: a tile of rock, a wall within the body's reach of it, or a creature or the player in it. Nothing between
+    /// the caster and the spot is looked at, as there; a test of the line made both spells fail often near walls (the
+    /// user's test kkkk., 18 December 2026).
+    /// </summary>
+    private static bool CreationSpot(int eighths, float radius, float lift, out Vector3 spot)
+    {
+        Transform player = PlayerObject.Player.transform;
+        PlayerObject.Player.GetBody(out float feet, out _);
+        Vector3 heading = Quaternion.AngleAxis((Random.Range(0, 27) - 13) * 360.0f / 256.0f, Vector3.up) * player.forward;
+        heading.y = 0.0f;
+        heading.Normalize();
+        spot = new Vector3(player.position.x, feet, player.position.z) + heading * (eighths * Tile.xzScale / 8.0f);
+
+        Tile tile = LevelLoader.GetTile(spot);
+        if (tile == null || tile.type == 0)
+        {
+            return false;
+        }
+
+        Vector3 above = new Vector3(spot.x, Mathf.Max(feet, tile.floorHeight * Tile.yScale) + 2.0f, spot.z);
+        // a little above the floor, by what is made: food a body's width, or its collider would start in the floor and it
+        // fall through (test ad., 18 December 2026: cheese fallen out of the world); a creature stands on its feet
+        spot = (Physics.Raycast(above, Vector3.down, out RaycastHit floor, 6.0f, LayerMasks.EnvironmentOnly,
+                QueryTriggerInteraction.Ignore)
+            ? floor.point
+            : new Vector3(spot.x, tile.floorHeight * Tile.yScale, spot.z)) + lift * Vector3.up;
+
+        int mask = LayerMasks.EnvironmentAndCeiling | (1 << LayerMask.NameToLayer("Characters"))
+            | (1 << LayerMask.NameToLayer("Player"));
+        Vector3 floorPoint = spot - lift * Vector3.up;
+        return !Physics.CheckSphere(floorPoint + (radius + 0.15f) * Vector3.up, radius, mask, QueryTriggerInteraction.Ignore);
     }
 
     /// <summary>The missile a spell launches, or 0 for a spell that launches none.</summary>
@@ -4520,6 +4700,12 @@ public class Magic : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Name Enchantment: what the object clicked with the blue star is, in the pack or in the world within the hand's
+    /// reach (Telekinesis counted), as UW.EXE 0x35900 (obj_spells, SPELLS.C) looks at it with Lore 3. A click on
+    /// nothing or out of reach keeps the star waiting (FinalizeMousePrimedSpell()); it reached 10 m and a miss ended the
+    /// spell (fix 721). False with nothing named.
+    /// </summary>
     bool CastNameEnchantment(Vector3? aimDirFromCameraOpt = null, UUObject inventoryItem = null)
     {
         if (inventoryItem != null)
@@ -4533,38 +4719,13 @@ public class Magic : MonoBehaviour
             return true;
         }
 
-        if (aimDirFromCameraOpt.HasValue)
+        UUObject target = ObjectSpellTarget("OWY", aimDirFromCameraOpt, say: true);
+        if (target == null)
         {
-            Camera c = PlayerObject.Player.mainCamera;
-            Vector3 d = aimDirFromCameraOpt.Value;
-            if (d.sqrMagnitude < 1e-8f)
-            {
-                d = c.transform.forward;
-            }
-            else
-            {
-                d.Normalize();
-            }
-
-            if (TryGetBestUuObjectAlongAimRay(c.transform.position, d, out UUObject picked, out _)
-                && picked != null)
-            {
-                picked.NameEnchantment();
-                return true;
-            }
-
-            Messages.Add("You must click on an item to identify.");
             return false;
         }
-
-        if (Interaction.sInt.centeredObject != null)
-        {
-            Interaction.sInt.centeredObject.NameEnchantment();
-            return true;
-        }
-
-        Messages.Add("You must be looking at an item to identify.");
-        return false;
+        target.NameEnchantment();
+        return true;
     }
 
     /// <summary>
@@ -4615,31 +4776,169 @@ public class Magic : MonoBehaviour
     }
 
     /// <summary>
-    /// Remove Trap: the traps on the objects around the player are disarmed for certain
-    /// (TrapSearch.RemoveTrap).
+    /// Remove Trap: the trap on the object clicked with the blue star, within reach, as UW.EXE 0x35900 (obj_spells,
+    /// SPELLS.C) runs UW.EXE 0x82a99 (DetectedTrap) and 0x82b3d (RemoveTrap, SKILLS.C) at skill 45, against 8, which
+    /// both pass for certain (TrapSearch.RemoveTrapFrom()). It disarmed every trap around the player, with no aim, from
+    /// mod 130 (fix 663). On the pad, cast at once, it takes the object at the crosshair.
     /// </summary>
-    void CastRemoveTrap()
+    void CastRemoveTrap(Vector3? aimDirection)
     {
-        TrapSearch.RemoveTrap();
+        UUObject target = ObjectSpellTarget("AJ", aimDirection, say: false);
+        if (target == null || !TrapSearch.RemoveTrapFrom(target))
+        {
+            castStruckNothing = true;
+            Messages.Add(1, 271); // the spell has no discernable effect
+        }
     }
 
+    /// <summary>
+    /// Gate Travel: to the moonstone, wherever it lies now, as UW.EXE 0x359e5 (xt_spells, SPELLS.C) sends the player to
+    /// the level the game recorded for it and UW.EXE 0x82864 (do_mstone, SKILLS.C) to the stone there. The original
+    /// records the level when the stone, or anything holding it, is dropped (UW.EXE 0x77110, DoSpecialActions, BAGS.C),
+    /// clears it when it is picked up (UW.EXE 0x26b8e, player_3dget, INTERACT.C), and starts a new game with it on
+    /// level 2 (UW.EXE 0x6c830, init_char, CHARGEN.C); since only the player moves it, the level it lies on now is the same answer, looked up here
+    /// (FindMoonstone()). Carried, or nowhere: *The moonstone is not available.* (block 1, 273; it said 271). A stone
+    /// with no room for the player beside it lands him on the nearest tile of its level he has mapped and fits on, and
+    /// with none he dies: the user's choice of 14 December 2026 (fix 595), where the original would put him in the rock.
+    /// </summary>
     void CastGateTravel()
     {
-        if (PlayerData.sData.moonstoneDropped)
+        if (!FindMoonstone(out int level))
         {
-            float horizontalDistance = (PlayerObject.Player.mainCamera.transform.position - PlayerData.sData.moonstoneDroppedPosition).magnitude;
-            float verticalDistance = 7.0f * Mathf.Abs(LevelLoader.sLevelLoader.loadedLevel - PlayerData.sData.moonstoneDroppedLevel);
-            float totalDistance = horizontalDistance + verticalDistance;
-            if (totalDistance > 10.0f)
+            castStruckNothing = true;
+            Messages.Add(1, MoonstoneNotAvailable);
+            return;
+        }
+
+        Vector3 from = PlayerObject.Player.mainCamera.transform.position;
+        int fromLevel = LevelLoader.sLevelLoader.loadedLevel;
+        if (level != fromLevel)
+        {
+            // the level first, made if it was never visited, so that the stone is there to be found
+            LevelLoader.sLevelLoader.ChangeLevel(level, PlayerObject.Player.transform.position);
+        }
+
+        UUObject stone = MoonstoneOnLevel(level);
+        Vector3 place = stone != null ? stone.transform.position + Vector3.up : PlayerObject.Player.transform.position;
+        if (!HasRoomForPlayer(place) && !NearestMappedRoom(level, place, out place))
+        {
+            PlayerObject.Player.Die();
+            return;
+        }
+
+        float totalDistance = (from - place).magnitude + 7.0f * Mathf.Abs(fromLevel - level);
+        if (totalDistance > 10.0f)
+        {
+            PlayerData.sData.gateTravelDistance += totalDistance;
+        }
+        PlayerObject.Player.fade = 1.0f;
+        PlayerObject.Player.fadeIn = true;
+        PlayerObject.Player.TeleportTo(place, PlayerObject.Player.transform.rotation);
+    }
+
+    /// <summary>*The moonstone is not available.* (block 1), Gate Travel with no stone placed (UW.EXE 0x359e5).</summary>
+    private const int MoonstoneNotAvailable = 273;
+
+    /// <summary>
+    /// The level the moonstone lies on, on its own or inside anything, false when the player carries it. A level never
+    /// visited holds it where the level's data has it: only level 2's does, where a new game starts it.
+    /// </summary>
+    private static bool FindMoonstone(out int level)
+    {
+        level = 0;
+        if ((Inventory.sInv != null && Inventory.sInv.FindObjectInInventory(EObjectType.Moonstone) != null)
+            || HoldsMoonstone(Inventory.sInv != null ? Inventory.sInv.mouseCursorCarriedPortable : null))
+        {
+            return false;
+        }
+
+        LevelLoader loader = LevelLoader.sLevelLoader;
+        for (int i = 1; i < loader.levels.Length; ++i)
+        {
+            if (MoonstoneOnLevel(i) != null)
             {
-                PlayerData.sData.gateTravelDistance += totalDistance;
+                level = i;
+                return true;
             }
-            LevelLoader.sLevelLoader.ChangeLevel(PlayerData.sData.moonstoneDroppedLevel, PlayerData.sData.moonstoneDroppedPosition + Vector3.up);
         }
-        else
+
+        if (loader.levels.Length > MoonstoneStartLevel && loader.levels[MoonstoneStartLevel] == null)
         {
-            Messages.Add(1, 271);
+            level = MoonstoneStartLevel;
+            return true;
         }
+        return false;
+    }
+
+    /// <summary>The level the moonstone starts on in a new game (UW.EXE 0x6c830, init_char, CHARGEN.C).</summary>
+    private const int MoonstoneStartLevel = 2;
+
+    /// <summary>The object of <paramref name="level"/> that is the moonstone or holds it, null if none or the level was never made.</summary>
+    private static UUObject MoonstoneOnLevel(int level)
+    {
+        Level lev = level > 0 && level < LevelLoader.sLevelLoader.levels.Length ? LevelLoader.sLevelLoader.levels[level] : null;
+        if (lev == null)
+        {
+            return null;
+        }
+        // walked to the end: the list's enumerator unlocks it only there (ObservableLinkedList.GetEnumerator())
+        UUObject found = null;
+        foreach (LevelObject obj in lev.worldObj)
+        {
+            if (found == null && obj is UUObject u && u != null && HoldsMoonstone(u))
+            {
+                found = u;
+            }
+        }
+        return found;
+    }
+
+    private static bool HoldsMoonstone(UUObject obj)
+    {
+        return obj != null && (obj.type == EObjectType.Moonstone
+            || (Inventory.sInv != null && Inventory.sInv.FindObjectInInventoryRecursive(obj.contents, EObjectType.Moonstone) != null));
+    }
+
+    /// <summary>
+    /// The nearest place to <paramref name="near"/> on a tile of <paramref name="level"/> the player has mapped where he
+    /// fits, false if there is none (Gate Travel's walled-in moonstone).
+    /// </summary>
+    private static bool NearestMappedRoom(int level, Vector3 near, out Vector3 place)
+    {
+        place = near;
+        int cx = Tile.GetTileX(near.x);
+        int cy = Tile.GetTileY(near.z);
+        for (int r = 0; r < 64; ++r)
+        {
+            float best = float.MaxValue;
+            for (int x = cx - r; x <= cx + r; ++x)
+            {
+                for (int y = cy - r; y <= cy + r; ++y)
+                {
+                    if (Mathf.Max(Mathf.Abs(x - cx), Mathf.Abs(y - cy)) != r || !MapScreen.IsMapped(level, x, y))
+                    {
+                        continue;
+                    }
+                    Tile t = LevelLoader.GetTile(level, x, y);
+                    if (t == null || t.type == 0)
+                    {
+                        continue;
+                    }
+                    Vector3 candidate = t.GetCenter() + Vector3.up;
+                    float d = (candidate - near).sqrMagnitude;
+                    if (d < best && HasRoomForPlayer(candidate))
+                    {
+                        best = d;
+                        place = candidate;
+                    }
+                }
+            }
+            if (best < float.MaxValue)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>What the Poison spell does, at once: 5d4 (UW.EXE 0x34bd4, through 0x38eee(5, 4)).</summary>
@@ -4903,34 +5202,26 @@ public class Magic : MonoBehaviour
             && !Physics.CheckSphere(place + 0.8f * Vector3.up, 0.4f, mask, QueryTriggerInteraction.Ignore);
     }
 
-    void CastCurse()
-    {
-        float radius = 3.0f * Tile.xzScale;
-        int count = Physics.OverlapSphereNonAlloc(
-                     PlayerObject.Player.mainCamera.transform.position + radius * PlayerObject.Player.mainCamera.transform.forward, radius,
-                     cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
-        for (int i = 0; i < count; i++)
-        {
-            Collider col = cachedColliders[i];
-            if (col is CharacterController)
-            {
-                Critter critter = col.transform.root.gameObject.GetComponent<Critter>();
-                if (critter != null && critter.IsDamageable())
-                {
-                    critter.TryCurse();
+    /// <summary>
+    /// What Curse takes off a creature's swing at the player while it lasts, on every body part: 3, as UW.EXE
+    /// 0x7e007 (player_affected_by, PLAYDATA.C) adds it to the protection cells DS:0x266a, which UW.EXE 0x24ac9
+    /// (frp_check, COMBAT.C) takes off the attacker's score - the cells an "of Protection" piece fills. Melee
+    /// only, as there; 0 when the spell is not running.
+    /// </summary>
+    public int CurseWard() => IsSpellActive(ESpell.Curse) ? CurseWardPoints : 0;
 
-                    // Ours: the curse shows on the creature, with the lights of the other spells that take on
-                    // one (the user's choice of 5 December 2026; before, the glow and runes of Name Enchantment)
-                    ParticleSpawner.SpawnSpellEffect(critter, ParticleSpawner.CurseLights);
-                }
-            }
-        }
-    }
+    private const int CurseWardPoints = 3;
 
     void CastRoamingSight()
     {
         StartCoroutine(RoamingSight());
     }
+
+    /// <summary>Roaming Sight's eye is out: the spell lasting, or the view fading back to the player.</summary>
+    public bool RoamingSightRunning { get; private set; }
+
+    /// <summary>The spell ended and its eye still fading out, when a new cast would find no room for its camera.</summary>
+    private bool RoamingSightFading => RoamingSightRunning && !IsSpellActive(ESpell.RoamingSight);
 
     private void RoamingSightControls(Camera c, ref float yaw, ref float yawVel, ref float pitch, ref Vector3 pos, ref Vector3 vel)
     {
@@ -4967,6 +5258,7 @@ public class Magic : MonoBehaviour
 
     private IEnumerator RoamingSight()
     {
+        RoamingSightRunning = true;
         // adding the camera to the Magic object - seems ok
         Camera c = gameObject.AddComponent<Camera>();
         c.clearFlags = CameraClearFlags.SolidColor;
@@ -5026,6 +5318,7 @@ public class Magic : MonoBehaviour
         Destroy(c);
         Destroy(l);
 
+        RoamingSightRunning = false;
         PlayerObject.DisableControls(EControlMask.RoamingSight, false);
         
         // Show the weapon again
@@ -5044,28 +5337,115 @@ public class Magic : MonoBehaviour
         PlayerObject.Player.fade = 0.0f;
     }
 
+    /// <summary>
+    /// Armageddon, as UW.EXE 0x359e5 (xt_spells, SPELLS.C) casts it: everything the player carries but his fist goes,
+    /// the runes of the bag and of the shelf, every object of the level, and the sapling is forgotten; then every level
+    /// is swept the same way on arrival, under a saved flag (UW.EXE 0x80d16, do_level_hacks, GAMEWRAP.C;
+    /// SweepAfterArmageddon()). Doors, bridges and wall writings stay, ours, the user's choice of 14 December 2026
+    /// (fix 127): inanimate, and the spell is more an easter egg than a way to play. It destroyed the objects of every
+    /// level visited at the cast, the fist with them, and kept the shelf and the sapling (fixes 127, 512, 587).
+    /// </summary>
     private void CastArmageddon()
     {
-        // destroy all UUObjects
-        Inventory.sInv.Clear();
-        ClearRunestones();
-
-        foreach (UUObject o in FindObjectsByType<UUObject>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        Inventory inv = Inventory.sInv;
+        List<UUObject> carried = new(inv.inventory);
+        foreach (UUObject worn in inv.invSlotContents)
         {
-            // don't like how the door includes the frame - maybe move the frame to a separate object without a UUObject.
-            // it does remove all locks so doors are immediately openable
-            if (!(o is Decal or Door or Bridge))
+            if (worn != null)
             {
-                if (o is Critter)
+                carried.Add(worn);
+            }
+        }
+        if (inv.mouseCursorCarriedPortable != null)
+        {
+            carried.Add(inv.mouseCursorCarriedPortable);
+        }
+        inv.Clear();
+        foreach (UUObject item in carried)
+        {
+            if (item != null && item != inv.fist)
+            {
+                DestroyWithContents(item);
+            }
+        }
+        // the hand empty, the fist takes it, as when a weapon is put away (Inventory)
+        if (inv.fist != null && !inv.fist.isActiveAndEnabled)
+        {
+            inv.fist.Equip();
+        }
+
+        ClearRunestones();
+        spellInProgress.Clear();
+        PlayerData.sData.saplingPlanted = false;
+        PlayerData.sData.armageddon = true;
+        SweepAfterArmageddon();
+    }
+
+    /// <summary>
+    /// After Armageddon, the level loaded is emptied: every object on it, creatures included, but its doors, bridges and
+    /// wall writings (CastArmageddon()) and its stairs (IsStairway()), and the lights of ours on the walls of its halls,
+    /// which the user asked gone too on 18 December 2026. Run at the cast and on every arrival on a level, as the original's clearobj
+    /// (UW.EXE 0x80d16, do_level_hacks, GAMEWRAP.C) - not on loading a save, as there (fix 127). Nothing before the cast.
+    /// </summary>
+    public static void SweepAfterArmageddon()
+    {
+        if (PlayerData.sData == null || !PlayerData.sData.armageddon)
+        {
+            return;
+        }
+
+        // the lights the remake hangs on the walls of the halls go too (DynamicLights.CreateWallLights())
+        DynamicLights.ClearWallLights();
+
+        List<UUObject> doomed = new();
+        foreach (LevelObject obj in LevelLoader.worldObj)
+        {
+            if (obj is UUObject u && u != null && u is not (Decal or Door or Bridge) && u != Inventory.sInv.fist
+                && !IsStairway(u))
+            {
+                doomed.Add(u);
+            }
+        }
+        foreach (UUObject u in doomed)
+        {
+            if (u is Critter critter)
+            {
+                Utils.DestroyCritter(critter);
+            }
+            else
+            {
+                DestroyWithContents(u);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether an object takes the player to another level: a teleport trap whose level is another, or the move trigger
+    /// that springs one (Trigger.MarkAsStairIfNeeded()), the stairs. Armageddon keeps them, ours, the user's choice of 18
+    /// December 2026: the original's clearobj takes them with the rest (UW.EXE 0x2994b, Map_ObjFix, OBJECTS.C), and the
+    /// level can then be left only by Gate Travel, so the emptied dungeon could hardly be walked (fix 127).
+    /// </summary>
+    private static bool IsStairway(UUObject obj)
+    {
+        static bool ChangesLevel(UUObject o) => o != null && o.type == EObjectType.TeleportTrap && o.z != 0 && o.z != o.levelIndex;
+        return ChangesLevel(obj)
+            || (obj.type == EObjectType.MoveTrigger && ChangesLevel(LevelLoader.GetObj(obj.link, obj.levelIndex)));
+    }
+
+    /// <summary>An object destroyed with whatever it holds.</summary>
+    private static void DestroyWithContents(UUObject item)
+    {
+        if (item.contents != null)
+        {
+            foreach (UUObject inside in new List<UUObject>(item.contents))
+            {
+                if (inside != null)
                 {
-                    Utils.DestroyCritter((Critter)o);
-                }
-                else
-                {
-                    Utils.DestroyItem(o);
+                    DestroyWithContents(inside);
                 }
             }
         }
+        Utils.DestroyItem(item);
     }
 
     /// <summary>
@@ -5122,82 +5502,96 @@ public class Magic : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// Summon Monster, as UW.EXE 0x351e5 (creat_spell, SPELLS.C, mode 4) casts it for the player: a creature of the band
+    /// the Casting skill sets (SummonedType()), on the floor 12/8 of a tile ahead (CreationSpot()), the player's ally.
+    /// With no room, *There is no room to create that.*, the mana spent (fix 765). It was a creature of a kind the
+    /// player had met, drawn evenly, and never failed (fix 82).
+    /// </summary>
     void CastSummonMonster()
     {
-        // find a spot on the ground if possible (could be jumping or flying or swimming)
-        // if you are swimming it will just splash and disappear I guess, unless it's a flyer
-        // start at 4m away so it's visible if you are looking straight ahead
-        Vector3 start = PlayerObject.Player.transform.position + Vector3.up;
-        Vector3 dir = PlayerObject.Player.transform.forward;
-        int layerMask = LayerMasks.EnvironmentAndCeiling | (1 << LayerMask.NameToLayer("Objects"));
-        RaycastHit hit;
-        bool bam = Physics.SphereCast(start, 0.25f, dir, out hit, 4.0f, layerMask);
-        start += dir * (bam ? hit.distance : 4.0f);
-        bam = Physics.SphereCast(start, 0.2f, Vector3.down, out hit, 2.0f, layerMask);
-        start += Vector3.down * (bam ? hit.distance : 2.0f);
-
-        // spawn monster here - just the ones that don't talk in the game
-        EObjectType typeToSpawn = PlayerObject.Player.GetRandomEncounteredCritter();
-        if (typeToSpawn != 0)
+        EObjectType typeToSpawn = SummonedType();
+        if (typeToSpawn == 0)
         {
-            // TODO: spawn flyer if on water, or if over ledge
-            CritterEncounterData? encounterData = PlayerObject.Player.GetEncounteredCritterData(typeToSpawn);
-            if (encounterData != null)
-            {
-                // Create dummy objData (unlink it)
-                ushort[] objData = { (ushort)((int)typeToSpawn | (1 << 15)), 0, 40, 0 };
-                // Read critterData from the level where this critter was encountered
-                byte[] critterData = LevelLoader.sLevelLoader.ReadCritterDataFromLevel(encounterData.Value.level, encounterData.Value.objectIndex);
-                
-                if (critterData != null)
-                {
-                    // A new creature, not a copy of the one met: no whoami, so neither that one's
-                    // name and conversation (the gazer of level 2 has whoami 110) nor the silence of
-                    // whoami 255, and goal 8 against no one, as the original's summon starts it:
-                    // UW.EXE 0x351e5 (creat_spell, SPELLS.C) and 0x7010e (creature_obj_init, CREATURE.C).
-                    critterData[18] = 0;
-                    critterData[3] = 8;
-                    critterData[4] &= 0xf0;
-                    Critter obj = LevelLoader.sLevelLoader.CreateObjectOfType(objData, critterData) as Critter;
-                    if (obj != null)
-                    {
-                        obj.transform.position = start;
-                        // Calculate sub-tile coordinates (0-7) from world position
-                        obj.x = Tile.GetSubTileX(start.x);
-                        obj.y = Tile.GetSubTileY(start.z);
-                        LevelLoader.AddToWorld(obj);
-                        obj.WorldInitialize();
-                        obj.PostLoadInitialize();
-
-                        Vector3 spawnPos = start;
-                        if (obj.movementType == Critter.EMovementType.Flying)
-                        {
-                            spawnPos.y += 2.0f;
-                        }
-
-                        int tileX = Tile.GetTileX(spawnPos.x);
-                        int tileY = Tile.GetTileY(spawnPos.z);
-                        // allow it to wander (otherwise it tries to path to the wrong place)
-                        obj.xhome = tileX;
-                        obj.yhome = tileY;
-                        obj.transform.position = spawnPos;
-                        obj.FitFlightHeight();
-                        obj.x = Tile.GetSubTileX(spawnPos.x);
-                        obj.y = Tile.GetSubTileY(spawnPos.z);
-
-                        // Mellow and the player's ally, as the original's (UW.EXE 0x351e5, creat_spell,
-                        // SPELLS.C, after creature_obj_init, CREATURE.C): it fights the creatures he
-                        // strikes at any attitude (Critter.AllyJoinsFight()). It was hostile here,
-                        // and looked it, because only a hostile creature went to a fight.
-                        obj.attitude = Critter.EAttitude.Mellow;
-                        obj.summonedByPlayer = true;
-                        obj.BeginAlliance(Critter.EAttitude.Mellow);
-
-                        ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, spawnPos);
-                    }
-                }
-            }
+            castStruckNothing = true;
+            Messages.Add(1, 271); // the spell has no discernable effect
+            return;
         }
+
+        if (!CreationSpot(SummonMonsterEighths, CreatureRoomRadius, 0.1f, out Vector3 spot))
+        {
+            castStruckNothing = true;
+            Messages.Add(1, NoRoomToCreate);
+            return;
+        }
+
+        // its hit points as the original rolls a new creature's: the average times 16 to 39 over 32 (UW.EXE 0x7010e,
+        // creature_obj_init, CREATURE.C); a new creature, with no name or conversation, as the mages' summons (Mage)
+        int hitPoints = Critter.getStats(typeToSpawn).AvgHit * (Random.Range(0, 24) + 16) / 32;
+        Critter obj = Critter.CreateFromStats(typeToSpawn, Critter.EAttitude.Mellow, hitPoints);
+        if (obj == null)
+        {
+            return;
+        }
+
+        obj.transform.position = spot;
+        obj.x = Tile.GetSubTileX(spot.x);
+        obj.y = Tile.GetSubTileY(spot.z);
+        LevelLoader.AddToWorld(obj);
+        obj.WorldInitialize();
+        obj.PostLoadInitialize();
+
+        Vector3 spawnPos = spot;
+        if (obj.movementType == Critter.EMovementType.Flying)
+        {
+            spawnPos.y += 2.0f;
+        }
+
+        // allow it to wander (otherwise it tries to path to the wrong place)
+        obj.xhome = Tile.GetTileX(spawnPos.x);
+        obj.yhome = Tile.GetTileY(spawnPos.z);
+        obj.transform.position = spawnPos;
+        obj.FitFlightHeight();
+        obj.x = Tile.GetSubTileX(spawnPos.x);
+        obj.y = Tile.GetSubTileY(spawnPos.z);
+
+        // Mellow and the player's ally, as the original's (UW.EXE 0x351e5, creat_spell,
+        // SPELLS.C, after creature_obj_init, CREATURE.C): it fights the creatures he
+        // strikes at any attitude (Critter.AllyJoinsFight()). It was hostile here,
+        // and looked it, because only a hostile creature went to a fight.
+        obj.attitude = Critter.EAttitude.Mellow;
+        obj.summonedByPlayer = true;
+        obj.BeginAlliance(Critter.EAttitude.Mellow);
+
+        ParticleSpawner.SpawnParticle(EParticleType.MagicCreateFood, spawnPos);
+    }
+
+    /// <summary>
+    /// The kind of creature the player's Summon Monster makes, 0 if none can be found: 64 + n + rand() % n, n the Casting
+    /// skill and at least 2, drawn again for one with no hit points, one with bit 1 of critterStats byte 0x0a, one that
+    /// swims, and 123 and 124 (UW.EXE 0x351e5, creat_spell, SPELLS.C): bats and rats at Casting 2, golems, reapers and
+    /// fire elementals among those at 30. The remake's filter is kept too, the user's choice of 14 December 2026 (fix 82):
+    /// no creature that opens doors (ComObjProps.canBeSummoned), so no humanoid.
+    /// </summary>
+    private static EObjectType SummonedType()
+    {
+        int n = Mathf.Max(2, Skills.GetSkill(ESkill.Casting));
+        for (int tries = 0; tries < 200; ++tries)
+        {
+            int t = 64 + n + Random.Range(0, n);
+            if (t >= 128 || t == 123 || t == 124 || !Critter.canBeSummoned((EObjectType)t))
+            {
+                continue;
+            }
+            ObjectsData.CritterData stats = Critter.getStats((EObjectType)t);
+            // byte 0x0a: bit 1, and bit 6 the swimmers
+            if (stats.AvgHit == 0 || (stats.Passive & 0x02) != 0 || (stats.Passive & 0x40) != 0)
+            {
+                continue;
+            }
+            return (EObjectType)t;
+        }
+        return 0;
     }
 
     private void CastSheetLightning()
@@ -6249,6 +6643,12 @@ public class Magic : MonoBehaviour
         {
             foreach (SActiveSpell savedSpell in data.activeSpells)
             {
+                // a Roaming Sight is dropped: its view is not saved, and starting it again would let one cast look over
+                // a level twice (the user's choice of 18 December 2026, fix 515); it came back with no view
+                if (savedSpell.spell == (int)ESpell.RoamingSight)
+                {
+                    continue;
+                }
                 activeSpells.Add(new SActiveSpell
                 {
                     spell = savedSpell.spell,

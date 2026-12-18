@@ -130,9 +130,9 @@ public class PlayerData : MonoBehaviour
     public Vector3 saplingPlantedPosition;
     public int saplingPlantedLevel;
 
-    public bool moonstoneDropped;
-    public Vector3 moonstoneDroppedPosition;
-    public int moonstoneDroppedLevel;
+    /// <summary>Armageddon was cast: every level is swept on arrival (Magic.SweepAfterArmageddon()). False in an older save.</summary>
+    public bool armageddon;
+
 
     public int talismansCollected;
 

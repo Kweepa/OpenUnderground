@@ -55,12 +55,12 @@ namespace Game.Scripts.CritterVariants
 
             base.Update();
 
-            if (Time.deltaTime > 1e-7f && cachedAnimator.speed > 0)
+            if (WorldTime.DeltaTime > 1e-7f && cachedAnimator.speed > 0)
             {
-                swimmerVelocity = Utils.DampedApproach(swimmerVelocity, swimmerDesiredMotion / Time.deltaTime, 1.0f);
+                swimmerVelocity = Utils.DampedApproach(swimmerVelocity, swimmerDesiredMotion / WorldTime.DeltaTime, 1.0f);
                 if (cachedCharacterController.enabled)
                 {
-                    cachedCharacterController.Move(swimmerVelocity * Time.deltaTime);
+                    cachedCharacterController.Move(swimmerVelocity * WorldTime.DeltaTime);
                 }
                 
                 if (waterRipple != null)
@@ -69,11 +69,11 @@ namespace Game.Scripts.CritterVariants
 
                     if (state == EState.Attack || state == EState.Flinch)
                     {
-                        splashTime += Time.deltaTime;
+                        splashTime += WorldTime.DeltaTime;
                     }
                     else
                     {
-                        splashTime -= Time.deltaTime;
+                        splashTime -= WorldTime.DeltaTime;
                     }
                     splashTime = Mathf.Clamp01(splashTime);
                     rippleOpacity += splashTime;
@@ -81,7 +81,7 @@ namespace Game.Scripts.CritterVariants
 
                     if (state == EState.Die || state == EState.Dead)
                     {
-                        deadTime += Time.deltaTime;
+                        deadTime += WorldTime.DeltaTime;
                         deadTime = Mathf.Clamp01(deadTime);
                     }
 

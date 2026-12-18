@@ -1400,10 +1400,8 @@ public class PlayerObject : MonoBehaviour
         // In water the original's swim, on lava half the walk (fixes 80 and 135).
         moveSpeed *= ModeWalkSpeed() / groundSpeed;
 
-        if (Magic.sMagic.IsSpellActive(Magic.ESpell.Speed))
-        {
-            moveSpeed *= 2.0f;
-        }
+        // Time Warp, the original's Speed, leaves the player's pace alone and slows the rest (WorldTime); it doubled
+        // his walk and leap until 18 December 2026 (fix 561)
 
         // With a panel up the keyboard still walks, the arrows too, and so does the pad's left stick.
         bool allowMove = controlsActive || (controlsDisabled & ~(EControlMask.Magic | EControlMask.Inventory)) == 0;
@@ -1476,7 +1474,7 @@ public class PlayerObject : MonoBehaviour
         {
             longJumpStarting = false;
             moveSpeed = (leapMoveSpeed > 0.0f
-                ? leapMoveSpeed * (Magic.sMagic.IsSpellActive(Magic.ESpell.Speed) ? 2.0f : 1.0f)
+                ? leapMoveSpeed
                 : airMoveSpeed) * airSpeedScale;
         }
 
@@ -2943,7 +2941,8 @@ public class PlayerObject : MonoBehaviour
         GetComponentInChildren<ScreenShake>().Shake();
     }
 
-    private void Die()
+    /// <summary>The player's death, at once: hit points to 0, then the rebirth at the sapling or the end (also Gate Travel's walled-in moonstone).</summary>
+    public void Die()
     {
         PlayerData.sData.hp = 0;
         PlayerData.sData.dead = true;
@@ -3508,33 +3507,5 @@ public class PlayerObject : MonoBehaviour
                 originalHp = originalHp
             };
         }
-    }
-
-    public EObjectType GetRandomEncounteredCritter()
-    {
-        List<int> encountered = new List<int>();
-        for (int i = 64; i < 121; ++i) // everything up to and including fire elemental
-        {
-            Critter.EMovementType movementType = (Critter.EMovementType) Critter.getStats((EObjectType)i).Category; 
-            if (Critter.canBeSummoned((EObjectType)i)
-                && movementType != Critter.EMovementType.Swimming
-                && encounteredCritterData[i - 64] != null)
-            {
-                encountered.Add(i);
-            }
-        }
-
-        if (encountered.Count > 0)
-        {
-            return (EObjectType)encountered[Random.Range(0, encountered.Count)];
-        }
-
-        return 0;
-    }
-
-    public CritterEncounterData? GetEncounteredCritterData(EObjectType type)
-    {
-        int typeIndex = (int)type - 64;
-        return encounteredCritterData[typeIndex];
     }
 }
