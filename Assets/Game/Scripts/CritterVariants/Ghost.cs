@@ -105,14 +105,14 @@ namespace Game.Scripts.CritterVariants
             {
                 if (eyeColorSpeed > 0.0f && eyeColorTime < 1.0f)
                 {
-                    eyeColorTime = Mathf.Clamp01(eyeColorTime + Time.deltaTime * eyeColorSpeed);
+                    eyeColorTime = Mathf.Clamp01(eyeColorTime + WorldTime.DeltaTime * eyeColorSpeed);
                     Color c = Color.Lerp(eyeColorSource, eyeColorTarget, eyeColorTime);
                     body.material.SetColor(eyeColorPropertyId, c);
                 }
 
                 if (deathDissolveSpeed > 0.0f && deathDissolve > -1.0f)
                 {
-                    deathDissolve = Mathf.Clamp(deathDissolve - Time.deltaTime * deathDissolveSpeed, -1.0f, 2.0f);
+                    deathDissolve = Mathf.Clamp(deathDissolve - WorldTime.DeltaTime * deathDissolveSpeed, -1.0f, 2.0f);
                     body.material.SetFloat(dissolvePropertyId, 2.0f * deathDissolve);
                 }
             }

@@ -54,16 +54,16 @@ namespace Game.Scripts.CritterVariants
             base.Update();
 
             // Handle standard body fade in/out
-            bodyFadeVal = Mathf.MoveTowards(bodyFadeVal, bodyFadeIn ? 1.0f : 0.0f, Time.deltaTime);
+            bodyFadeVal = Mathf.MoveTowards(bodyFadeVal, bodyFadeIn ? 1.0f : 0.0f, WorldTime.DeltaTime);
             bodyMesh.material.SetFloat("_Dissolve", Mathf.Lerp(dissolveMin, dissolveMax, bodyFadeVal));
             bodyMesh.material.SetFloat("_InteriorSpread", Mathf.Lerp(interiorMin, interiorMax, bodyFadeVal));
 
             // Handle eye fade in/out
-            eyeFadeVal = Mathf.MoveTowards(eyeFadeVal, eyeFadeIn ? 1.0f : 0.0f, Time.deltaTime);
+            eyeFadeVal = Mathf.MoveTowards(eyeFadeVal, eyeFadeIn ? 1.0f : 0.0f, WorldTime.DeltaTime);
             eyesMesh.material.SetFloat("_Dissolve", Mathf.Lerp(dissolveMin, dissolveMax, eyeFadeVal));
 
             // Handle death dissolve effect
-            deathDissolve = Mathf.MoveTowards(deathDissolve, 1.0f, deathDissolveSpeed * Time.deltaTime);
+            deathDissolve = Mathf.MoveTowards(deathDissolve, 1.0f, deathDissolveSpeed * WorldTime.DeltaTime);
             bodyMesh.material.SetFloat("_DeathDissolve", deathDissolve);
         }
 

@@ -95,7 +95,11 @@ public class Book : UUObject
         }
         else if (isEnchanted)
         {
-            UseEnchantedScrollOrPotion();
+            // an aimed spell waits for its target, a missile's for the click (Magic.TryReadyScrollSpell(), fix 767)
+            if (!Magic.sMagic.TryReadyScrollSpell(this))
+            {
+                UseEnchantedScrollOrPotion();
+            }
             return EEquipAction.Consume;
         }
         else

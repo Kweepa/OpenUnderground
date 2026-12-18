@@ -146,7 +146,10 @@ public class UUObject : LevelObject
     public void SetEnchantment(int enchantmentIndex)
     {
         enchantmentNumber = enchantmentIndex;
-        enchantmentName = StringLoader.GetString(6, enchantmentIndex);
+        // the spell renamed Time Warp is named so on what carries it too, the potion of the debris' loot (DebrisLootTables)
+        enchantmentName = enchantmentIndex == Magic.StringIndexTimeWarp
+            ? Magic.TimeWarpName
+            : StringLoader.GetString(6, enchantmentIndex);
     }
 
     /// <summary>
@@ -2615,8 +2618,8 @@ public class UUObject : LevelObject
             if (rb != null)
             {
                 uuData.hasRigidbody = true;
-                uuData.velocity = rb.linearVelocity;
-                uuData.angularVelocity = rb.angularVelocity;
+                // at its own pace, should Time Warp or Freeze Time be holding it (WorldTime)
+                WorldTime.OwnMotion(rb, out uuData.velocity, out uuData.angularVelocity);
                 uuData.useGravity = rb.useGravity;
                 uuData.rotationFrozen = rb.constraints == RigidbodyConstraints.FreezeRotation;
             }

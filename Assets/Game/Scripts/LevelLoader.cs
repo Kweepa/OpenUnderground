@@ -683,6 +683,8 @@ public class LevelLoader : MonoBehaviour
         {
             CreateLavaLights();
             DynamicLights.CreateWallLights();
+            // after Armageddon every arrival empties the level (UW.EXE 0x80d16, do_level_hacks, GAMEWRAP.C)
+            Magic.SweepAfterArmageddon();
             return;
         }
         
@@ -694,6 +696,7 @@ public class LevelLoader : MonoBehaviour
 
         CreateLavaLights();
         DynamicLights.CreateWallLights();
+        Magic.SweepAfterArmageddon();
     }
 
     /// <summary>

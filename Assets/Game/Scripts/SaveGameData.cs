@@ -149,10 +149,8 @@ public class PlayerSaveData
     public bool saidFanlo;
     public bool saplingPlanted;
     public Vector3 saplingPlantedPosition;
+    public bool armageddon;
     public int saplingPlantedLevel;
-    public bool moonstoneDropped;
-    public Vector3 moonstoneDroppedPosition;
-    public int moonstoneDroppedLevel;
     public int talismansDestroyed;
     public int talismansCollected;
     public bool garamonAtRest;

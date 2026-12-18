@@ -1,29 +1,8 @@
-using UnityEngine;
-
+/// <summary>
+/// The moonstone, Gate Travel's destination. Where it lies is looked up at the cast (Magic.CastGateTravel()), as the
+/// original records only its level and finds it there; until 18 December 2026 this class noted where it came to rest
+/// on the floor, so that a stone dropped in a bag was never found (fix 595).
+/// </summary>
 public class Moonstone : UUObject
 {
-    public override void TryInteract(UUObject originator, UUObject sender, EAction action)
-    {
-        base.TryInteract(originator, sender, action);
-        if (action == EAction.Use)
-        {
-            PlayerData.sData.moonstoneDropped = false;
-        }
-    }
-
-    public override void Update()
-    {
-        base.Update();
-
-        if (!PlayerData.sData.moonstoneDropped)
-        {
-            Rigidbody rb = gameObject.GetComponent<Rigidbody>();
-            if (rb != null && rb.IsSleeping())
-            {
-                PlayerData.sData.moonstoneDropped = true;
-                PlayerData.sData.moonstoneDroppedLevel = LevelLoader.sLevelLoader.loadedLevel;
-                PlayerData.sData.moonstoneDroppedPosition = rb.position;
-            }
-        }
-    }
 }

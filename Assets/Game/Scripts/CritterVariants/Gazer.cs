@@ -67,7 +67,7 @@ namespace Game.Scripts.CritterVariants
 
             if (eyeColorTime < 1.0f)
             {
-                eyeColorTime = Mathf.Clamp01(eyeColorTime + Time.deltaTime);
+                eyeColorTime = Mathf.Clamp01(eyeColorTime + WorldTime.DeltaTime);
                 Color c = eyeColorTime < 0.5f
                     ? Color.Lerp(Color.green, Color.yellow, 2.0f * eyeColorTime)
                     : Color.Lerp(Color.yellow, Color.red, 2.0f * (eyeColorTime - 0.5f));

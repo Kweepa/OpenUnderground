@@ -700,6 +700,13 @@ public class MapScreen : MonoBehaviour
 
     public static bool IsMapScreenVisible() => sMapScreen != null && sMapScreen.visible;
 
+    /// <summary>Whether the map of <paramref name="level"/> shows tile (x, y): one the player has mapped there.</summary>
+    public static bool IsMapped(int level, int x, int y)
+    {
+        MapPage page = sMapScreen != null && level >= 0 && level < sMapScreen.mapPages.Length ? sMapScreen.mapPages[level] : null;
+        return page != null && x is >= 0 and < 64 && y is >= 0 and < 64 && page.mapped[64 * y + x];
+    }
+
     /// <summary>
     /// Turns the open map to the level loaded, after the Cheats panel changed it. Not while a note
     /// or a line of the notebook is being written: it belongs to the page shown.

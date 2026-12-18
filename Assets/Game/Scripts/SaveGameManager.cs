@@ -1439,9 +1439,7 @@ public class SaveGameManager : MonoBehaviour
         data.saplingPlanted = playerData.saplingPlanted;
         data.saplingPlantedPosition = playerData.saplingPlantedPosition;
         data.saplingPlantedLevel = playerData.saplingPlantedLevel;
-        data.moonstoneDropped = playerData.moonstoneDropped;
-        data.moonstoneDroppedPosition = playerData.moonstoneDroppedPosition;
-        data.moonstoneDroppedLevel = playerData.moonstoneDroppedLevel;
+        data.armageddon = playerData.armageddon;
         data.talismansCollected = playerData.talismansCollected; 
         data.talismansDestroyed = playerData.talismansDestroyed;
         data.garamonAtRest = playerData.garamonAtRest;
@@ -1626,9 +1624,7 @@ public class SaveGameManager : MonoBehaviour
         playerData.saplingPlanted = data.saplingPlanted;
         playerData.saplingPlantedPosition = data.saplingPlantedPosition;
         playerData.saplingPlantedLevel = data.saplingPlantedLevel;
-        playerData.moonstoneDropped = data.moonstoneDropped;
-        playerData.moonstoneDroppedPosition = data.moonstoneDroppedPosition;
-        playerData.moonstoneDroppedLevel = data.moonstoneDroppedLevel;
+        playerData.armageddon = data.armageddon;
         playerData.talismansDestroyed = data.talismansDestroyed;
         playerData.talismansCollected = data.talismansCollected;
         playerData.garamonAtRest = data.garamonAtRest;

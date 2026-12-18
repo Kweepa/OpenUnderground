@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Curse, Speed (now Time Warp), Telekinesis, Freeze Time, Summon Monster, Gate Travel and Armageddon work as in the original; Remove Trap and the scroll of Fireball are aimed.
+
 - Each blow can be a bash, a slash or a thrust again, as in the original game, each with its own damage: Shift with the attack for a bash, which lands a part higher than you aim, Ctrl for a thrust, a part lower, or P, ; and . with the Classic keys. A plain attack, and the pad, still use the weapon's best stroke, so a mace now strikes the head of a creature aimed at the body and a dagger its legs.
 
 - A thrown standard flies straight instead of spinning, and no thrown object or sling stone passes through a wall or the floor any more: a standard thrown hard at a wall could end up inside the rock or under the floor, out of reach for good.

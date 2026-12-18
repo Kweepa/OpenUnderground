@@ -157,7 +157,8 @@ public class Interaction : MonoBehaviour
         Vector3 camPos = mainCam.transform.position;
         Vector3 camFwd = mainCam.transform.forward;
 
-        const float maxDist = 10.0f;
+        // the pointing ray: 10 m, or under Telekinesis as far as the view goes (TelekinesisReach)
+        float maxDist = Magic.sMagic != null && Magic.sMagic.IsSpellActive(Magic.ESpell.Telekinesis) ? TelekinesisReach : 10.0f;
         float radius = 0.1f;
 
         bool pointerFreeForWorldPick = Mouse.current != null
@@ -624,12 +625,20 @@ public class Interaction : MonoBehaviour
         worldPickupSnapshot = null;
     }
 
+    /// <summary>
+    /// How far Telekinesis reaches: anything in view, the whole level across (64 tiles). The original sets the reach to 0,
+    /// which UW.EXE 0x2661b (InPickRange, INTERACT.C) and BlockingTerrain beside it pass at any distance, height and
+    /// terrain (fix 564): what the pointer is on can be used or taken. Walls and closed doors still stop the ray, as
+    /// the original picks only what it draws. It was 9 m.
+    /// </summary>
+    public const float TelekinesisReach = 64 * Tile.xzScale;
+
     /// <param name="subject">Per-object reach; when null, uses <see cref="centeredObject"/>.</param>
     public float GetInteractionDistance(UUObject subject = null)
     {
         if (Magic.sMagic.IsSpellActive(Magic.ESpell.Telekinesis))
         {
-            return 9.0f;
+            return TelekinesisReach;
         }
 
         float thresholdDist = 3.0f;

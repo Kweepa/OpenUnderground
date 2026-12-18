@@ -98,9 +98,9 @@ namespace Game.Scripts.CritterVariants
                     Music.InCombat(this);
             
                     // do 1 damage to the player every so often - until drained
-                    if (Time.time - timeOfNextSlasherHit > 0.0f)
+                    if (WorldTime.Now - timeOfNextSlasherHit > 0.0f)
                     {
-                        timeOfNextSlasherHit = Time.time + Random.Range(1.0f, 4.0f);
+                        timeOfNextSlasherHit = WorldTime.Now + Random.Range(1.0f, 4.0f);
                         int damageToApply = PlayerData.sData.hp > 5 ? 1 : 0;
                         PlayerObject.Player.Damage(Skills.ESkillTestResult.CriticalSuccess, damageToApply, EDamageType.Damage);
                     }
