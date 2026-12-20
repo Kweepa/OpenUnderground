@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Creatures fight a swimming player again: lurkers swam up, the fight music played, and no blow ever came; archers and casters on the bank never shot at a swimmer either. And a lurker now swims faster than you when it comes for you, so turning away no longer ends the fight.
+
 - Magic items work as in the original: a wand goes on casting for a while after its last charge before it snaps, the ruby of level 6 restores mana, a cursed crown bites at your hit points instead of halving your blows, and the spell trap of level 5 fires its fireball. An enchanted crossbow now adds its bonus to the bolts, which the original forgot.
 
 - Curse, Speed (now Time Warp), Telekinesis, Freeze Time, Summon Monster, Gate Travel and Armageddon work as in the original; Remove Trap and the scroll of Fireball are aimed.

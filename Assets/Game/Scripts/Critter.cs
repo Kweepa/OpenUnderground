@@ -1392,6 +1392,23 @@ public class Critter : UUObject
     private const float SlugRunSpeed = 1.0f;
 
     /// <summary>
+    /// The creature's speed when it closes in to attack: its run, but a lurker's and a deep lurker's
+    /// LurkerChaseSpeed.
+    /// </summary>
+    private float ChaseSpeed => type is EObjectType.Lurker or EObjectType.DeepLurker
+        ? Mathf.Max(RunSpeed, LurkerChaseSpeed)
+        : RunSpeed;
+
+    /// <summary>
+    /// A lurker's chase, in metres a second, a quarter above the player's swim of 2.88 (the original's 246,
+    /// PlayerObject.ModeForwardSpeed()). Ours, the user's choice and value of 20 December 2026: the original's
+    /// lurkers chase at their data's run, 3 units for a lurker and 4 for a deep lurker (1.65 and 2.2 m/s), and here
+    /// a swimmer left either behind without trying, so a fight in the water was over as soon as he turned away. A
+    /// tenth above the swim was tried first: the lurker fell too far behind each time it stopped to strike.
+    /// </summary>
+    private const float LurkerChaseSpeed = 3.6f;
+
+    /// <summary>
     /// The speed, in the original's units, of the three types whose data has none, 79, 125 and 126, all of them on
     /// level 9 and all but one with goal 11. The original moves them only there: every tick a new heading at random
     /// and a speed of 0 or 1 (UW.EXE 0x1b8fa (critter_mv, AI.C), <c>SET_SPEED(meptr, rand() % 2)</c>); with their
@@ -3208,7 +3225,7 @@ public class Critter : UUObject
         case EState.Approach:
             slot = 7;
             advanceShotTime = 0.0f;
-            ChangeAnimation(GaitClip(RunSpeed));
+            ChangeAnimation(GaitClip(ChaseSpeed));
             wallRubTime = 0.0f;
             flyerBobTime = 0.0f;
             break;
@@ -3411,7 +3428,38 @@ public class Critter : UUObject
             return attackTarget.transform.TransformPoint(attackTarget.cachedCharacterController.center);
         }
 
-        return PlayerObject.Player.mainCamera!.transform.position + 0.5f * Vector3.down;
+        return PlayerPointBelowEye(0.5f, PlayerBodyMiddle());
+    }
+
+    /// <summary>
+    /// A point of the player's body <paramref name="belowEye"/> metres under his eye, but never lower
+    /// than <paramref name="lowest"/>. Swimming, the eye goes down to just above the water
+    /// (PlayerObject.SwimEyeY()) while his capsule stays standing on the water's floor, so a point
+    /// half a metre under the eye was under that floor: every line to it met the floor, and no
+    /// creature struck a swimmer or shot at one, though it came close (fix 768). On land the eye
+    /// is high enough that the floor never applies.
+    /// </summary>
+    private static Vector3 PlayerPointBelowEye(float belowEye, float lowest)
+    {
+        Vector3 point = PlayerObject.Player.mainCamera!.transform.position + belowEye * Vector3.down;
+        point.y = Mathf.Max(point.y, lowest);
+        return point;
+    }
+
+    /// <summary>The height of the middle of the player's capsule.</summary>
+    private static float PlayerBodyMiddle()
+    {
+        PlayerObject player = PlayerObject.Player;
+        CharacterController body = player.cachedCharacterController;
+        return body != null ? player.transform.TransformPoint(body.center).y : player.transform.position.y;
+    }
+
+    /// <summary>The height of the bottom of the player's capsule.</summary>
+    private static float PlayerBodyBottom()
+    {
+        PlayerObject player = PlayerObject.Player;
+        CharacterController body = player.cachedCharacterController;
+        return body != null ? PlayerBodyMiddle() - 0.5f * body.height : player.transform.position.y;
     }
 
     private Vector3 GetTargetFootPos()
@@ -3425,7 +3473,7 @@ public class Critter : UUObject
                    + 0.5f * attackTarget.cachedCharacterController.height * Vector3.down;
         }
 
-        return PlayerObject.Player.mainCamera!.transform.position + 1.5f * Vector3.down;
+        return PlayerPointBelowEye(1.5f, PlayerBodyBottom());
     }
 
     /// <summary>
@@ -6126,7 +6174,7 @@ public class Critter : UUObject
 
                 // One crossing lava does not stop in it to fight: its path ends out of the lava.
                 bool crossingLava = AvoidsLava() && StandsInLava();
-                if (MoveAlongPath(RunSpeed, 0.3f))
+                if (MoveAlongPath(ChaseSpeed, 0.3f))
                 {
                     // idle will repath
                     SetState(EState.Idle);
