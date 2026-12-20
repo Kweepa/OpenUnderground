@@ -6,8 +6,8 @@ using UnityEngine;
 /// </summary>
 /// <remarks>
 /// SPELLS.GR has 21 icons, 0 to 20, and every one of them is taken. The effects that had none - Poison
-/// Resistance, the two Magic Protections, the two Regenerations and the dragon skin boots - get one
-/// here, numbered from 21 on. The ones made from an icon of the original are made from the player's
+/// Resistance, the two Magic Protections, the two Regenerations, the dragon skin boots and a worn Cursed
+/// item - get one here, numbered from 21 on. The ones made from an icon of the original are made from the player's
 /// copy of it, with a colour swap or a mask, so nothing of the original art is shipped; the textures
 /// on the Magic prefab hold only masks and pixels drawn for this.
 ///
@@ -28,8 +28,10 @@ public static class SpellIcons
     public const int Regeneration = 23;
     public const int ManaRegeneration = 24;
     public const int LavaResistance = 25;
+    public const int Cursed = 26;
 
     private const int WaterWalk = 3;
+    private const int Curse = 5;
     private const int Flameproof = 10;
     private const int Light = 17;
     private const int Daylight = 20;
@@ -57,7 +59,7 @@ public static class SpellIcons
         }
 
         Texture2D[] original = DataLoader.sDataLoader.spellsTex;
-        icons = new Texture2D[LavaResistance + 1][];
+        icons = new Texture2D[Cursed + 1][];
         for (int i = 0; i < original.Length && i < icons.Length; ++i)
         {
             icons[i] = new[] { original[i] };
@@ -135,6 +137,15 @@ public static class SpellIcons
         // step where most of it is the brightest yellow.
         icons[LavaResistance] = waterWalk.Swapped(new[] { 197, 199, 200, 201, 203 }, new[] { 16, 19, 184, 187, 187 })
                                          .Cycle(Band(16, 8), skip: 2);
+
+        // A worn Cursed item: the figure of Curse, whose ward the spell gives, in red, stepping through four reds from
+        // dark to bright and over again, so that it is not taken for the spell (the user's choice and colours, 20
+        // December 2026). Its greys, 146 the brightest, keep their shading as shades of each red.
+        Image curse = Image.FromGr("../Data/spells.gr", Curse);
+        int[] greys = { 146, 148, 150, 151, 152, 153 };
+        string[] cursedReds = { "#7a080b", "#9d0b0e", "#c40f13", "#e91217" };
+        icons[Cursed] = System.Array.ConvertAll(cursedReds, red =>
+            curse.ToTexture(greys, ColorUtility.TryParseHtmlString(red, out Color c) ? c : Color.red));
 
         for (int i = 0; i < icons.Length; ++i)
         {
@@ -382,6 +393,16 @@ public static class SpellIcons
 
         public Texture2D ToTexture()
         {
+            return ToTexture(null, Color.clear);
+        }
+
+        /// <summary>
+        /// The picture with the colours of <paramref name="shades"/>, a band of greys whose first is the brightest,
+        /// turned into shades of <paramref name="tint"/>: the brightest is the tint itself, the others darker by as much
+        /// as they are darker than it. None, the picture's own colours.
+        /// </summary>
+        public Texture2D ToTexture(int[] shades, Color tint)
+        {
             Color[] palette = DataLoader.sDataLoader.palettes[0].colors;
             Color[] colours = new Color[pixels.Length];
             for (int y = 0; y < height; ++y)
@@ -390,6 +411,11 @@ public static class SpellIcons
                 {
                     int v = pixels[y * width + x];
                     Color c = palette[v];
+                    if (shades != null && System.Array.IndexOf(shades, v) >= 0)
+                    {
+                        float shade = c.grayscale / Mathf.Max(palette[shades[0]].grayscale, 1e-3f);
+                        c = new Color(tint.r * shade, tint.g * shade, tint.b * shade, 1.0f);
+                    }
                     if (v == 0)
                     {
                         c.a = 0.0f;

@@ -11,6 +11,9 @@ public class ProjectileSaveData : UUObjectSaveData
     // player's missiles and in an older save
     public int shooterIndex;
     public bool createdByCursedEntity;
+    // what the player's launcher adds to the shot (RangedWeapon.AccuracyOfShot, DamageOfShot); 0 in an older save
+    public int launcherAccuracy;
+    public int launcherDamage;
 }
 
 public class Projectile : UUObject
@@ -22,6 +25,13 @@ public class Projectile : UUObject
 
     public GameObject projectileOwner;
     public bool createdByCursedEntity = false;
+
+    /// <summary>
+    /// What the player's launcher adds to this shot: its Accuracy enchantment to the Missile roll that scales the
+    /// damage, its Damage enchantment to the damage after the scale (RangedWeapon.AccuracyOfShot, DamageOfShot).
+    /// </summary>
+    [System.NonSerialized] public int launcherAccuracy;
+    [System.NonSerialized] public int launcherDamage;
     
     [Tooltip("Radius of the projectile capsule for collision detection")]
     public float collisionRadius = 0.1f; // 0.2 on the spell projectiles
@@ -686,7 +696,7 @@ public class Projectile : UUObject
 
         int missile = Skills.GetSkill(ESkill.Missile);
         int scale = MissileScaleUntrained + MissileScalePerPoint * missile;
-        switch (Skills.GetResult(missile, MissileRollDifficulty))
+        switch (Skills.GetResult(missile + launcherAccuracy, MissileRollDifficulty))
         {
         case Skills.ESkillTestResult.CriticalFailure:
             scale += MissileScaleCriticalFailure;
@@ -696,7 +706,7 @@ public class Projectile : UUObject
             break;
         }
 
-        return Mathf.Max(MinimumRolledMaximum, row.damage * scale / MissileScaleUnit);
+        return Mathf.Max(MinimumRolledMaximum, row.damage * scale / MissileScaleUnit) + launcherDamage;
     }
 
     private int GetDamage()
@@ -747,6 +757,8 @@ public class Projectile : UUObject
             projData.shooterIndex = !projData.isPlayerProjectile && projectileOwner != null
                 && projectileOwner.TryGetComponent(out Critter shooter) ? shooter.objectIndex : 0;
             projData.createdByCursedEntity = createdByCursedEntity;
+            projData.launcherAccuracy = launcherAccuracy;
+            projData.launcherDamage = launcherDamage;
         }
     }
 
@@ -758,6 +770,8 @@ public class Projectile : UUObject
         {
             doDamage = projData.doDamage;
             createdByCursedEntity = projData.createdByCursedEntity;
+            launcherAccuracy = projData.launcherAccuracy;
+            launcherDamage = projData.launcherDamage;
             
             // The player, or for now no one: the creature that shot it may not be restored yet, and
             // is found in PostLoadInitialize().

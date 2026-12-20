@@ -6,8 +6,14 @@ public class WandSaveData : UUObjectSaveData
 {
     public int charges;
     public int spellQuality;
+    public bool spellFreed;
 }
 
+/// <summary>
+/// An object that carries a spell with charges: the wands, the two sceptres and the ruby of level 6 (fix 355), all
+/// of them in the original an object with a spell object in its contents, cast from the pack (UW.EXE 0x365e2 (UseObj,
+/// USEITEMS.C), UW.EXE 0x37401 (UseWand, USEITEMS.C)). A plain ruby or sceptre, with no spell, has no use.
+/// </summary>
 public class Wand : UUObject
 {
     public AudioClip snap;
@@ -17,14 +23,37 @@ public class Wand : UUObject
     private int spellQuality;
     /// <summary>True when loading a pre-Wand save (e.g. sceptre as Treasure) that omitted charges.</summary>
     private bool recoverChargesFromLinkedSpell;
+    /// <summary>
+    /// The spell has left a sceptre or the ruby after its charges ran out (ConsumeChargeAfterUse()): a plain object
+    /// from then on. A wand snaps instead.
+    /// </summary>
+    private bool spellFreed;
 
-    public int ChargesRemaining => charges;
+    private bool IsWandType => type is >= EObjectType.WandA and <= EObjectType.WandD;
 
     private bool IsBrokenWand => type is >= EObjectType.BrokenWandA and <= EObjectType.BrokenWandD;
 
-    private bool IsSpentSceptre => type == EObjectType.Sceptre && charges <= 0;
+    private bool BehavesAsBroken => IsBrokenWand || spellFreed;
 
-    private bool BehavesAsBroken => IsBrokenWand || IsSpentSceptre;
+    /// <summary>
+    /// Whether it still holds a spell to cast, its charges spent or not. Not a ruby or a sceptre whose link holds a
+    /// trigger rather than a spell (two rubies and a sceptre of level 7), which PostLoadInitialize() names
+    /// LinkedWithoutSpell.
+    /// </summary>
+    public bool HoldsSpell => !BehavesAsBroken && !String.IsNullOrEmpty(enchantmentName)
+                              && enchantmentName != LinkedWithoutSpell;
+
+    private const string LinkedWithoutSpell = "(Linked)";
+
+    /// <summary>
+    /// Whether a use finds the spell. With its charges spent it does six times in ten: the original's decode does not
+    /// recognise a spell object of quality 0 four times in ten, and the use then does nothing and says nothing (UW.EXE
+    /// 0x38b5c (decode_obj_spell, USEITEMS.C), fix 332).
+    /// </summary>
+    public bool SpellAnswers()
+    {
+        return charges > 0 || UnityEngine.Random.Range(0, 10) >= 4;
+    }
 
     private void ClearMagicalState()
     {
@@ -106,11 +135,11 @@ public class Wand : UUObject
 
             if (String.IsNullOrEmpty(enchantmentName))
             {
-                enchantmentName = "(Linked)";
+                enchantmentName = LinkedWithoutSpell;
             }
         }
 
-        if (IsSpentSceptre && !recoverChargesFromLinkedSpell)
+        if (spellFreed)
         {
             ClearMagicalState();
         }
@@ -132,7 +161,7 @@ public class Wand : UUObject
             ApplyChargesFromLinkedSpell(obj);
         }
 
-        if (IsSpentSceptre)
+        if (spellFreed)
         {
             ClearMagicalState();
         }
@@ -170,88 +199,110 @@ public class Wand : UUObject
     
     public override string GetUseText()
     {
-        if (BehavesAsBroken)
-        {
-            return null;
-        }
-
-        return "Use";
+        return HoldsSpell ? "Use" : null;
     }
 
     public override EEquipAction Equip()
     {
+        if (!HoldsSpell)
+        {
+            return EEquipAction.Nothing;
+        }
+
         if (enchantmentNumber == Magic.StringIndexTheFrog)
         {
-            // a spell like any other wand's, through the items' wait (Magic.BeginItemSpell())
-            if (Magic.sMagic.BeginItemSpell(true) == Magic.EItemSpell.TooSoon)
-            {
-                return EEquipAction.Nothing;
-            }
-
-            // reset bullfrog puzzle
-            if (LevelLoader.sLevelLoader.loadedLevel == 4)
-            {
-                for (int tx = 48; tx <= 57; ++tx)
-                {
-                    for (int ty = 48; ty <= 57; ++ty)
-                    {
-                        Tile t = LevelLoader.GetTile(tx, ty);
-                        if (t.movingPlatform != null)
-                        {
-                            t.movingPlatform.Reset();
-                        }
-                    }
-                }
-            }
-            //Utils.PlayClip2d(frogReset, false);
-            Messages.Add(1, 193); // reset activated
+            UseFrog();
         }
-        else if (charges > 0)
+        else if (Magic.sMagic != null && Magic.sMagic.TryBeginMousePrimedSpellFromWand(this))
         {
-            if (Magic.sMagic != null && Magic.sMagic.TryBeginMousePrimedSpellFromWand(this))
-            {
-                // primed — charge deferred until aim confirm
-            }
-            else if (UseEnchantedScrollOrPotion(itemKept: true))
-            {
-                ConsumeChargeAfterUse();
-            }
+            // readied: the spell is looked for and the charge spent at the click (Magic.FinalizeMousePrimedSpell())
+        }
+        else if (SpellAnswers() && UseEnchantedScrollOrPotion(itemKept: true))
+        {
+            ConsumeChargeAfterUse();
         }
 
         return EEquipAction.Nothing;
     }
 
+    /// <summary>
+    /// The wand of the Frog, kind 13 parameter 3, whose spell is the wand's own and never runs out: through the items'
+    /// wait, and refused where magic is forbidden like any item's spell; on level 4 the machine's tiles 48-55 go back to
+    /// where they started and a voice says 193, on any other level there is only 191 (UW.EXE 0x34418 (do_spell,
+    /// SPELLS.C), UW.EXE 0x74011 (work_bullfrog_tiles, WORLDEV.C); fix 356).
+    /// </summary>
+    private void UseFrog()
+    {
+        if (Magic.sMagic.BeginItemSpell(true) != Magic.EItemSpell.Cast)
+        {
+            return;
+        }
+
+        if (LevelLoader.sLevelLoader.loadedLevel != 4)
+        {
+            Messages.Add(1, 191); // "There is a pained whining sound."
+            return;
+        }
+
+        for (int tx = 48; tx <= 55; ++tx)
+        {
+            for (int ty = 48; ty <= 55; ++ty)
+            {
+                Tile t = LevelLoader.GetTile(tx, ty);
+                if (t.movingPlatform != null)
+                {
+                    t.movingPlatform.Reset();
+                }
+            }
+        }
+        //Utils.PlayClip2d(frogReset, false);
+        Messages.Add(1, 193); // "A voice utters the words "Reset Activated.""
+    }
+
+    /// <summary>
+    /// A cast spends a charge. With none left the spell stays, and each cast then frees it four times in ten: a wand
+    /// snaps with message 125, a sceptre or the ruby becomes a plain one, with no message. So a wand of N charges casts
+    /// N times, then about two and a half more on average. UW.EXE 0x38d03 (useNSpellCharges, USEITEMS.C) frees the
+    /// spell object, and UW.EXE 0x37401 (UseWand, USEITEMS.C) breaks a wand left without one (fix 332).
+    /// </summary>
     public void ConsumeChargeAfterUse()
     {
-        if (--charges <= 0)
+        if (charges > 0)
         {
-            if (type == EObjectType.Sceptre)
-            {
-                Messages.Add("The sceptre is spent.");
-                ClearMagicalState();
-            }
-            else
-            {
-                UUObject brokenWand = LevelLoader.CreateObjectOfType(type + 4);
-                brokenWand.PostLoadInitialize();
-                Inventory.sInv.ReplaceItemInInventory(this, brokenWand);
-                Utils.DestroyItem(this);
-                Messages.Add(1, 125); // snap
-                Utils.PlayClip2d(snap);
-            }
+            --charges;
+            return;
+        }
+
+        if (UnityEngine.Random.Range(0, 10) >= 4)
+        {
+            return;
+        }
+
+        // set on a wand too, so that it holds no spell for the rest of this frame, before it is destroyed
+        spellFreed = true;
+        ClearMagicalState();
+        if (IsWandType)
+        {
+            UUObject brokenWand = LevelLoader.CreateObjectOfType(type + 4);
+            brokenWand.PostLoadInitialize();
+            Inventory.sInv.ReplaceItemInInventory(this, brokenWand);
+            Utils.DestroyItem(this);
+            Messages.Add(1, 125); // snap
+            Utils.PlayClip2d(snap);
         }
     }
 
     protected override string GetIdentifiedName(string baseName)
     {
         string identifiedName = baseName;
-        if (!String.IsNullOrEmpty(enchantmentName) && enchantmentName != "(Linked)")
+        if (!String.IsNullOrEmpty(enchantmentName) && enchantmentName != LinkedWithoutSpell)
         {
             identifiedName += " of " + enchantmentName;
 
-            // Whenever it holds a spell, as in the original: "with no full charges" when it has
-            // none, and "1 full charge" without the s (UW.EXE 0x7bdbc).
-            if (!IsBrokenWand)
+            // Whenever it holds a spell object, as in the original: "with no full charges" when it
+            // has none, and "1 full charge" without the s (UW.EXE 0x7bdbc). The wand of the Frog
+            // carries its spell itself, which has no charges to tell (do_of, LOOK.C).
+            if (!IsBrokenWand && isLinked)
             {
                 string count = charges > 0 ? charges.ToString() : "no";
                 identifiedName += $" with {count} full charge{(charges == 1 ? "" : "s")}";
@@ -262,27 +313,25 @@ public class Wand : UUObject
     }
 
     /// <summary>
-    /// The condition word tells the charges left, on a fixed scale: 0 broken, 1-3 cracked, 4-6 worn, 7-12 slightly
-    /// worn, 13 or more new (for the sceptre ruined, marred, scratched, unblemished, flawless). Kweepa's idea, the
-    /// word from the charges, made absolute with the user's bands (8 December 2026, mod 2150): the wands placed in
-    /// the game hold 2 to 22 charges, 8 in the middle. Kweepa's scale went by the charges first seen, so a
-    /// wand found with 12 read cracked at 3 and one found with 3 slightly worn. The original takes the word from the
-    /// wand's own quality, 40 on every wand placed, so slightly worn for good (UW.EXE 0x7ba10 (LookAt, LOOK.C)); a
-    /// wand with no spell linked, and so no charges, still does.
+    /// The condition word of a wand or a sceptre tells the charges left, on a fixed scale: 1-3 cracked, 4-6 worn, 7-12
+    /// slightly worn, 13 or more new (for the sceptre marred, scratched, unblemished, flawless), and a broken wand is
+    /// broken. Kweepa's idea, the word from the charges, made absolute with the user's bands (8 December 2026, mod
+    /// 2150): the wands placed in the game hold 2 to 22 charges, 8 in the middle. Kweepa's scale went by the charges
+    /// first seen, so a wand found with 12 read cracked at 3 and one found with 3 slightly worn. The original takes
+    /// the word from the wand's own quality, 40 on every wand placed, so slightly worn for good (UW.EXE 0x7ba10
+    /// (LookAt, LOOK.C)); a wand with no spell linked, and so no charges, still does. With its charges spent a wand
+    /// still holds its spell (ConsumeChargeAfterUse()), so it reads cracked, not broken; a sceptre whose spell has
+    /// left, and the ruby, read their own quality as any object.
     /// </summary>
     public override int GetQualityIndex()
     {
-        if (BehavesAsBroken)
+        if (IsBrokenWand)
         {
             return 0;
         }
-        if (GetSpellQualityCapacity() <= 0)
+        if (spellFreed || !(IsWandType || type == EObjectType.Sceptre) || GetSpellQualityCapacity() <= 0)
         {
             return base.GetQualityIndex();
-        }
-        if (charges <= 0)
-        {
-            return 0;
         }
         if (charges <= 3)
         {
@@ -320,6 +369,7 @@ public class Wand : UUObject
         {
             wandData.charges = charges;
             wandData.spellQuality = spellQuality;
+            wandData.spellFreed = spellFreed;
         }
     }
 
@@ -331,6 +381,7 @@ public class Wand : UUObject
         {
             charges = wandData.charges;
             spellQuality = wandData.spellQuality;
+            spellFreed = wandData.spellFreed;
         }
     }
 

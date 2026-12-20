@@ -673,7 +673,7 @@ public class Magic : MonoBehaviour
         new SSpell("VPY", "Tremor", 24, -1, 0, 299, 185), // done
 
         // uncastable - get from rings, crowns, etc (low-table / special block 6 indices)
-        new SSpell("", "Cursed", 0, 5, 0, StringIndexCursed),
+        new SSpell("", "Cursed", 0, SpellIcons.Cursed, 0, StringIndexCursed),
         new SSpell("", "Mana Regeneration", 0, SpellIcons.ManaRegeneration, 0, StringIndexManaRegeneration),
         new SSpell("", "Regeneration", 0, SpellIcons.Regeneration, 0, StringIndexRegeneration),
         // Worn, and from the potion that debris can give, which lasts five minutes - about the middle of
@@ -723,6 +723,19 @@ public class Magic : MonoBehaviour
     }
 
     private readonly List<SPermanentSpell> permanentSpells = new();
+
+    /// <summary>
+    /// Set where the original rebuilds the worn effects from nothing (UW.EXE 0x7e444 (FixPlayerEquips, PLAYDATA.C)):
+    /// an item put on or taken off, a timed spell begun or ended, a sleep, a load, and any change in what the pack, the
+    /// paperdoll or the cursor holds (WatchArrangement()). Served once a frame by BiteOfCursedItems().
+    /// </summary>
+    private bool equipmentRebuilt;
+
+    /// <summary>The fingerprint of the carried things last seen with a Cursed item worn, and its open bag.</summary>
+    private int arrangementStamp;
+    private object arrangementOpenList;
+    private UUObject arrangementCursor;
+    private bool arrangementWatched;
 
     public readonly bool[] castSpells = new bool[spells.Count];
 
@@ -1368,6 +1381,7 @@ public class Magic : MonoBehaviour
 
     public void EquipEnchantedItem(UUObject obj)
     {
+        EquipmentRebuilt();
         ESpell resolved = ResolveWornEffect(obj.enchantmentNumber);
         if (resolved == 0)
         {
@@ -1381,6 +1395,7 @@ public class Magic : MonoBehaviour
 
     public void UnequipEnchantedItem(UUObject obj)
     {
+        EquipmentRebuilt();
         for (int i = 0; i < permanentSpells.Count; ++i)
         {
             if (permanentSpells[i].obj == obj)
@@ -1391,6 +1406,64 @@ public class Magic : MonoBehaviour
                 break;
             }
         }
+    }
+
+    /// <summary>The worn effects are rebuilt this frame: see <see cref="equipmentRebuilt"/>.</summary>
+    public void EquipmentRebuilt()
+    {
+        equipmentRebuilt = true;
+    }
+
+    /// <summary>
+    /// A worn Cursed item, kind 9, bites at every rebuild of the worn effects: its parameter in d8 off the hit points,
+    /// never below 3, nothing at 3 or less, and a red flash; the crowns carry 5, the jeweled shield 6. It changes
+    /// nothing else. UW.EXE 0x7e007 (player_affected_by, PLAYDATA.C) calls UW.EXE 0x34813 (backfire, SPELLS.C) for
+    /// each worn item of kind 9 (fix 353; the remake halved defence and damage instead).
+    /// </summary>
+    private void BiteOfCursedItems()
+    {
+        WatchArrangement();
+        if (!equipmentRebuilt)
+        {
+            return;
+        }
+
+        equipmentRebuilt = false;
+        foreach (SPermanentSpell s in permanentSpells)
+        {
+            if (s.spell == ESpell.Cursed && s.obj != null)
+            {
+                PlayerObject.Player.CursedBite(Enchantment.ParameterOf(s.obj.enchantmentNumber));
+            }
+        }
+    }
+
+    /// <summary>
+    /// While a Cursed item is worn, a change in where the carried things lie is a rebuild: the original rebuilds at
+    /// every move in the pack and the paperdoll, at every pick-up onto the cursor and every put-down into the pack
+    /// (UW.EXE 0x7e444 (FixPlayerEquips, PLAYDATA.C), called from INVDATA.C, INVPANEL.C and BAGS.C). Opening another
+    /// bag, or dropping the cursor's object into the world, is not one.
+    /// </summary>
+    private void WatchArrangement()
+    {
+        if (Inventory.sInv == null || !IsSpellActive(ESpell.Cursed))
+        {
+            arrangementWatched = false;
+            return;
+        }
+
+        int stamp = Inventory.sInv.ArrangementStamp(out object openList);
+        UUObject cursor = Inventory.sInv.mouseCursorCarriedPortable;
+        if (arrangementWatched && openList == arrangementOpenList
+            && (stamp != arrangementStamp || cursor != null && cursor != arrangementCursor))
+        {
+            EquipmentRebuilt();
+        }
+
+        arrangementWatched = true;
+        arrangementStamp = stamp;
+        arrangementOpenList = openList;
+        arrangementCursor = cursor;
     }
 
     /// <summary>
@@ -1736,6 +1809,7 @@ public class Magic : MonoBehaviour
     {
         WorldTime.Tick(IsSpellActive(ESpell.TimeWarp));
         AnnounceSpellListAdditions();
+        BiteOfCursedItems();
 
         if (suppressWorldMousePrimaryUntilReleased)
         {
@@ -2659,7 +2733,7 @@ public class Magic : MonoBehaviour
 
         // A wand fires once per use, and the items' wait comes between two uses: while its cursor is grey a
         // click is refused, and the wand stays readied with its charge.
-        if (fromWand && primedWand && primedWand.ChargesRemaining > 0 && !ItemSpellReady)
+        if (fromWand && primedWand && primedWand.HoldsSpell && !ItemSpellReady)
         {
             BeginItemSpell(true);
             suppressMousePrimedAimUntilPrimaryReleased = true;
@@ -2678,10 +2752,11 @@ public class Magic : MonoBehaviour
 
         if (mousePrimedFromScroll)
         {
-            // paid for by the scroll; with no room for the missile the circle keeps waiting
+            // paid for by the scroll; with no room for the missile the spell is lost, as a rune cast's is (255; UW.EXE
+            // 0x3488e (release_missile, SPELLS.C))
             if (MissileHasNoRoom(i, worldAimDirection))
             {
-                suppressMousePrimedAimUntilPrimaryReleased = true;
+                ClearMousePrimedSpellIfAny();
                 suppressWorldMousePrimaryUntilReleased = !onPad;
                 return;
             }
@@ -2702,12 +2777,23 @@ public class Magic : MonoBehaviour
 
         if (fromWand)
         {
-            if (!primedWand || primedWand.ChargesRemaining <= 0)
+            if (!primedWand || !primedWand.HoldsSpell)
             {
                 if (keepWandPrimed)
                 {
                     ClearMousePrimedSpellIfAny();
                 }
+                return;
+            }
+
+            // with its charges spent the wand finds its spell six times in ten, and a miss does nothing (fix 332)
+            if (!primedWand.SpellAnswers())
+            {
+                if (keepWandPrimed)
+                {
+                    suppressMousePrimedAimUntilPrimaryReleased = true;
+                }
+                suppressWorldMousePrimaryUntilReleased = !onPad;
                 return;
             }
 
@@ -2724,8 +2810,8 @@ public class Magic : MonoBehaviour
             }
             if (keepWandPrimed)
             {
-                // the last charge spent: the wand snaps at the end of the frame (Object.Destroy), so it is still here
-                if (!primedWand || primedWand.ChargesRemaining <= 0)
+                // the spell gone: the wand snaps at the end of the frame (Object.Destroy), so it is still here
+                if (!primedWand || !primedWand.HoldsSpell)
                 {
                     ClearMousePrimedSpellIfAny();
                 }
@@ -3416,6 +3502,7 @@ public class Magic : MonoBehaviour
     {
         int spell = activeSpells[_index].spell;
         activeSpells.RemoveAt(_index);
+        EquipmentRebuilt();
 
         switch ((ESpell)spell)
         {
@@ -3498,6 +3585,7 @@ public class Magic : MonoBehaviour
                 running.time = running.fullTime = Mathf.Max(running.time, time);
                 activeSpells.Remove(running);
                 activeSpells.Add(running);
+                EquipmentRebuilt();
                 PlayCastSound(i);
                 if (i == (int)ESpell.NightVision)
                 {
@@ -3555,6 +3643,7 @@ public class Magic : MonoBehaviour
             activeSpell.spell = i;
             activeSpell.time = activeSpell.fullTime = time;
             activeSpells.Add(activeSpell);
+            EquipmentRebuilt();
             
             PlayCastSound(i);
 
@@ -4009,12 +4098,22 @@ public class Magic : MonoBehaviour
             return false;
         }
 
+        LaunchSpellMissile(type, start, dir, PlayerObject.Player.gameObject);
+        return true;
+    }
+
+    /// <summary>
+    /// A spell's missile leaves <paramref name="start"/> along <paramref name="dir"/>: the player's, or a spell trap's
+    /// with no owner (Trap.CastTrapSpell()).
+    /// </summary>
+    public static void LaunchSpellMissile(EObjectType type, Vector3 start, Vector3 dir, GameObject owner)
+    {
         Projectile proj = LevelLoader.CreateObjectOfType(type) as Projectile;
         if (proj != null)
         {
             // Initialize name properties so projectile has proper name
             proj.PostLoadInitialize();
-            proj.projectileOwner = PlayerObject.Player.gameObject;
+            proj.projectileOwner = owner;
             proj.gameObject.transform.SetPositionAndRotation(start, Quaternion.LookRotation(dir, Vector3.up));
             LevelLoader.AddToWorld(proj);
             Rigidbody rb = proj.gameObject.GetComponent<Rigidbody>();
@@ -4025,7 +4124,6 @@ public class Magic : MonoBehaviour
             }
             proj.doDamage = true;
         }
-        return true;
     }
 
     /// <summary>Where a missile spell leaves the player from, and which way it goes.</summary>
@@ -6602,6 +6700,11 @@ public class Magic : MonoBehaviour
     public void LoadFromData(MagicSaveData data)
     {
         if (data == null) return;
+
+        // a load rebuilds the worn effects (UW.EXE 0x7e444, FixPlayerEquips, from RestorePlayerInv, INVSAVE.C), and
+        // the things carried before it are no measure of a change
+        EquipmentRebuilt();
+        arrangementWatched = false;
         
         // a save of an earlier build may hold a mark hours behind the clock, after a sleep: at most one tick is still due
         lastWorldTick = System.Math.Max(data.lastWorldTick, PlayerData.sData.gameTime - PlayerObject.WorldTickSeconds);
