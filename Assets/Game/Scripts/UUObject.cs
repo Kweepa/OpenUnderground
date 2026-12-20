@@ -230,7 +230,7 @@ public class UUObject : LevelObject
     // it doesn't work for signs though, so I think it might be object dependent :|
     // also doesn't quite work for buttons - see the emerald/vas rune puzzle on lv6
     private static readonly float[] skPartialDoor = { 0.05f * 8.0f / 3.0f, 2, 3, 4, 4, 6, 7, 8 - 0.05f * 8.0f / 3.0f };
-    private static readonly float[] skPartial = { 1 / 3.0f, 2, 3, 4, 4, 6, 7, 8 - 1.0f / 3.0f };
+    protected static readonly float[] skPartial = { 1 / 3.0f, 2, 3, 4, 4, 6, 7, 8 - 1.0f / 3.0f };
     private static readonly float[] skPartialPortcullis = { 0.1f * 8.0f / 3.0f, 2, 3, 4, 4, 6, 7, 8 - 0.1f * 8.0f / 3.0f };
     private static readonly float[] skPartialDecal = { 1 / 3.0f, 1, 2, 4, 4, 6, 7, 8 - 1.0f / 3.0f };
     protected const float xzScale = 3.0f;

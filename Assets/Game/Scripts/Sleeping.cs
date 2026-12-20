@@ -226,6 +226,10 @@ public static class Sleeping
             yield break;
         }
 
+        // the waking rebuilds the worn effects, and a worn Cursed item bites (UW.EXE 0x7e444, FixPlayerEquips, from
+        // player_sleep, SKILLS.C)
+        Magic.sMagic.EquipmentRebuilt();
+
         if (dreamIndex >= 0)
         {
             PlayerData.sData.MarkDreamDreamt(dreamIndex);

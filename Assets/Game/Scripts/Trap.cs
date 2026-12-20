@@ -223,10 +223,7 @@ public class Trap : UUObject
             DoChangeTerrainTrap(originator);
             break;
         case EObjectType.SpellTrap:
-            if (!isLinked)
-            {
-                Magic.sMagic.TryCast(special & 0x3f);
-            }
+            CastTrapSpell(sender);
             break;
         case EObjectType.CreateObjectTrap:
             CountCreatureCopy(DoCreateObjectTrap(sender));
@@ -658,6 +655,35 @@ public class Trap : UUObject
     public override Tile GetTargetTile()
     {
         return initialTile;
+    }
+
+    /// <summary>The missile of each parameter of the missile spells' class.</summary>
+    private static readonly EObjectType[] TrapMissiles =
+    {
+        EObjectType.MagicMissile, EObjectType.LightningBolt, EObjectType.Fireball, EObjectType.Acid
+    };
+
+    /// <summary>
+    /// A spell trap casts its spell from itself, its quality the spell's class and its owner the parameter (UW.EXE
+    /// 0x83d96 (UseTrap, TRIGGER.C), UW.EXE 0x73ee4 (inanimate_spell, WORLDEV.C), UW.EXE 0x34418 (do_spell, SPELLS.C)).
+    /// Of the two in the game, level 5's #562, class 5 parameter 3, fires a fireball flat from its own spot, on the tile
+    /// its trigger names, along its heading (UW.EXE 0x3488e (release_missile, SPELLS.C), spell_fire, MISSILE.C), set off
+    /// once by the player stepping on its move trigger; a tile that forbids magic refuses it. Level 7's #761, class 14,
+    /// plays a cutscene, which Door.ArialFree() plays by another way, so every other class does nothing here (fix 267;
+    /// the remake cast the trap's link as the player's spell, and only for a trap with none, which neither has).
+    /// </summary>
+    private void CastTrapSpell(UUObject sender)
+    {
+        Tile tile = sender != null ? sender.GetTargetTile() : null;
+        if (quality != 5 || ownerIndex is < 1 or > 4 || tile == null || tile.NoMagic)
+        {
+            return;
+        }
+
+        Vector3 start = new(xzScale * (tile.x + skPartial[x] / 8.0f), yScale * z,
+            xzScale * (tile.y + skPartial[y] / 8.0f));
+        Vector3 dir = Quaternion.AngleAxis(45.0f * angle, Vector3.up) * Vector3.forward;
+        Magic.LaunchSpellMissile(TrapMissiles[ownerIndex - 1], start, dir, null);
     }
 
     /// <summary>

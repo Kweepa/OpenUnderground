@@ -2181,6 +2181,39 @@ public class Inventory : MonoBehaviour
         viewIndexWhenClosed.Clear();
     }
 
+    /// <summary>
+    /// A fingerprint of where the carried things lie: in each slot of the paperdoll, in the pack, and in the bag open in
+    /// the panel, given in <paramref name="openList"/>. It changes when anything is put in, taken out, moved or swapped
+    /// there. Read only while a Cursed item is worn (Magic.WatchArrangement()).
+    /// </summary>
+    public int ArrangementStamp(out object openList)
+    {
+        List<UUObject> open = GetCurrentListInternal();
+        openList = open;
+        int stamp = 17;
+        foreach (UUObject obj in invSlotContents)
+        {
+            stamp = StampWith(stamp, obj);
+        }
+        foreach (UUObject obj in inventory)
+        {
+            stamp = StampWith(stamp, obj);
+        }
+        if (open != null && open != inventory)
+        {
+            foreach (UUObject obj in open)
+            {
+                stamp = StampWith(stamp, obj);
+            }
+        }
+        return stamp;
+    }
+
+    private static int StampWith(int stamp, UUObject obj)
+    {
+        return unchecked(stamp * 31 + (obj != null ? obj.GetInstanceID() : 0));
+    }
+
     public List<UUObject> GetCurrentListInternal()
     {
         List<UUObject> itemsToDisplay = inventory;
@@ -6111,14 +6144,15 @@ public class Inventory : MonoBehaviour
     /// </summary>
     /// <remarks>
     /// The original rebuilds four bytes at DS:0x266a from the worn pieces every time the equipment
-    /// changes (UW.EXE 0x7dea4 clears them, 0x7e1d0 fills them). Its loop walks slots 0 to 10 and
-    /// asks 0x79c12 whether each one counts: the five armour slots and both rings always do, the
-    /// shield hand only for a shield or one of five ids from plate boots to dragon skin boots (the boots
-    /// left out here, <see cref="GetShieldHandPiece"/>), and the weapon hand and shoulders never
-    /// do. Only armour can carry this enchantment - on a weapon the same numbers 704-711 read as
-    /// Accuracy instead - so asking every slot for <see cref="UUObject.GetMagicProtection"/> lands
-    /// on the same set. A ring covers torso and arms, the way the shield hand does, because the
-    /// original maps every slot past the fifth to those two parts (UW.EXE 0x7e181).
+    /// changes (UW.EXE 0x7dea4 clears them, 0x7e1d0 fills them). Its loop walks slots 0 to 10 and asks
+    /// 0x79c12 whether each one counts: the five armour slots and both rings always do, the shield hand
+    /// only for a shield or one of the five ids 0x2b-0x2f - plate boots, leather cap, chain cowl,
+    /// helmet, dragon skin boots - (those five left out here, <see cref="GetShieldHandPiece"/>), and
+    /// the weapon hand and shoulders never do. Only armour can carry this enchantment - on a weapon the
+    /// same numbers 704-711 read as Accuracy instead - so asking every slot for
+    /// <see cref="UUObject.GetMagicProtection"/> lands on the same set. A ring covers torso and arms,
+    /// the way the shield hand does, because the original maps every slot past the fifth to those two
+    /// parts (UW.EXE 0x7e181).
     /// </remarks>
     public int[] GetMagicProtectionByBodyPart(bool asKnown = false)
     {
@@ -6191,10 +6225,11 @@ public class Inventory : MonoBehaviour
 
     /// <summary>
     /// What the shield hand holds, if it counts: a shield, worn there (WornInSlot()). In the original its armour comes
-    /// only from the five shields, tower shield to jeweled shield (ids 0x3b-0x3f, UW.EXE 0x7e4d4-0x7e527), and protection
-    /// and toughness also from plate boots to dragon skin boots held there (0x2b-0x2f, the gate at 0x79c12, ObjWorn,
-    /// INVDATA.C). The boots are left out by the user's choice of 10 December 2026, when the hand came to take any
-    /// object: a piece of armour held in a hand is not worn, and only a shield defends from there. The shiny shield
+    /// only from the five shields, tower shield to jeweled shield (ids 0x3b-0x3f, UW.EXE 0x7e4d4-0x7e527), and every
+    /// enchantment also acts from five more ids held there, plate boots, leather cap, chain cowl, helmet and dragon skin
+    /// boots (0x2b-0x2f, the gate at 0x79c12, ObjWorn, INVDATA.C). Those five are left out by the user's choice of 10
+    /// December 2026, when the hand came to take any object: a piece of armour held in a hand is not worn, and only a
+    /// shield defends from there. The shiny shield
     /// (0x37) counts as a shield, which the original does not do: a choice of ours, so that it is worth holding.
     /// </summary>
     public UUObject GetShieldHandPiece()

@@ -201,22 +201,13 @@ public class PlayerObject : MonoBehaviour
         Weapon weapon = Inventory.sInv.invSlotContents[(int)(PlayerData.sData.leftHanded ? EInvSlot.LeftHand : EInvSlot.RightHand)] as Weapon;
         defenceScore += Skills.GetSkill(weapon != null ? weapon.skill : ESkill.Unarmed) / 2;
 
-        bool cursed = asKnown
-            ? Magic.sMagic.IsSpellKnownActive(Magic.ESpell.Cursed)
-            : Magic.sMagic.IsSpellActive(Magic.ESpell.Cursed);
-        if (cursed)
-        {
-            defenceScore /= 2;
-        }
-
         if (asKnown)
         {
             // Magic protection is per body part, so it cannot be added whole to a single figure.
             // The panel shows the flat terms above plus the average of the four parts; the roll
             // does not come through here, it takes the exact part being struck off the attacker's
             // score in Critter.TryDamageTarget(). Adding it to the real score as well would count
-            // it twice. It comes after the halving for Cursed, because the roll takes it off the
-            // attacker's score whole, curse or not.
+            // it twice.
             defenceScore += Inventory.AverageOverBodyParts(
                 Inventory.sInv.GetMagicProtectionByBodyPart(asKnown: true));
         }
@@ -2937,6 +2928,36 @@ public class PlayerObject : MonoBehaviour
         }
 
         Rumble(0.1f, 0.2f, 0.3f);
+        PlayDamageGrunt(Math.Min(0.75f + damage / 8.0f, 1.0f));
+        GetComponentInChildren<ScreenShake>().Shake();
+    }
+
+    /// <summary>
+    /// A worn Cursed item's bite (Magic.BiteOfCursedItems()): <paramref name="dice"/>d8 off the hit points, never below
+    /// 3 and nothing at 3 or less, with the red flash, as the original's damage effect 9 (UW.EXE 0x34813 (backfire,
+    /// SPELLS.C)), which DamageFromBackfire() takes in full. The grunt and the shake are ours, the user's choice of 20
+    /// December 2026: the original shows only the flash, and a bite of about 22 hit points went by unnoticed.
+    /// </summary>
+    public void CursedBite(int dice)
+    {
+        if (PlayerData.sData.dead || Cheats.sCheats.invincible || PlayerData.sData.hp <= 3)
+        {
+            return;
+        }
+
+        int damage = 0;
+        for (int i = 0; i < dice; ++i)
+        {
+            damage += Random.Range(1, 9);
+        }
+
+        PlayerData.sData.hp = Math.Max(PlayerData.sData.hp - damage, 3);
+        DamageFlash flash = mainCamera.GetComponentInChildren<DamageFlash>();
+        if (flash != null)
+        {
+            flash.Flash(damage / 4.0f, EDamageType.Damage);
+        }
+
         PlayDamageGrunt(Math.Min(0.75f + damage / 8.0f, 1.0f));
         GetComponentInChildren<ScreenShake>().Shake();
     }

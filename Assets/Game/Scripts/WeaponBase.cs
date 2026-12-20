@@ -1195,14 +1195,6 @@ public class WeaponBase : UUObject
             maxDamage += GetDamageEnchantment();
         }
 
-        bool cursed = asKnown
-            ? Magic.sMagic.IsSpellKnownActive(Magic.ESpell.Cursed)
-            : Magic.sMagic.IsSpellActive(Magic.ESpell.Cursed);
-        if (cursed)
-        {
-            maxDamage /= 2;
-        }
-        
         return maxDamage;
     }
 

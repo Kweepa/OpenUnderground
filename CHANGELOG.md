@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Magic items work as in the original: a wand goes on casting for a while after its last charge before it snaps, the ruby of level 6 restores mana, a cursed crown bites at your hit points instead of halving your blows, and the spell trap of level 5 fires its fireball. An enchanted crossbow now adds its bonus to the bolts, which the original forgot.
+
 - Curse, Speed (now Time Warp), Telekinesis, Freeze Time, Summon Monster, Gate Travel and Armageddon work as in the original; Remove Trap and the scroll of Fireball are aimed.
 
 - Each blow can be a bash, a slash or a thrust again, as in the original game, each with its own damage: Shift with the attack for a bash, which lands a part higher than you aim, Ctrl for a thrust, a part lower, or P, ; and . with the Classic keys. A plain attack, and the pad, still use the weapon's best stroke, so a mace now strikes the head of a creature aimed at the body and a dagger its legs.

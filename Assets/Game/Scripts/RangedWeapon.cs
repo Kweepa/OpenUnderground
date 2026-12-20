@@ -455,18 +455,32 @@ public class RangedWeapon : WeaponBase
 
     /// <summary>
     /// A shot is not a swing. It is rolled on Missile alone, against a fixed difficulty, when the
-    /// arrow is loosed (see <see cref="Projectile"/>) - none of Attack, Dexterity or the weapon's
-    /// own enchantment comes into it, so the panel must not add them either.
+    /// arrow is loosed (see <see cref="Projectile"/>) - neither Attack nor Dexterity comes into it,
+    /// so the panel must not add them either. An Accuracy enchantment on the launcher adds to the
+    /// roll, which the original does not do (see <see cref="AccuracyOfShot"/>).
     /// </summary>
     public override int GetAttackScore()
     {
-        return Skills.GetSkill(ESkill.Missile);
+        return Skills.GetSkill(ESkill.Missile) + GetAccuracyEnchantment();
     }
 
     public override int GetKnownAttackScore()
     {
-        return GetAttackScore();
+        return Skills.GetSkill(ESkill.Missile)
+               + (loreResult == Skills.ESkillTestResult.CriticalSuccess ? GetAccuracyEnchantment() : 0);
     }
+
+    /// <summary>
+    /// What the launcher's enchantment adds to a shot: Accuracy to the Missile roll that scales it, Damage to
+    /// its damage after the scale, each its grade, 1 to 8, as a melee weapon's adds to the swing's score and to
+    /// the blow's damage before the dice. The original never reads a launcher's enchantment, and the crossbow
+    /// of Unsurpassed Damage on level 8 does nothing there (UW.EXE 0x2b2bd (missile_newhit, OBJPHYS.C) takes
+    /// the damage from the missile alone; UW.EXE 0x25406 (DoPlayerWeapon, COMBAT.C) adds the grade to a
+    /// swing only): ours, the user's choice of 19 December 2026, a correction of a gap of the original.
+    /// </summary>
+    private int AccuracyOfShot => GetAccuracyEnchantment();
+
+    private int DamageOfShot => GetDamageEnchantment();
 
     /// <summary>
     /// Missile weapons never wear out. The missile table carries no durability byte at all, and
@@ -491,20 +505,16 @@ public class RangedWeapon : WeaponBase
     }
 
     /// <summary>
-    /// A launcher does the damage of what it fires, scaled by Missile the way the shot scales it.
-    /// The melee row this used to read belongs to another weapon. An enchantment on the launcher
-    /// is not counted, because the shot does not count it either.
+    /// A launcher does the damage of what it fires, scaled by Missile the way the shot scales it,
+    /// plus a Damage enchantment of its own (<see cref="DamageOfShot"/>). The melee row this used to
+    /// read belongs to another weapon.
     /// </summary>
     protected override int GetMaxDamage(bool asKnown)
     {
         int maxDamage = Projectile.GetPlayerMaxDamage(GetAmmoType());
-
-        bool cursed = asKnown
-            ? Magic.sMagic.IsSpellKnownActive(Magic.ESpell.Cursed)
-            : Magic.sMagic.IsSpellActive(Magic.ESpell.Cursed);
-        if (cursed)
+        if (!(asKnown && loreResult != Skills.ESkillTestResult.CriticalSuccess))
         {
-            maxDamage /= 2;
+            maxDamage += DamageOfShot;
         }
 
         return maxDamage;
@@ -600,7 +610,8 @@ public class RangedWeapon : WeaponBase
                 dir = (aimPoint - start).normalized;
                 
                 proj.projectileOwner = PlayerObject.Player.gameObject;
-                proj.createdByCursedEntity = Magic.sMagic.IsSpellActive(Magic.ESpell.Cursed);
+                proj.launcherAccuracy = AccuracyOfShot;
+                proj.launcherDamage = DamageOfShot;
                 proj.gameObject.transform.SetPositionAndRotation(start, Quaternion.LookRotation(dir, Vector3.up));
                 proj.oldPos = start;
                 LevelLoader.AddToWorld(proj);
