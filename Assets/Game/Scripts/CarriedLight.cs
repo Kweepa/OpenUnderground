@@ -14,7 +14,7 @@ using UnityEngine.Rendering;
 /// undead, golems and beasts see in the dark. The original's loot already gives outcasts and knights lanterns and
 /// torches.
 /// A torch or a candle is held up in the left hand, the forearm forward, the elbow bent square and the fingers half
-/// closed round it; a lantern hangs from the hand; a mage's glow shines from the head of its staff, or above its head;
+/// closed round it; a lantern hangs from the hand; a mage's glow shines from the head of its staff, or ahead of its forehead;
 /// in a fight the light is put away and the arm is the animation's, but a mage's light, being magic, stays (the
 /// user's choices of 13 December 2026).
 /// </remarks>
@@ -39,7 +39,7 @@ public class CarriedLight : MonoBehaviour
     private Transform hand;
     private Transform lowerArm;
     private Transform upperArm;
-    private Transform head;
+    private Transform neck;
     private Transform staff;
     private Vector3 staffEndA, staffEndB;   // the two ends of the staff, in its own space
     private Transform[,] fingers;           // index, middle, ring, pinky; three joints each
@@ -72,8 +72,9 @@ public class CarriedLight : MonoBehaviour
         hand = Utils.FindDeepChild(transform, "hand_l");
         lowerArm = Utils.FindDeepChild(transform, "lowerarm_l");
         upperArm = Utils.FindDeepChild(transform, "upperarm_l");
-        head = Utils.FindDeepChild(transform, "head") ?? Utils.FindDeepChild(transform, "Head")
-            ?? Utils.FindDeepChild(transform, "neck_01");
+        // The mage's and the sorceress's rigs (Mage.fbx, Sorceress.fbx) have no head bone: the mage's "Head" is the
+        // mesh of its face, at the feet, and the glow went there; neck_01 is a bone in both.
+        neck = Utils.FindDeepChild(transform, "neck_01");
         FindFingers();
         ShadowsOfSeeThroughParts();
 
@@ -361,7 +362,12 @@ public class CarriedLight : MonoBehaviour
         }
     }
 
-    /// <summary>The head of the staff, the end of it that is higher; without a staff, above the head and a little ahead.</summary>
+    /// <summary>
+    /// The head of the staff, the end of it that is higher; without a staff, ahead of the face at the height of the
+    /// forehead (GlowAboveNeck, GlowAhead), for a mage and a sorceress alike, the places the user set in play on 20
+    /// December 2026. A mage's glow was under its robe, between the feet: the "Head" it was put above is a mesh whose
+    /// origin is at the feet.
+    /// </summary>
     private Vector3 GlowPoint(Quaternion yaw, out bool onStaff)
     {
         onStaff = staff != null && staff.gameObject.activeInHierarchy;
@@ -370,12 +376,22 @@ public class CarriedLight : MonoBehaviour
             Vector3 a = staff.TransformPoint(staffEndA), b = staff.TransformPoint(staffEndB);
             return (a.y >= b.y ? a : b) + 0.05f * Vector3.up;
         }
-        if (head != null)
+        Vector3 ahead = yaw * new Vector3(0.0f, 0.0f, GlowAhead);
+        if (neck != null)
         {
-            return head.position + 0.4f * Vector3.up + yaw * new Vector3(0.0f, 0.0f, 0.15f);
+            return neck.position + GlowAboveNeck * Vector3.up + ahead;
         }
-        return transform.position + 2.0f * Vector3.up;
+        return transform.position + GlowNoNeckHeight * Vector3.up + ahead;
     }
+
+    /// <summary>How far above the neck bone a staffless mage's glow is: the forehead.</summary>
+    private const float GlowAboveNeck = 0.52f;
+
+    /// <summary>How far ahead of the neck a staffless mage's glow is, in the direction the mage faces.</summary>
+    private const float GlowAhead = 0.25f;
+
+    /// <summary>The glow's height above the feet for a model with no neck bone.</summary>
+    private const float GlowNoNeckHeight = 1.7f;
 
     private EHeld Choose()
     {
@@ -452,7 +468,8 @@ public class CarriedLight : MonoBehaviour
         Vector3 lightAt = Vector3.zero;
         if (kind == EHeld.Glow)
         {
-            // seen at the head of a staff (the user, 13 December 2026); above the head the light alone
+            // seen at the head of a staff (the user, 13 December 2026); ahead of the forehead the light alone (the user, 20
+            // December 2026: the sphere was tried there and taken away)
             staffGlow = DynamicLights.MakeGlow(holder.transform, new Color(0.85f, 0.92f, 1.0f), out staffHalo);
             staffGlow.SetActive(false);
         }
