@@ -7815,7 +7815,7 @@ public class Inventory : MonoBehaviour
                 }
                 else
                 {
-                    Vector2 guiMouse = UiScale.ToRef(Event.current.mousePosition);
+                    Vector2 guiMouse = UiScale.ToRef(GuiInput.PointerPosition(Event.current));
                     bool handledClick = TryHandleInventoryScrollClick(guiMouse, invPosition, itemsToDisplay.Count)
                         || TryHandleOpenContainerCloseClick(guiMouse, invPosition);
                     if (!handledClick && TryHandleFloatingUsingItemClick(guiMouse, invPosition))
@@ -7843,7 +7843,7 @@ public class Inventory : MonoBehaviour
             {
                 float panelLeft = UiScale.Width - invPosition;
                 Rect stuffGridRect = GetStuffGridHitRect(panelLeft);
-                if (stuffGridRect.Contains(UiScale.ToRef(Event.current.mousePosition)))
+                if (stuffGridRect.Contains(UiScale.ToRef(GuiInput.PointerPosition(Event.current))))
                 {
                     // An IMGUI wheel event has a positive delta.y when the wheel turns down, the
                     // opposite of the Input System's Mouse.scroll.

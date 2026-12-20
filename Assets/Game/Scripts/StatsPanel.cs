@@ -411,7 +411,7 @@ public class StatsPanel : MonoBehaviour
             return StatsHelp.EEntry.None;
         }
 
-        Vector2 pointer = UiScale.ToRef(Event.current.mousePosition);
+        Vector2 pointer = UiScale.ToRef(GuiInput.PointerPosition(Event.current));
         for (StatsHelp.EEntry e = StatsHelp.EEntry.Class; e < StatsHelp.EEntry.FirstSkill + 20; ++e)
         {
             Rect r = EntryRect(e);

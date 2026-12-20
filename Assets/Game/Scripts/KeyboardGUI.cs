@@ -786,7 +786,7 @@ public class KeyboardGUI : MonoBehaviour
         if (GuiInput.IsLeftMouseDownGui)
         {
             string trimmedText = currentText?.Trim() ?? "";
-            if (!panelRect.Contains(UiScale.ToRef(Event.current.mousePosition)))
+            if (!panelRect.Contains(UiScale.ToRef(GuiInput.PointerPosition(Event.current))))
             {
                 // A click outside the panel: on the map it confirms the note where the quill is, or
                 // cancels an empty one; anywhere else it does nothing, as outside a dialog, and goes
@@ -819,7 +819,7 @@ public class KeyboardGUI : MonoBehaviour
             {
                 for (int col = 0; col < COLUMNS; col++)
                 {
-                    if (KeyRect(row, col).Contains(UiScale.ToRef(Event.current.mousePosition)))
+                    if (KeyRect(row, col).Contains(UiScale.ToRef(GuiInput.PointerPosition(Event.current))))
                     {
                         cursorX = col;
                         cursorY = row;

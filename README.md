@@ -45,15 +45,17 @@ Every change is listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Download and play
 
-Get the latest build from the [itch.io page](https://kweepa.itch.io/unity-underground). It runs on Windows, on a Mac (Apple silicon and Intel), and on Linux or a Steam Deck through Proton.
+Get the latest build from the [itch.io page](https://kweepa.itch.io/unity-underground). It runs on Windows, on a Mac (Apple silicon and Intel), on Linux, and on the Steam Deck through Proton.
 
-**You need the original game's data files**: the `game.gog` file of a GoG copy, the `game.bin` file of a Steam copy, or the `CRIT`, `CUTS`, `DATA` and `SOUND` folders of an installed original copy. GoG is the version it is tested with; the original DOS version should work too. The game looks for them in the usual places, Steam and GOG Galaxy on a Mac too, and if it does not find them you can point it to the folder. If your copy is the ISO version (`game.gog` or `game.bin`), the game extracts the data into a `LooseData` folder next to your saves (in AppData\LocalLow on Windows, in `~/Library/Application Support` on a Mac), not into the GOG install.
+**You need the original game's data files**: the `game.gog` file of a GoG copy, the `game.bin` file of a Steam copy, or the `CRIT`, `CUTS`, `DATA` and `SOUND` folders of an installed original copy. GoG is the version it is tested with; the original DOS version should work too. The game looks for them in the usual places, Steam and GOG Galaxy on a Mac too, and if it does not find them you can point it to the folder. If your copy is the ISO version (`game.gog` or `game.bin`), the game extracts the data into a `LooseData` folder next to your saves (in AppData\LocalLow on Windows, in `~/Library/Application Support` on a Mac, in `~/.config/unity3d` on Linux), not into the GOG install.
 
 You can play with a gamepad or with mouse and keyboard, and the game switches between them as you use them. Every control is listed in [CONTROLS.md](CONTROLS.md).
 
-Your saves are in `%USERPROFILE%\AppData\LocalLow\Kweepa\UnityUnderground\Saves` on Windows, and in `~/Library/Application Support/Kweepa/UnityUnderground/Saves` on a Mac.
+Your saves are in `%USERPROFILE%\AppData\LocalLow\Kweepa\UnityUnderground\Saves` on Windows, in `~/Library/Application Support/Kweepa/UnityUnderground/Saves` on a Mac, and in `~/.config/unity3d/Kweepa/UnityUnderground/Saves` on Linux.
 
 ## Linux and Steam Deck
+
+The Linux build starts with `UnityUnderground.x86_64`. Browse opens the file dialog of zenity or kdialog, whichever is installed; without either, type the path of the game's folder. Saves made by the Windows build under Proton are inside its prefix, in `steamapps/compatdata/<number>/pfx/drive_c/users/steamuser/AppData/LocalLow/Kweepa/UnityUnderground/Saves`: copy them into the Linux build's folder above to go on with them.
 
 The Windows build runs through Proton or Wine. It usually runs well; if the frame rate drops badly, add `PROTON_USE_WINED3D=1` to the launch options - in Steam, `PROTON_USE_WINED3D=1 %command%`.
 
@@ -67,7 +69,7 @@ To sync from github, you will need to have git LFS (large file storage) installe
 
 The game is built with Unity 6000.0.68f1. The root scene is GameDirectoryDialog. Once you have run that scene once you can skip to using World.
 
-The Mac build is one app for Apple silicon and Intel, made from the menu Build > macOS Universal, on Windows too (with the Mac Build Support module), or with `-executeMethod MacOSBuild.BuildUniversal` in batch mode. It goes to `Builds/macOS`, with `UnityUnderground-macOS.zip` beside it to upload: the zip keeps the app's executable flag, which a build made on Windows otherwise loses.
+The Mac build is one app for Apple silicon and Intel, and the Linux build is for x86_64. Both are made from the Build menu, on Windows too, with the Mac Build Support (Mono) or Linux Build Support (Mono) module: Build > macOS Universal... or Build > Linux... asks for the folder, remembered for the next build, then whether to make the zip to upload, which keeps the executable flag a build made on Windows otherwise loses; Build > Windows... works the same way. In batch mode, `-executeMethod MacOSBuild.BuildUniversal`, `LinuxBuild.Build` or `WindowsBuild.Build`, with `-buildOutput <folder>`, always make the zip.
 
 I removed a number of store-bought assets before pushing this to github, so it may not work out of the box. Some things I removed were: some audio (a lot of interface clicks); some particles (water splashes mostly I think); and some minor textures and models. I think it should still run, but it might sound sparse and show some pink textures until those are replaced.
 

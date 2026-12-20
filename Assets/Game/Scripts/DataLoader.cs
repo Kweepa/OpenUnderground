@@ -140,7 +140,7 @@ public class DataLoader : MonoBehaviour
 
         float startT = Time.realtimeSinceStartup;
 
-        auxPals = File.ReadAllBytes(Path.Combine(GameDataPath.GetDataPath(), "allpals.dat"));
+        auxPals = File.ReadAllBytes(GameDataPath.Resolve(Path.Combine(GameDataPath.GetDataPath(), "allpals.dat")));
 
         // load palettes
         Stream palStream = new Stream("../Data/pals.dat");

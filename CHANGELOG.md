@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A Linux version, which needs no Proton: Browse opens the system's file dialog, the search for the original game's files finds a Steam copy as the window opens, and looks where Lutris, Heroic and Wine keep them.
+
 - A Mac version, one app for Apple silicon and Intel: Browse opens the Mac's own Open panel, and the search for the original game's files looks where Steam, GOG Galaxy, CrossOver and Whisky keep them.
 
 - Creatures fight a swimming player again: lurkers swam up, the fight music played, and no blow ever came; archers and casters on the bank never shot at a swimmer either. And a lurker now swims faster than you when it comes for you, so turning away no longer ends the fight.

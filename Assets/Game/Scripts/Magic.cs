@@ -6045,7 +6045,7 @@ public class Magic : MonoBehaviour
             return;
         if (Event.current.type != EventType.MouseDown || Event.current.button != 0)
             return;
-        Vector2 m = UiScale.ToRef(Event.current.mousePosition);
+        Vector2 m = UiScale.ToRef(GuiInput.PointerPosition(Event.current));
 
         Texture2D panelTex = DataLoader.sDataLoader.panelsTex[1];
         float panelW = 3 * panelTex.width;

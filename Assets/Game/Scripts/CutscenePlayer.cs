@@ -559,7 +559,7 @@ public class CutscenePlayer : MonoBehaviour
 
     private void PlayVoc(int index)
     {
-        byte[] data = File.ReadAllBytes(Path.Combine(GameDataPath.GetSoundPath(), $"{index:D2}.voc"));
+        byte[] data = File.ReadAllBytes(GameDataPath.Resolve(Path.Combine(GameDataPath.GetSoundPath(), $"{index:D2}.voc")));
         string header = "";
         // check header
         for (int i = 0; i < 19; i++)
@@ -702,7 +702,7 @@ public class CutscenePlayer : MonoBehaviour
 
     private void ReadCutsFile(string cutName)
     {
-        string fullPath = Path.Combine(GameDataPath.GetCutsPath(), cutName); 
+        string fullPath = GameDataPath.Resolve(Path.Combine(GameDataPath.GetCutsPath(), cutName));
         byte[] cutsFile =  File.ReadAllBytes(fullPath);
 
         long addptr = 0;

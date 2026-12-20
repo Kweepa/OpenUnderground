@@ -2714,7 +2714,7 @@ public class Conversations : MonoBehaviour
                 && maxScroll > 0f)
             {
                 Rect chatViewRect = GetConversationChatViewRect();
-                if (chatViewRect.Contains(Event.current.mousePosition))
+                if (chatViewRect.Contains(GuiInput.PointerPosition(Event.current)))
                 {
                     // The offset grows towards the older lines, and an IMGUI wheel event has a
                     // positive delta.y when the wheel turns down, towards the newer ones.

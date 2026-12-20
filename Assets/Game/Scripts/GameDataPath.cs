@@ -200,6 +200,46 @@ public static class GameDataPath
         return null;
     }
 
+    /// <summary>
+    /// The path as it is on disk: <paramref name="path"/> itself when it exists, otherwise each of its parts matched as
+    /// <see cref="FindChild"/> does, ignoring case. The game asks for data/strings.pak, Crit/assoc.anm and Sound/UW01.XMI,
+    /// while game.gog and game.bin unpack as DATA/STRINGS.PAK and the DOS game is named the same way: the same files on
+    /// Windows and macOS, not on Linux. A path that cannot be matched comes back as it was, so an error names what the
+    /// game asked for.
+    /// </summary>
+    public static string Resolve(string path)
+    {
+        if (string.IsNullOrEmpty(path) || File.Exists(path) || Directory.Exists(path))
+        {
+            return path;
+        }
+        string full;
+        try
+        {
+            full = Path.GetFullPath(path);
+        }
+        catch (System.Exception)
+        {
+            return path;
+        }
+        string root = Path.GetPathRoot(full);
+        if (string.IsNullOrEmpty(root))
+        {
+            return path;
+        }
+        string current = root;
+        char[] separators = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
+        foreach (string part in full.Substring(root.Length).Split(separators, System.StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = FindChild(current, part);
+            if (current == null)
+            {
+                return path;
+            }
+        }
+        return current;
+    }
+
     private static string ChildOr(string directory, string name)
     {
         return FindChild(directory, name) ?? Path.Combine(directory, name);
