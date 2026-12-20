@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using UnityEngine;
 
 /// <summary>
 /// The system's Open dialog, for picking files from anywhere on disk (the Setup screen's music, the game's folder by one
-/// of its files): Windows, and Wine under Proton,
-/// which is how the game runs on Linux and on a Steam Deck. Elsewhere it is not available.
+/// of its files): Windows and Wine under Proton, and macOS. Elsewhere it is not available.
 /// </summary>
 /// <remarks>
 /// Unity has no file dialog of its own in a built game. This one blocks the game until it closes,
@@ -194,6 +194,86 @@ public static class NativeFileDialog
             ShowWindow(window, SW_RESTORE);
         }
         SetForegroundWindow(window);
+    }
+#elif UNITY_STANDALONE_OSX || UNITY_EDITOR_OSX
+    public static bool IsAvailable => true;
+
+    public static string[] OpenFiles(string title, string filterName, string[] extensions, string initialFolder, out string error)
+    {
+        return ChooseFiles(title, initialFolder, true, out error);
+    }
+
+    public static string OpenFile(string title, string filterName, string[] patterns, string initialFolder, out string error)
+    {
+        string[] files = ChooseFiles(title, initialFolder, false, out error);
+        return files.Length > 0 ? files[0] : null;
+    }
+
+    /// <summary>
+    /// AppleScript's choose file, run by osascript: the system's Open panel, with no native plugin to build or ship.
+    /// Every file is shown, since the panel takes no list of extensions; the caller checks what was picked. The script
+    /// goes to osascript on its standard input, so no quoting of arguments is needed.
+    /// </summary>
+    private static string[] ChooseFiles(string title, string initialFolder, bool multiple, out string error)
+    {
+        error = null;
+        try
+        {
+            string prompt = AppleScriptString(string.IsNullOrEmpty(title) ? "Choose a file" : title);
+            string location = "";
+            if (!string.IsNullOrEmpty(initialFolder) && Directory.Exists(initialFolder))
+            {
+                location = " default location (POSIX file \"" + AppleScriptString(initialFolder) + "\")";
+            }
+
+            string script = multiple
+                ? "try\nset theFiles to choose file with prompt \"" + prompt + "\"" + location + " with multiple selections allowed\nset output to \"\"\nrepeat with f in theFiles\nset output to output & (POSIX path of f) & linefeed\nend repeat\nreturn output\non error number -128\nreturn \"\"\nend try"
+                : "try\nreturn POSIX path of (choose file with prompt \"" + prompt + "\"" + location + ")\non error number -128\nreturn \"\"\nend try";
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = "/usr/bin/osascript",
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using Process proc = Process.Start(psi);
+            proc.StandardInput.Write(script);
+            proc.StandardInput.Close();
+            string output = proc.StandardOutput.ReadToEnd();
+            string errText = proc.StandardError.ReadToEnd();
+            proc.WaitForExit();
+            if (proc.ExitCode != 0)
+            {
+                if (!string.IsNullOrWhiteSpace(errText)
+                    && errText.IndexOf("User canceled", StringComparison.OrdinalIgnoreCase) < 0
+                    && errText.IndexOf("-128", StringComparison.Ordinal) < 0)
+                {
+                    error = errText.Trim();
+                }
+                return Array.Empty<string>();
+            }
+
+            if (string.IsNullOrWhiteSpace(output))
+            {
+                return Array.Empty<string>();
+            }
+
+            return output.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return Array.Empty<string>();
+        }
+    }
+
+    private static string AppleScriptString(string value)
+    {
+        return value.Replace("\\", "\\\\").Replace("\"", "\\\"");
     }
 #else
     public static bool IsAvailable => false;
