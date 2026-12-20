@@ -16,7 +16,8 @@ public static class UnixZip
 {
     /// <summary>
     /// Zips <paramref name="folder"/> into <paramref name="zipPath"/>, the folder itself the zip's top entry
-    /// (UnityUnderground.app/Contents/... for a Mac app). Returns how many files went in.
+    /// (UnityUnderground.app/Contents/... for a Mac app). A folder named ..._DoNotShip, Unity's debugging symbols
+    /// beside a build, stays out. Returns how many files went in.
     /// </summary>
     public static int Create(string folder, string zipPath)
     {
@@ -32,12 +33,14 @@ public static class UnixZip
         {
             AddDirectory(zip, entries, top + "/", Directory.GetLastWriteTime(folder));
             var directories = new List<string>(Directory.GetDirectories(folder, "*", SearchOption.AllDirectories));
+            directories.RemoveAll(d => NotShipped(folder, d));
             directories.Sort(StringComparer.Ordinal);
             foreach (string directory in directories)
             {
                 AddDirectory(zip, entries, top + "/" + Relative(folder, directory) + "/", Directory.GetLastWriteTime(directory));
             }
             var files = new List<string>(Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+            files.RemoveAll(f => NotShipped(folder, f));
             files.Sort(StringComparer.Ordinal);
             foreach (string file in files)
             {
@@ -92,6 +95,18 @@ public static class UnixZip
     private const ushort MadeByUnix = 3 << 8 | 20;
     private const ushort Utf8Names = 1 << 11;
     private const ushort SizesAfterData = 1 << 3;
+
+    private static bool NotShipped(string folder, string path)
+    {
+        foreach (string part in Relative(folder, path).Split('/'))
+        {
+            if (part.EndsWith("_DoNotShip", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static string Relative(string folder, string path)
     {

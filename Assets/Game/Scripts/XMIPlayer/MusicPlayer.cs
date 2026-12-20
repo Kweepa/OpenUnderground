@@ -351,7 +351,7 @@ public partial class MusicPlayer : MonoBehaviour
         string timbres;
         try
         {
-            timbres = Path.Combine(GameDataPath.GetSoundPath(), "UW.AD");
+            timbres = GameDataPath.Resolve(Path.Combine(GameDataPath.GetSoundPath(), "UW.AD"));
         }
         catch (Exception e)
         {
@@ -525,7 +525,7 @@ public partial class MusicPlayer : MonoBehaviour
         {
             return fullPath;
         }
-        string adlib = Path.Combine(Path.GetDirectoryName(fullPath), (char.IsLower(name[0]) ? "aw" : "AW") + name.Substring(2));
+        string adlib = GameDataPath.Resolve(Path.Combine(Path.GetDirectoryName(fullPath), (char.IsLower(name[0]) ? "aw" : "AW") + name.Substring(2)));
         return File.Exists(adlib) ? adlib : fullPath;
     }
 
@@ -549,7 +549,7 @@ public partial class MusicPlayer : MonoBehaviour
         {
             return;
         }
-        string wanted = ArrangementOf(Path.Combine(soundFolderPath, currentTrack));
+        string wanted = ArrangementOf(GameDataPath.Resolve(Path.Combine(soundFolderPath, currentTrack)));
         if (string.Equals(wanted, playingFile, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -596,7 +596,7 @@ public partial class MusicPlayer : MonoBehaviour
         startFailed = false;
         
         // Build full path and load
-        string fullPath = Path.Combine(soundFolderPath, fileName);
+        string fullPath = GameDataPath.Resolve(Path.Combine(soundFolderPath, fileName));
         if (!File.Exists(fullPath))
         {
             Debug.LogError($"Song file not found at path: {fullPath}");

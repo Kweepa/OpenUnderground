@@ -1493,17 +1493,17 @@ public sealed class GameMenu
             {
                 scroll += step;
             }
-            else if (e.type == EventType.MouseDown && e.button == 0 && barScreen.Contains(e.mousePosition))
+            else if (e.type == EventType.MouseDown && e.button == 0 && barScreen.Contains(GuiInput.PointerPosition(e)))
             {
-                if (thumbScreen.Contains(e.mousePosition))
+                if (thumbScreen.Contains(GuiInput.PointerPosition(e)))
                 {
                     dragging = true;
-                    grab = UiScale.ToRef(e.mousePosition).y - thumb.y;
+                    grab = UiScale.ToRef(GuiInput.PointerPosition(e)).y - thumb.y;
                     scrollDragFrame = Time.frameCount;
                 }
                 else
                 {
-                    scroll += UiScale.ToRef(e.mousePosition).y < thumb.y ? -rows : rows;
+                    scroll += UiScale.ToRef(GuiInput.PointerPosition(e)).y < thumb.y ? -rows : rows;
                 }
                 e.Use();
                 GuiInput.MarkPrimaryClickConsumed();
@@ -1512,7 +1512,7 @@ public sealed class GameMenu
             {
                 // the thumb follows the pointer at every repaint as well as at the drag events, which do not always
                 // come (the user's report of 2 November 2026: the thumb of the controls map's list could not be dragged)
-                float y = UiScale.ToRef(e.mousePosition).y - grab - bar.y;
+                float y = UiScale.ToRef(GuiInput.PointerPosition(e)).y - grab - bar.y;
                 scroll = Mathf.RoundToInt(travel > 0f ? y / travel * maxScroll : 0f);
                 if (e.type == EventType.MouseDrag)
                 {
@@ -1977,11 +1977,11 @@ public sealed class GameMenu
         Rect grab = new Rect(track.x - 10f, rect.y, track.width + 20f, rect.height);
         Event e = Event.current;
         Rect grabScreen = UiScale.R(grab);
-        if (confirm == EConfirm.None && e.type == EventType.MouseDown && e.button == 0 && grabScreen.Contains(e.mousePosition))
+        if (confirm == EConfirm.None && e.type == EventType.MouseDown && e.button == 0 && grabScreen.Contains(GuiInput.PointerPosition(e)))
         {
             dragging = o;
             Select(o);
-            SetFromPointer(o, track, e.mousePosition);
+            SetFromPointer(o, track, GuiInput.PointerPosition(e));
             e.Use();
             GuiInput.MarkPrimaryClickConsumed();
         }
@@ -1989,7 +1989,7 @@ public sealed class GameMenu
         {
             if (e.type == EventType.MouseDrag)
             {
-                SetFromPointer(o, track, e.mousePosition);
+                SetFromPointer(o, track, GuiInput.PointerPosition(e));
                 e.Use();
             }
             else if (e.type == EventType.MouseUp || !(Mouse.current?.leftButton.isPressed ?? false))

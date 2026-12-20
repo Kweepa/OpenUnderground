@@ -83,6 +83,26 @@ public static class GuiInput
         }
     }
 
+    /// <summary>
+    /// The pointer for the hit test of an IMGUI event: the Input System's position, the one the hover of the panels
+    /// already reads (<see cref="MousePositionGuiSpace"/>), put into the event's GUI space; the event's own
+    /// <see cref="Event.mousePosition"/> only when there is no mouse. Hover and click then read one position and cannot
+    /// disagree. They did on Linux, in a fullscreen drawn at a size below the window's (Fullscreen (exclusive) there keeps
+    /// a desktop-sized window and scales the game into it): the event's position came out scaled again from the
+    /// bottom-left corner, so the buttons lit up under the pointer and the clicks landed elsewhere (fix 775; both
+    /// positions drawn on screen at 640x480 in 1024x768, 20 December 2026). The user's choice: the Input System's
+    /// everywhere, not only where the two were seen to disagree.
+    /// </summary>
+    public static Vector2 PointerPosition(Event e)
+    {
+        Mouse m = Mouse.current;
+        if (m == null)
+        {
+            return e.mousePosition;
+        }
+        return GUIUtility.ScreenToGUIPoint(ScreenToGuiMouse(m.position.ReadValue()));
+    }
+
     public static Vector2 ScreenToGuiMouse(Vector2 screenPixelsBottomLeft)
     {
         // Match <see cref="UnityEngine.Device.Screen"/> used by map/UI that letterboxes to the camera rect.
@@ -98,7 +118,7 @@ public static class GuiInput
     /// <summary>Eat LMB down on panel chrome that has no widget handler.</summary>
     public static bool TryConsumeClickInPanel(Rect panelGuiTopLeft)
     {
-        if (!IsLeftMouseDownGui || !panelGuiTopLeft.Contains(Event.current.mousePosition))
+        if (!IsLeftMouseDownGui || !panelGuiTopLeft.Contains(PointerPosition(Event.current)))
         {
             return false;
         }
@@ -110,7 +130,7 @@ public static class GuiInput
 
     public static bool TryConsumeClickInRect(Rect rectGuiTopLeft)
     {
-        if (!IsLeftMouseDownGui || !rectGuiTopLeft.Contains(Event.current.mousePosition))
+        if (!IsLeftMouseDownGui || !rectGuiTopLeft.Contains(PointerPosition(Event.current)))
         {
             return false;
         }
@@ -125,7 +145,7 @@ public static class GuiInput
     {
         Event e = Event.current;
         if (e == null || e.type != EventType.MouseDown || (e.button != 0 && e.button != 1)
-            || !rectGuiTopLeft.Contains(e.mousePosition))
+            || !rectGuiTopLeft.Contains(PointerPosition(e)))
         {
             return -1;
         }
@@ -147,7 +167,8 @@ public static class GuiInput
             return false;
         }
 
-        Vector3 local = guiMatrix.inverse.MultiplyPoint(new Vector3(Event.current.mousePosition.x, Event.current.mousePosition.y, 0f));
+        Vector2 pointer = PointerPosition(Event.current);
+        Vector3 local = guiMatrix.inverse.MultiplyPoint(new Vector3(pointer.x, pointer.y, 0f));
         if (!rectInGuiSpace.Contains(new Vector2(local.x, local.y)))
         {
             return false;

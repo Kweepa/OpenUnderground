@@ -161,9 +161,9 @@ public class GameDirectoryDialog : MonoBehaviour
         string savedPath = GameDataPath.GetGameRootPath();
         if (savedPath != null)
         {
-            // Verify SOUND/UW01.XMI exists
-            string soundFile = Path.Combine(savedPath, "Sound", "UW01.XMI");
-            if (File.Exists(soundFile) && !IsCutShortCopy(savedPath))
+            // Verify SOUND/UW01.XMI exists, its name in any case, as it is checked when the folder is validated
+            bool hasMusic = GameDataPath.HasLooseMusic(savedPath);
+            if (hasMusic && !IsCutShortCopy(savedPath))
             {
                 // Path is valid, skip to Logos
                 UnityEngine.Debug.Log($"Game directory already set: {savedPath}");
@@ -174,7 +174,7 @@ public class GameDirectoryDialog : MonoBehaviour
             {
                 // Path exists but the game's files are missing, or were unpacked only in part: clear it
                 GameDataPath.SetGameRootPath(null);
-                statusMessage = File.Exists(soundFile)
+                statusMessage = hasMusic
                     ? "The game data unpacked from game.gog or game.bin is incomplete. Please validate the game's folder again."
                     : "Previously saved directory is no longer valid. Please select a new directory.";
             }
@@ -496,7 +496,7 @@ public class GameDirectoryDialog : MonoBehaviour
     private void DrawButtonWithBox(Rect buttonRect, string text, bool isSelected)
     {
         // Check if mouse is over the button or if controller selected
-        bool isHighlighted = buttonRect.Contains(UiScale.ToRef(Event.current.mousePosition)) || isSelected;
+        bool isHighlighted = buttonRect.Contains(UiScale.ToRef(GuiInput.PointerPosition(Event.current))) || isSelected;
         Color boxColor = isHighlighted ? buttonBoxHighlightColor : buttonBoxColor;
         // A greyed-out button has a dark box, and neither the pointer nor the pad's selection lights it.
         if (!GUI.enabled)
@@ -800,7 +800,7 @@ public class GameDirectoryDialog : MonoBehaviour
     
     /// <summary>
     /// Where the search at the window's start looks: the game's folders as GOG's and Steam's installers write them in
-    /// the registry, each two levels deep (the folder itself is the first).
+    /// the registry, then the game's folders in every Steam library, each two levels deep (the folder itself is the first).
     /// </summary>
     private static List<SearchRoot> RegistrySearchRoots()
     {
@@ -811,13 +811,50 @@ public class GameDirectoryDialog : MonoBehaviour
             AddRoot(roots, install, 2);
         }
         UnityEngine.Debug.Log("Game folders in the registry: " + (installs.Count == 0 ? "none" : string.Join("; ", installs)));
+        List<string> steam = SteamGameFolders();
+        foreach (string folder in steam)
+        {
+            AddRoot(roots, folder, 2);
+        }
+        UnityEngine.Debug.Log("Game folders in the Steam libraries: " + (steam.Count == 0 ? "none" : string.Join("; ", steam)));
         return roots;
+    }
+
+    /// <summary>
+    /// The game's folders in every Steam library, steamapps/common/Ultima Underworld..., found in a moment from the
+    /// libraries' list, so the search at the window's start looks there too. On Windows the registry names them already;
+    /// on Linux and the Mac, and under Proton, no installer writes the registry, and a Steam copy was found only by
+    /// Auto Search (the user, 20 December 2026).
+    /// </summary>
+    private static List<string> SteamGameFolders()
+    {
+        var folders = new List<string>();
+        foreach (string common in SteamCommonFolders())
+        {
+            try
+            {
+                string[] games = Directory.GetDirectories(common);
+                Array.Sort(games, StringComparer.OrdinalIgnoreCase);
+                foreach (string game in games)
+                {
+                    if (Path.GetFileName(game).StartsWith("Ultima Underworld", StringComparison.OrdinalIgnoreCase))
+                    {
+                        folders.Add(game);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // a library that cannot be read
+            }
+        }
+        return folders;
     }
     
     /// <summary>
     /// Where Auto Search looks after the registry's folders, in order, each folder with how many levels of it are
-    /// searched (the folder itself is the first): the usual places, four, among them C:\UW and C:\DOSBox for a copy of the DOS game; then the
-    /// steamapps\common folder of every Steam library, three - the folder, each game's, and one below.
+    /// searched (the folder itself is the first): the usual places, four, among them C:\UW and C:\DOSBox for a copy of the DOS game, or
+    /// the Mac's and Linux's own; then the steamapps\common folder of every Steam library, three - the folder, each game's, and one below.
     /// </summary>
     private static List<SearchRoot> FixedSearchRoots()
     {
@@ -839,6 +876,19 @@ public class GameDirectoryDialog : MonoBehaviour
             AddRoot(roots, Path.Combine(macHome, "Library/Containers/com.isaacmarovitz.Whisky/Bottles"), 6);
         }
         AddRoot(roots, "/Users/Shared", 4);
+#elif UNITY_EDITOR_LINUX || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
+        // Lutris and Heroic install in ~/Games (Heroic in ~/Games/Heroic), GOG's Linux installers in ~/GOG Games, and a
+        // GOG copy installed with Wine is in its default prefix.
+        string linuxHome = Environment.GetEnvironmentVariable("HOME");
+        if (!string.IsNullOrEmpty(linuxHome))
+        {
+            AddRoot(roots, Path.Combine(linuxHome, "Games"), 4);
+            AddRoot(roots, Path.Combine(linuxHome, "GOG Games"), 4);
+            AddRoot(roots, Path.Combine(linuxHome, "Downloads"), 3);
+            AddRoot(roots, Path.Combine(linuxHome, "DOSBox"), 4);
+            AddRoot(roots, Path.Combine(linuxHome, ".wine/drive_c/GOG Games"), 3);
+            AddRoot(roots, Path.Combine(linuxHome, ".wine/drive_c/Program Files (x86)/GOG Galaxy/Games"), 3);
+        }
 #else
         AddRoot(roots, @"C:\GOG Games", 4);
         AddRoot(roots, @"C:\Games", 4);
@@ -969,7 +1019,7 @@ public class GameDirectoryDialog : MonoBehaviour
         {
             AddSteamLibraries(steam, libraries, seen);
         }
-        UnityEngine.Debug.Log("Auto Search: Steam libraries " + (libraries.Count == 0 ? "none" : string.Join("; ", libraries)));
+        UnityEngine.Debug.Log("Steam libraries: " + (libraries.Count == 0 ? "none" : string.Join("; ", libraries)));
         return libraries;
     }
     
@@ -1290,6 +1340,7 @@ public class GameDirectoryDialog : MonoBehaviour
                 }
                 
                 lastGogExtractPerformedFresh = true;
+                string looseRoot = Path.GetFullPath(looseDataPath).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
                 foreach (string file in allFiles)
                 {
                     // Strip ISO9660 version suffix (;1) from filename for destination path
@@ -1301,6 +1352,12 @@ public class GameDirectoryDialog : MonoBehaviour
                     // Normalize directory separators for cross-platform (macOS/Linux POSIX vs Windows)
                     cleanFile = cleanFile.Replace('\\', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
                     string destinationPath = Path.Combine(looseDataPath, cleanFile);
+                    // a name in the image that climbs out of LooseData (".." or a rooted path) is not written anywhere
+                    if (!Path.GetFullPath(destinationPath).StartsWith(looseRoot, StringComparison.Ordinal))
+                    {
+                        UnityEngine.Debug.LogWarning($"Skipped {file} in {imageName}: it would be written outside {looseDataPath}");
+                        continue;
+                    }
                     string destinationDir = Path.GetDirectoryName(destinationPath);
                     
                     // Create directory if needed

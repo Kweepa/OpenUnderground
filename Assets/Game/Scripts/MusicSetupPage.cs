@@ -784,7 +784,7 @@ public class MusicSetupPage : IGameMenuSubPage
     private void WheelOver(Rect panel, ref int scroll, int maxScroll)
     {
         Event e = Event.current;
-        if (e.type == EventType.ScrollWheel && UiScale.R(panel).Contains(e.mousePosition))
+        if (e.type == EventType.ScrollWheel && UiScale.R(panel).Contains(GuiInput.PointerPosition(e)))
         {
             scroll = Mathf.Clamp(scroll + (e.delta.y > 0 ? 1 : -1), 0, Mathf.Max(0, maxScroll));
             e.Use();

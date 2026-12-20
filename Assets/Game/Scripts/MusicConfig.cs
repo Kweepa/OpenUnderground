@@ -232,7 +232,7 @@ public static class MusicConfig
         {
             if (track.StartsWith(SoundFolderPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                return Path.Combine(GameDataPath.GetSoundPath(), track.Substring(SoundFolderPrefix.Length));
+                return GameDataPath.Resolve(Path.Combine(GameDataPath.GetSoundPath(), track.Substring(SoundFolderPrefix.Length)));
             }
 
             // Path.Combine returns the second path whole when it is absolute.
@@ -494,7 +494,7 @@ public static class MusicConfig
     {
         try
         {
-            string folder = Path.Combine(GameDataPath.GetSoundPath(), "UW2");
+            string folder = GameDataPath.Resolve(Path.Combine(GameDataPath.GetSoundPath(), "UW2"));
             if (!Directory.Exists(folder))
             {
                 return;

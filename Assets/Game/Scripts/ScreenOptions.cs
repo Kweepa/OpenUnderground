@@ -65,6 +65,17 @@ public class ScreenOptions : MonoBehaviour
 
     public static readonly string[] ModeNames = { "Fullscreen (borderless)", "Fullscreen (exclusive)", "Windowed" };
 
+    /// <summary>
+    /// What the Display mode row says of Fullscreen (exclusive). Only Windows switches the monitor itself; on Linux Unity
+    /// keeps a window as large as the desktop and draws the game at the size chosen, scaled to it (tried on 20 December
+    /// 2026), which borderless cannot do, so the mode stays offered there with what it does.
+    /// </summary>
+#if UNITY_STANDALONE_WIN || UNITY_EDITOR_WIN
+    public const string ExclusiveHelp = "<b>Fullscreen (exclusive):</b> the monitor itself switches to the size chosen, up to its largest; another shape shows black bands, is zoomed or stretched as the monitor's settings say. Alt-Tab takes a moment.";
+#else
+    public const string ExclusiveHelp = "<b>Fullscreen (exclusive):</b> the game is drawn at the size chosen, up to the monitor's largest, and scaled to the screen, which keeps the desktop's own size; a smaller size is lighter on the graphics card.";
+#endif
+
     /// <summary>The fullscreen kind used last, "borderless" or "exclusive": what Alt-Enter and Windowed's way back go to.</summary>
     public const string FullscreenKindKey = "Options_FullscreenKind";
 

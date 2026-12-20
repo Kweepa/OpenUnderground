@@ -14,7 +14,7 @@ public class Stream
       if (rootPath == null)
       {
          // Fallback to old behavior
-         bytes = File.ReadAllBytes( Path.Combine( Application.dataPath, fileName ) );
+         bytes = File.ReadAllBytes( GameDataPath.Resolve( Path.Combine( Application.dataPath, fileName ) ) );
       }
       else
       {
@@ -22,7 +22,7 @@ public class Stream
          if (Path.IsPathRooted(fileName))
          {
             // Already absolute, use as-is
-            bytes = File.ReadAllBytes(fileName);
+            bytes = File.ReadAllBytes(GameDataPath.Resolve(fileName));
          }
          else
          {
@@ -33,7 +33,7 @@ public class Stream
                // Remove "../" prefix
                normalizedPath = normalizedPath.Substring(3);
             }
-            bytes = File.ReadAllBytes( Path.Combine( rootPath, normalizedPath ) );
+            bytes = File.ReadAllBytes( GameDataPath.Resolve( Path.Combine( rootPath, normalizedPath ) ) );
          }
       }
    }

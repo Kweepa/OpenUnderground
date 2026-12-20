@@ -8,45 +8,42 @@ using UnityEngine;
 using Debug = UnityEngine.Debug;
 
 /// <summary>
-/// Builds a macOS Universal player (Apple silicon arm64 and Intel x86_64) with the Mono backend
-/// the project already uses, and zips it for upload, on Windows too: the zip keeps the app's executable
-/// flag (<see cref="UnixZip"/>). From the menu, Build > macOS Universal; in batch,
+/// Builds a macOS Universal player (Apple silicon arm64 and Intel x86_64) with the Mono backend the project already
+/// uses, on Windows too, from the menu Build > macOS Universal... or in batch,
 /// Unity -batchmode -quit -projectPath . -executeMethod MacOSBuild.BuildUniversal [-buildOutput &lt;folder or .app&gt;].
-/// The default is Builds/macOS/UnityUnderground.app, and the zip UnityUnderground-macOS.zip beside it.
+/// The menu asks for the folder of UnityUnderground.app, remembered (<see cref="BuildOutput"/>; the first default is
+/// Builds/macOS), and then whether to make UnityUnderground-macOS.zip beside the app, to upload: the zip keeps the app's
+/// executable flag (<see cref="UnixZip"/>), which a build made on Windows otherwise loses.
 /// </summary>
 public static class MacOSBuild
 {
-    [MenuItem("Build/macOS Universal")]
+    [MenuItem("Build/macOS Universal...")]
     public static void BuildUniversal()
+    {
+        string folder = BuildOutput.Folder("MacOSBuild.Folder", "Folder of the macOS build", Path.Combine("Builds", "macOS"));
+        bool ok = folder != null && Run(folder);
+        if (Application.isBatchMode)
+        {
+            EditorApplication.Exit(ok ? 0 : 1);
+        }
+    }
+
+    private static bool Run(string folder)
     {
         string[] scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray();
         if (scenes.Length == 0)
         {
             Debug.LogError("macOS build: EditorBuildSettings has no enabled scenes.");
-            if (Application.isBatchMode)
-            {
-                EditorApplication.Exit(1);
-            }
-            return;
+            return false;
         }
 
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.Standalone, ScriptingImplementation.Mono2x);
         PlayerSettings.SetArchitecture(NamedBuildTarget.Standalone, (int)OSArchitecture.x64ARM64);
 
-        string location = Path.GetFullPath(Path.Combine("Builds", "macOS", "UnityUnderground.app"));
-        string[] args = System.Environment.GetCommandLineArgs();
-        for (int i = 0; i < args.Length - 1; i++)
-        {
-            if (args[i] == "-buildOutput" && !string.IsNullOrEmpty(args[i + 1]))
-            {
-                location = Path.GetFullPath(args[i + 1]);
-                if (!location.EndsWith(".app", System.StringComparison.OrdinalIgnoreCase))
-                {
-                    location = Path.Combine(location, "UnityUnderground.app");
-                }
-                break;
-            }
-        }
+        // -buildOutput may name the app itself
+        string location = folder.EndsWith(".app", System.StringComparison.OrdinalIgnoreCase)
+            ? folder
+            : Path.Combine(folder, "UnityUnderground.app");
         Directory.CreateDirectory(Path.GetDirectoryName(location));
 
         var options = new BuildPlayerOptions
@@ -58,30 +55,28 @@ public static class MacOSBuild
         };
 
         BuildReport report = BuildPipeline.BuildPlayer(options);
-        bool ok = report.summary.result == BuildResult.Succeeded;
-        if (!ok)
+        if (report.summary.result != BuildResult.Succeeded)
         {
             Debug.LogError("macOS build failed: " + report.summary.result + " errors=" + report.summary.totalErrors);
+            return false;
         }
-        else
+        ResignAdHoc(location);
+        if (!BuildOutput.WantZip("macOS", location))
         {
-            ResignAdHoc(location);
-            string zip = Path.Combine(Path.GetDirectoryName(location), "UnityUnderground-macOS.zip");
-            try
-            {
-                int files = UnixZip.Create(location, zip);
-                Debug.Log("macOS Universal build: " + location + ", zipped with its permissions in " + zip + " (" + files + " files)");
-            }
-            catch (System.Exception ex)
-            {
-                Debug.LogError("macOS build: the zip failed: " + ex.Message);
-                ok = false;
-            }
+            Debug.Log("macOS Universal build: " + location);
+            return true;
         }
-
-        if (Application.isBatchMode)
+        string zip = Path.Combine(Path.GetDirectoryName(location), "UnityUnderground-macOS.zip");
+        try
         {
-            EditorApplication.Exit(ok ? 0 : 1);
+            int files = UnixZip.Create(location, zip);
+            Debug.Log("macOS Universal build: " + location + ", zipped with its permissions in " + zip + " (" + files + " files)");
+            return true;
+        }
+        catch (System.Exception ex)
+        {
+            Debug.LogError("macOS build: the zip failed: " + ex.Message);
+            return false;
         }
     }
 

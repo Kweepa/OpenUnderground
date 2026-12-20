@@ -721,7 +721,7 @@ public class CreateCharacter : MonoBehaviour
         GUI.DrawTexture(Screen.safeArea, UiScale.PixelArtTexture(background, Screen.safeArea.width, Screen.safeArea.height, backgroundCanvas),
             ScaleMode.StretchToFill, false);
 
-        Vector2 mouseGui = Event.current != null ? Event.current.mousePosition : Vector2.zero;
+        Vector2 mouseGui = Event.current != null ? GuiInput.PointerPosition(Event.current) : Vector2.zero;
 
         switch (rollState)
         {
