@@ -2149,7 +2149,8 @@ public class Magic : MonoBehaviour
 
     private void LateUpdate()
     {
-        // After OnGUI so <see cref="GuiInput.BlocksPointer"/> sees the magic panel; before <see cref="Interaction"/> LateUpdate.
+        // Before Interaction's LateUpdate. GuiInput.BlocksPointer() sees the panels the last frame's OnGUI drew, the magic
+        // panel among them: OnGUI runs after every LateUpdate.
         UpdateMousePrimedSpellAiming();
     }
 
@@ -2993,24 +2994,14 @@ public class Magic : MonoBehaviour
             return;
         }
 
-        if (GuiInput.ShouldSuppressWorldMousePrimary())
-        {
-            return;
-        }
-
         Vector2 guiMouse = GuiInput.MousePositionGuiSpace;
         string runes = spells[mousePrimedSpellIndex].runes;
         Camera cam = PlayerObject.Player.mainCamera;
+        bool cursorLocked = Cursor.lockState == CursorLockMode.Locked;
 
-        // With the cursor locked (left Shift, see PlayerInput.PanelMouseLookHeld) the click aims at the
-        // centre crosshair, as a world click does in Interaction, and never at a panel.
-        if (Cursor.lockState == CursorLockMode.Locked)
-        {
-            FinalizeMousePrimedSpell(cam.transform.forward, null);
-            return;
-        }
-
-        if (runes == "OWY"
+        // Name Enchantment takes a thing in the pack, so its click is looked at before the panels block it.
+        if (!cursorLocked
+            && runes == "OWY"
             && Inventory.sInv != null
             && Inventory.sInv.TryGetNameEnchantmentInventoryTarget(guiMouse, out UUObject invObj)
             && invObj != null)
@@ -3022,8 +3013,17 @@ public class Magic : MonoBehaviour
             return;
         }
 
-        if (GuiInput.BlocksPointer(guiMouse))
+        // a click on a panel, or one a panel's widget took, is not a cast into the world
+        if (GuiInput.ShouldSuppressWorldMousePrimary())
         {
+            return;
+        }
+
+        // With the cursor locked (left Shift, see PlayerInput.PanelMouseLookHeld) the click aims at the
+        // centre crosshair, as a world click does in Interaction, and never at a panel.
+        if (cursorLocked)
+        {
+            FinalizeMousePrimedSpell(cam.transform.forward, null);
             return;
         }
 

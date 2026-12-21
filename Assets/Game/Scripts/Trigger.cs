@@ -187,7 +187,10 @@ public class Trigger : UUObject
 
                     isNear = true;
                     TryChainInteraction(EAction.Trigger);
-                    // also find change terrain trap in the same tile and trigger that
+                    // also find change terrain trap in the same tile and trigger that. The two it reaches, on
+                    // tiles 11,41 and 15,43 of level 7, have a move trigger of their own, which the level load
+                    // took for a copy of its neighbour until fix 522 and left inactive, and a save made before
+                    // may keep it so. The trap sets a height, so firing it again from its trigger does nothing.
                     foreach (Trap trap in FindObjectsByType<Trap>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                     {
                         if (trap.type == EObjectType.ChangeTerrainTrap

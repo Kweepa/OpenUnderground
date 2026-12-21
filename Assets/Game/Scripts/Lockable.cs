@@ -5,23 +5,31 @@ public abstract class Lockable : UUObject
     public AudioClip unlockClip;
     public AudioClip tryClip;
 
+    /// <summary>
+    /// Whether this door or chest is locked, and its lock: the first lock (type 271) on its list, which may hold
+    /// other things too, as UW.EXE 0x3831b (checkLock, USEITEMS.C) looks for it with Obj_InList. Without one there
+    /// is no lock, whatever else the list holds: a portcullis of level 1 links a door trap, whose flags read as
+    /// locked when the first object was taken for the lock, and every pick used on it broke (fix 531).
+    /// </summary>
     public bool Locked(out UUObject lockObj)
     {
-        bool locked = false;
-        lockObj = null;
-        if (link > 0)
+        lockObj = FindLock();
+        return lockObj != null && (lockObj.flags & (1u << 0)) != 0;
+    }
+
+    private UUObject FindLock()
+    {
+        UUObject obj = link > 0 ? LevelLoader.GetObj(link) : null;
+        for (int guard = 0; obj != null && guard < 1024; ++guard)
         {
-            lockObj = LevelLoader.GetObj(link);
-            if (lockObj != null)
+            if (obj.type == EObjectType.Lock)
             {
-                if ((lockObj.flags & (1u << 0)) != 0)
-                {
-                    locked = true;
-                }
+                return obj;
             }
+            obj = obj.chainIndex != 0 ? LevelLoader.GetObj(obj.chainIndex) : null;
         }
 
-        return locked;
+        return null;
     }
 
     public void Unlock()
@@ -55,13 +63,34 @@ public abstract class Lockable : UUObject
 
         Unlock();
 
-        // The lock is always the first object on the list in the level data, which is the only
-        // place Locked() looks for it.
-        if ((lockObj.flags & (1 << 1)) == 0 && link == lockObj.objectIndex)
+        // Taken out of the list wherever it is in it, as the original's Obj_Rem does.
+        if ((lockObj.flags & (1 << 1)) == 0)
         {
-            link = lockObj.chainIndex;
-            lockObj.chainIndex = 0;
+            Unchain(lockObj);
         }
+    }
+
+    private void Unchain(UUObject target)
+    {
+        if (link == target.objectIndex)
+        {
+            link = target.chainIndex;
+        }
+        else
+        {
+            UUObject prev = link > 0 ? LevelLoader.GetObj(link) : null;
+            for (int guard = 0; prev != null && guard < 1024; ++guard)
+            {
+                if (prev.chainIndex == target.objectIndex)
+                {
+                    prev.chainIndex = target.chainIndex;
+                    break;
+                }
+                prev = prev.chainIndex != 0 ? LevelLoader.GetObj(prev.chainIndex) : null;
+            }
+        }
+
+        target.chainIndex = 0;
     }
 
     /// <summary>
