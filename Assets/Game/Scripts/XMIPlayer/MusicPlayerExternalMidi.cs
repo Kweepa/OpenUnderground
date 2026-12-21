@@ -185,12 +185,13 @@ public partial class MusicPlayer
         if (externalFailed)
         {
             string name = externalPort.Name;
+            string error = externalPort.LastError;
             externalThread?.Join(1000);
             externalThread = null;
             externalPort.Dispose();
             externalPort = null;
             externalFailed = false;
-            Debug.LogWarning($"Music: the MIDI port {name} stopped answering; the music is silent until it is back");
+            Debug.LogWarning($"Music: the MIDI port {name} stopped answering ({error ?? "no reason given"}); the music is silent until it is back");
             UpdateExternalSilence();
             if (FindAnyObjectByType<Messages>() != null)
             {

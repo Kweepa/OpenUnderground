@@ -9,11 +9,11 @@ using System.Threading;
 /// </summary>
 /// <remarks>
 /// Windows' own winmm.dll, called directly, so nothing is built or shipped with the game; under
-/// Proton, Wine lists the Linux system's MIDI ports through the same calls. On any other system no
-/// port is found. Every call is made under a lock, so the music thread and the main thread can
-/// both send.
+/// Proton, Wine lists the Linux system's MIDI ports through the same calls. The Linux build reaches
+/// the same ports through the ALSA sequencer (MidiOutPortAlsa.cs). On any other system no port is
+/// found. Every call is made under a lock, so the music thread and the main thread can both send.
 /// </remarks>
-public sealed class MidiOutPort : IDisposable
+public sealed partial class MidiOutPort : IDisposable
 {
     public readonly string Name;
     private IntPtr handle;
@@ -44,14 +44,19 @@ public sealed class MidiOutPort : IDisposable
         {
             // no winmm: no ports
         }
+#elif UNITY_EDITOR_LINUX || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
+        foreach (AlsaPort port in AlsaPorts())
+        {
+            names.Add(port.Name);
+        }
 #endif
         return names;
     }
 
     /// <summary>
     /// True for a port that cannot be the MT-32: Windows' General MIDI synthesizer, which ignores the
-    /// MT-32's messages and plays other instruments, and the ALSA loopback that Wine lists, which
-    /// plays nothing.
+    /// MT-32's messages and plays other instruments, and ALSA's loopback, which plays nothing (Wine
+    /// lists it, the Linux build too).
     /// </summary>
     public static bool Excluded(string name)
     {
@@ -108,13 +113,18 @@ public sealed class MidiOutPort : IDisposable
         {
             error = e.Message;
         }
+#elif UNITY_EDITOR_LINUX || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
+        return AlsaOpen(device, name, out error);
 #else
-        error = "MIDI output is only available on Windows";
+        error = "MIDI output is only available on Windows and Linux";
 #endif
         return null;
     }
 
     public bool IsOpen => handle != IntPtr.Zero;
+
+    /// <summary>Why the port first refused a message, for the log; null while it has taken them all.</summary>
+    public string LastError { get; private set; }
 
     /// <summary>A channel message of one or two data bytes. False if the port refused it.</summary>
     public bool Send(int status, int data1, int data2 = 0)
@@ -127,7 +137,17 @@ public sealed class MidiOutPort : IDisposable
                 return false;
             }
             uint message = (uint)(status & 0xFF) | (uint)(data1 & 0x7F) << 8 | (uint)(data2 & 0x7F) << 16;
-            return midiOutShortMsg(handle, message) == 0;
+            uint result = midiOutShortMsg(handle, message);
+            if (result != 0)
+            {
+                LastError ??= $"midiOutShortMsg returned {result}";
+            }
+            return result == 0;
+        }
+#elif UNITY_EDITOR_LINUX || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
+        lock (sendLock)
+        {
+            return handle != IntPtr.Zero && AlsaSend(status, data1, data2);
         }
 #else
         return false;
@@ -156,7 +176,12 @@ public sealed class MidiOutPort : IDisposable
                 {
                     return false;
                 }
-                bool sent = midiOutLongMsg(handle, header, (uint)headerSize) == 0;
+                uint result = midiOutLongMsg(handle, header, (uint)headerSize);
+                bool sent = result == 0;
+                if (!sent)
+                {
+                    LastError ??= $"midiOutLongMsg returned {result}";
+                }
                 // the driver may send it after returning: the buffer is kept until it says it is done
                 for (int waited = 0; sent && waited < 1000; waited++)
                 {
@@ -176,6 +201,11 @@ public sealed class MidiOutPort : IDisposable
                 Marshal.FreeHGlobal(data);
             }
         }
+#elif UNITY_EDITOR_LINUX || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
+        lock (sendLock)
+        {
+            return handle != IntPtr.Zero && AlsaSendSysEx(message);
+        }
 #else
         return false;
 #endif
@@ -193,12 +223,21 @@ public sealed class MidiOutPort : IDisposable
                 handle = IntPtr.Zero;
             }
         }
+#elif UNITY_EDITOR_LINUX || (UNITY_STANDALONE_LINUX && !UNITY_EDITOR)
+        lock (sendLock)
+        {
+            if (handle != IntPtr.Zero)
+            {
+                AlsaClose();
+                handle = IntPtr.Zero;
+            }
+        }
 #endif
     }
 
     /// <summary>
     /// Asks Windows for a 1 ms timer resolution while the music thread runs, so that its sleeps last
-    /// 1 ms and not a 15.6 ms tick. Nothing elsewhere.
+    /// 1 ms and not a 15.6 ms tick. Nothing elsewhere: on Linux a 1 ms sleep already lasts about 1 ms.
     /// </summary>
     public static void FineTimer(bool on)
     {
