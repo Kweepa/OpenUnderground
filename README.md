@@ -55,7 +55,7 @@ Your saves are in `%USERPROFILE%\AppData\LocalLow\Kweepa\UnityUnderground\Saves`
 
 ## Linux and Steam Deck
 
-The Linux build starts with `UnityUnderground.x86_64`. Browse opens the file dialog of zenity or kdialog, whichever is installed; without either, type the path of the game's folder. Saves made by the Windows build under Proton are inside its prefix, in `steamapps/compatdata/<number>/pfx/drive_c/users/steamuser/AppData/LocalLow/Kweepa/UnityUnderground/Saves`: copy them into the Linux build's folder above to go on with them.
+The Linux build starts with `UnityUnderground.x86_64`. Browse opens the file dialog of zenity or kdialog, whichever is installed; without either, type the path of the game's folder. MT-32 EXT MIDI plays on an ALSA sequencer port: start Munt's mt32emu-qt, or connect a real MT-32, before choosing it. Saves made by the Windows build under Proton are inside its prefix, in `steamapps/compatdata/<number>/pfx/drive_c/users/steamuser/AppData/LocalLow/Kweepa/UnityUnderground/Saves`: copy them into the Linux build's folder above to go on with them.
 
 The Windows build runs through Proton or Wine. It usually runs well; if the frame rate drops badly, add `PROTON_USE_WINED3D=1` to the launch options - in Steam, `PROTON_USE_WINED3D=1 %command%`.
 
