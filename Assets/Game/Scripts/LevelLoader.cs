@@ -1308,6 +1308,23 @@ public class LevelLoader : MonoBehaviour
         }
     }
 
+    private static bool IsDuplicateRecord(UUObject obj, UUObject prevObj)
+    {
+        return obj.typeNum == prevObj.typeNum
+            && obj.flags == prevObj.flags
+            && obj.isEnchanted == prevObj.isEnchanted
+            && obj.isTurned == prevObj.isTurned
+            && obj.isInvisible == prevObj.isInvisible
+            && obj.isLinked == prevObj.isLinked
+            && obj.x == prevObj.x
+            && obj.y == prevObj.y
+            && obj.z == prevObj.z
+            && obj.angle == prevObj.angle
+            && obj.quality == prevObj.quality
+            && obj.ownerIndex == prevObj.ownerIndex
+            && obj.special == prevObj.special;
+    }
+
     private void CreateObjects()
     {
         for (int y = 0; y < 64; ++y)
@@ -1331,11 +1348,11 @@ public class LevelLoader : MonoBehaviour
 
                     if (prevObj != null)
                     {
-                        // check for duplicated object
-                        if (obj.type == prevObj.type
-                            && obj.x == prevObj.x
-                            && obj.y == prevObj.y
-                            && obj.z == prevObj.z)
+                        // check for duplicated object: the same record in every field but its next, as the
+                        // two piles of debris of level 1 and the two plants of level 6 are. Type and place alone
+                        // took five move triggers of level 7 for copies, each leading to a trap of its own, so
+                        // two creatures never appeared there (fix 522).
+                        if (IsDuplicateRecord(obj, prevObj))
                         {
                             // Do NOT Destroy here: CreateObject already wrote objects[o] = obj, and Destroy is
                             // deferred to end of frame, so the template loop below still sees the slot as occupied

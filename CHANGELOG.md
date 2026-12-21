@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A click on an open panel stays on the panel: a spell readied with the mouse no longer goes off into the world behind the pack. A lockpick no longer breaks on a portcullis of level 1 that has no lock, and two creatures of level 7 that never appeared now do.
+
 - A Linux version, which needs no Proton: Browse opens the system's file dialog, the search for the original game's files finds a Steam copy as the window opens, and looks where Lutris, Heroic and Wine keep them. MT-32 EXT MIDI plays there too, on the Munt emulator or a real MT-32.
 
 - A Mac version, one app for Apple silicon and Intel: Browse opens the Mac's own Open panel, and the search for the original game's files looks where Steam, GOG Galaxy, CrossOver and Whisky keep them.

@@ -4,36 +4,43 @@ using UnityEngine.InputSystem;
 
 /// <summary>
 /// IMGUI helpers for mouse hit-testing (Unity GUI uses top-left origin; Input System mouse is bottom-left).
-/// Modal panels register blocking rects in <see cref="OnGUI"/>; world code checks <see cref="BlocksPointer"/> /
-/// <see cref="ShouldSuppressWorldMousePrimary"/> after GUI has run (e.g. in <see cref="Interaction"/> LateUpdate).
+/// Modal panels register blocking rects in OnGUI; world code checks <see cref="BlocksPointer"/> /
+/// <see cref="ShouldSuppressWorldMousePrimary"/> in the next frame's Update and LateUpdate (e.g. <see cref="Interaction"/>).
 /// Convention for new panels: <see cref="RegisterBlockingRect"/> for the full panel, widget clicks via
 /// <see cref="TryConsumeClickInRect"/>, then <see cref="TryConsumeClickInPanel"/> for background clicks.
 /// </summary>
 public static class GuiInput
 {
-    private static readonly List<Rect> blockingRects = new List<Rect>(16);
+    // The panels register their rects from OnGUI, which Unity runs after every Update and LateUpdate of the frame,
+    // and the world code reads them from Update and LateUpdate. So the rects a frame's OnGUI registers are the ones
+    // the next frame's Update and LateUpdate read: BeginFrame() moves them from the list being filled to the list
+    // being read. Clearing them at the start and the end of the frame, as before, left both reads an empty list, so
+    // no panel ever blocked a click: a spell readied with the mouse went off behind the open pack (fix 553).
+    private static List<Rect> blockingRects = new List<Rect>(16);
+    private static List<Rect> lastFrameBlockingRects = new List<Rect>(16);
     private static bool primaryClickConsumed;
+    private static bool lastFramePrimaryClickConsumed;
 
-    /// <summary>Pointer was over a registered modal at end of the previous frame (for Update raycasts before OnGUI).</summary>
+    /// <summary>Pointer is over a modal the previous frame's OnGUI registered (for Update and LateUpdate, which run before OnGUI).</summary>
     public static bool LastFrameBlocksPointer { get; private set; }
 
+    /// <summary>Call from <see cref="GuiInputGate"/> before gameplay Update: the last OnGUI's rects become this frame's.</summary>
     public static void BeginFrame()
     {
+        (lastFrameBlockingRects, blockingRects) = (blockingRects, lastFrameBlockingRects);
         blockingRects.Clear();
+        lastFramePrimaryClickConsumed = primaryClickConsumed;
         primaryClickConsumed = false;
+        LastFrameBlocksPointer = PointerIsFree && BlocksPointer(MousePositionGuiSpace);
     }
 
-    /// <summary>Call from <see cref="GuiInputGate"/> after gameplay LateUpdate; caches hover block for next frame's Update.</summary>
-    public static void EndFrame()
-    {
-        LastFrameBlocksPointer = BlocksPointer(MousePositionGuiSpace);
-        blockingRects.Clear();
-        primaryClickConsumed = false;
-    }
+    // With the cursor locked a click aims at the centre crosshair, never at a panel (Interaction, Magic).
+    private static bool PointerIsFree => Cursor.lockState != CursorLockMode.Locked;
 
     public static void RegisterBlockingRect(Rect rectGuiTopLeft)
     {
-        if (rectGuiTopLeft.width > 0f && rectGuiTopLeft.height > 0f)
+        // OnGUI runs once for each event of the frame, so a panel registers the same rect several times
+        if (rectGuiTopLeft.width > 0f && rectGuiTopLeft.height > 0f && !blockingRects.Contains(rectGuiTopLeft))
         {
             blockingRects.Add(rectGuiTopLeft);
         }
@@ -47,11 +54,20 @@ public static class GuiInput
         }
     }
 
+    /// <summary>
+    /// Whether a panel lies under the point: one the last frame's OnGUI registered, or one this frame's OnGUI has
+    /// registered so far, for a reader inside OnGUI.
+    /// </summary>
     public static bool BlocksPointer(Vector2 guiMouse)
     {
-        for (int i = 0; i < blockingRects.Count; ++i)
+        return AnyContains(lastFrameBlockingRects, guiMouse) || AnyContains(blockingRects, guiMouse);
+    }
+
+    private static bool AnyContains(List<Rect> rects, Vector2 point)
+    {
+        for (int i = 0; i < rects.Count; ++i)
         {
-            if (blockingRects[i].Contains(guiMouse))
+            if (rects[i].Contains(point))
             {
                 return true;
             }
@@ -186,10 +202,13 @@ public static class GuiInput
         return rectInGuiSpace.Contains(new Vector2(local.x, local.y));
     }
 
-    /// <summary>After OnGUI: block Input System world look/use on this frame's primary mouse button.</summary>
+    /// <summary>
+    /// Block Input System world look/use on this frame's primary mouse button: a press over a panel, or the release
+    /// of a press a panel's widget took in the last frame's OnGUI.
+    /// </summary>
     public static bool ShouldSuppressWorldMousePrimary()
     {
-        if (primaryClickConsumed)
+        if (primaryClickConsumed || lastFramePrimaryClickConsumed)
         {
             return true;
         }
@@ -205,6 +224,6 @@ public static class GuiInput
             return false;
         }
 
-        return BlocksPointer(MousePositionGuiSpace);
+        return PointerIsFree && BlocksPointer(MousePositionGuiSpace);
     }
 }
