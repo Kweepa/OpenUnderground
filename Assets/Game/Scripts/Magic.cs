@@ -1471,6 +1471,8 @@ public class Magic : MonoBehaviour
     /// RemoveSpell(), which only see cast spells, so an item that lends Night Vision sets it here
     /// when it is put on or taken off. A load re-equips every item after clearing the permanent
     /// spells, so this also covers a load.
+    /// The original leaves lava and water in colour (MONO.DAT); here all is grey, the user's choice of 22 December
+    /// 2026: colours make no sense to eyes that see in the dark.
     /// </summary>
     private void SyncNightVisionGrading(ESpell changed)
     {
@@ -5318,6 +5320,9 @@ public class Magic : MonoBehaviour
     /// <summary>Roaming Sight's eye is out: the spell lasting, or the view fading back to the player.</summary>
     public bool RoamingSightRunning { get; private set; }
 
+    /// <summary>The light that flies with the eye of Roaming Sight, null when it is not cast (FlickerLight).</summary>
+    public Light RoamingSightLight { get; private set; }
+
     /// <summary>The spell ended and its eye still fading out, when a new cast would find no room for its camera.</summary>
     private bool RoamingSightFading => RoamingSightRunning && !IsSpellActive(ESpell.RoamingSight);
 
@@ -5362,8 +5367,7 @@ public class Magic : MonoBehaviour
         c.clearFlags = CameraClearFlags.SolidColor;
         c.backgroundColor = Color.black;
         Light l = c.gameObject.AddComponent<Light>();
-        l.range = 30.0f;
-        l.intensity = 1.3f;
+        RoamingSightLight = l;  // FlickerLight gives it Daylight's reach
         Camera old = PlayerObject.Player.mainCamera;
         // the player's own eye flying off, so the player's field of view (the Field of view row)
         c.fieldOfView = old.fieldOfView;
@@ -5415,6 +5419,7 @@ public class Magic : MonoBehaviour
 
         Destroy(c);
         Destroy(l);
+        RoamingSightLight = null;
 
         RoamingSightRunning = false;
         PlayerObject.DisableControls(EControlMask.RoamingSight, false);

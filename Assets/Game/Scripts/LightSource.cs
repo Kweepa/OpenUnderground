@@ -196,40 +196,6 @@ public class LightSource : UUObject
         return lit;
     }
 
-    public override void GetLightProps(ref float lightRange, ref float lightIntensity, ref float lightFlicker)
-    {
-        float range = 0.0f;
-        float intensity = 0.0f;
-        if (lit)
-        {
-            switch (type)
-            {
-            case EObjectType.Lantern:
-                range = 25.0f;
-                intensity = 3.0f;
-                lightFlicker = 0.97f;
-                break;
-            case EObjectType.Torch:
-                range = 20.0f;
-                intensity = 2.0f;
-                lightFlicker = 0.94f;
-                break;
-            case EObjectType.Candle:
-                range = 15.0f;
-                intensity = 2.0f;
-                lightFlicker = 0.96f;
-                break;
-            case EObjectType.Taper:
-                range = 20.0f;
-                intensity = 2.0f;
-                lightFlicker = 0.95f;
-                break;
-            }
-            lightRange = Mathf.Max(range, lightRange);
-            lightIntensity = Mathf.Max(intensity, lightIntensity);
-        }
-    }
-
     public override Texture2D GetInventoryTex()
     {
         if (lit)

@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The dark is dark again: your light fades to black with distance as in the original game, each source with its own reach - a candle a little, a torch more, then the taper and the Light spell, the lantern, Night Vision and Daylight - and no longer washes out the colours close by. A candle and the taper burn yellow, a torch orange, each with a flickering pool of light round you; with nothing lit you see two steps ahead, and the light of a knight's torch or a campfire shows from far away.
+
 - A click on an open panel stays on the panel: a spell readied with the mouse no longer goes off into the world behind the pack. A lockpick no longer breaks on a portcullis of level 1 that has no lock, and two creatures of level 7 that never appeared now do.
 
 - A Linux version, which needs no Proton: Browse opens the system's file dialog, the search for the original game's files finds a Steam copy as the window opens, and looks where Lutris, Heroic and Wine keep them. MT-32 EXT MIDI plays there too, on the Munt emulator or a real MT-32.
