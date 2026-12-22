@@ -362,10 +362,8 @@ public class Critter : UUObject
     /// <remarks>
     /// The glow is emissive, so darkness does not dim it: in an unlit corridor a pair of eyes
     /// reads from the far end of the level, and a torch in hand made no difference to how far
-    /// away you could pick creatures out. The reach is the range of the player's light, taken
-    /// from FlickerLight, which works it out every frame for the light rather than from a second
-    /// copy of the same sum that could drift away from it. That is 12 with nothing lit, 20 with
-    /// a torch and 25 with a lantern, so putting the torch out pulls the eyes in by a third.
+    /// away you could pick creatures out. The reach is where the player's light ends in black,
+    /// taken from FlickerLight, so putting the torch out pulls the eyes in.
     ///
     /// The switch is the emission colour, taken to black through a property block, which leaves
     /// the material alone and instantiates nothing; it is written only when the answer changes.
@@ -383,8 +381,7 @@ public class Critter : UUObject
         if (glowFrame != Time.frameCount)
         {
             glowFrame = Time.frameCount;
-            FlickerLight.GetPlayerLightProps(out float lightRange, out _, out _);
-            float reach = lightRange + eyeGlowMarginTiles * Tile.xzScale;
+            float reach = FlickerLight.PlayerLightReach() + eyeGlowMarginTiles * Tile.xzScale;
             glowRangeSquared = reach * reach;
         }
 

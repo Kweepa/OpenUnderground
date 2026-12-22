@@ -70,8 +70,7 @@ public class DynamicLights : MonoBehaviour
     }
 
     // Ranges in metres, a tile being 3. A carried light reaches less than the same light in the player's hands
-    // (FlickerLight: candle 15, torch 20, lantern 25, each split over two lights), so that a lit creature is a
-    // pool of light seen from afar rather than a second player.
+    // (FlickerLight), so that a lit creature is a pool of light seen from afar rather than a second player.
     private static readonly Color flame = new Color(1.0f, 0.82f, 0.6f);
 
     private static Look LookOf(EKind kind)
@@ -151,25 +150,7 @@ public class DynamicLights : MonoBehaviour
         {
             return false;
         }
-        if (magic != null && (magic.IsSpellActive(Magic.ESpell.Light) || magic.IsSpellActive(Magic.ESpell.Daylight)))
-        {
-            return true;
-        }
-        if (Inventory.sInv == null)
-        {
-            return false;
-        }
-
-        float range = 0.0f, intensity = 0.0f, flicker = 1.0f;
-        foreach (EInvSlot slot in LightSource.WornSlots)
-        {
-            UUObject obj = Inventory.sInv.invSlotContents[(int)slot];
-            if (obj != null)
-            {
-                obj.GetLightProps(ref range, ref intensity, ref flicker);
-            }
-        }
-        return range > 0.0f;
+        return Inventory.sInv != null && PlayerObject.PlayerLightLevel() > 0;
     }
 
     /// <summary>Adds a point light of this kind to the object, at its own position; it flickers if a flame.</summary>

@@ -513,10 +513,10 @@ public class PlayerObject : MonoBehaviour
     /// holds, 1 to 4, the Light spell 3 and Daylight 6. Night Vision lights his eyes, not him, and does
     /// not count.
     /// </summary>
-    private static int PlayerLightLevel()
+    public static int PlayerLightLevel()
     {
         int level = 0;
-        if (Inventory.sInv == null)
+        if (Inventory.sInv == null || Magic.sMagic == null)
         {
             return 2;
         }
@@ -543,10 +543,10 @@ public class PlayerObject : MonoBehaviour
 
     /// <summary>
     /// The light the view is drawn with, on the original's scale 0 to 7: the player's light, and Night
-    /// Vision at 5, which lights his eyes (UW.EXE 0x7e444, 0x7e007). It sets how far the automap reaches
-    /// and how much of it is drawn (AutomapView).
+    /// Vision at 5, which lights his eyes (UW.EXE 0x7e444, 0x7e007). It sets how far he sees (FlickerLight),
+    /// how far the automap reaches and how much of it is drawn (AutomapView).
     /// </summary>
-    public static int MapLightLevel()
+    public static int ViewLightLevel()
     {
         int level = PlayerLightLevel();
         if (Magic.sMagic != null && Magic.sMagic.IsSpellActive(Magic.ESpell.NightVision))

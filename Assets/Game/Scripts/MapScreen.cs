@@ -601,7 +601,7 @@ public class MapPage
 
         newlyDrawn.Clear();
         doorEye = PlayerObject.Player.transform.position;
-        view.Draw(viewTypes, eyeX, eyeY, heading, PlayerObject.MapLightLevel(), mapped, newlyDrawn, behindClosedDoor);
+        view.Draw(viewTypes, eyeX, eyeY, heading, PlayerObject.ViewLightLevel(), mapped, newlyDrawn, behindClosedDoor);
         if (newlyDrawn.Count == 0)
         {
             return;

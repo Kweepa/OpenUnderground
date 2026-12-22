@@ -306,7 +306,7 @@ public class Door : Lockable
 
         MeshRenderer frameRenderer = gameObject.AddComponent<MeshRenderer>();
         frameRenderer.material = new Material(shader);
-        frameRenderer.material.SetFloat("_Glossiness", 0.2f);
+        frameRenderer.material.SetFloat("_Glossiness", FlickerLight.WallSmoothness);
         frameRenderer.material.mainTexture = DataLoader.sDataLoader.wallTex[level.walls[surroundingWallTexture]][0];
         frameRenderer.lightProbeUsage = 0;
 
@@ -445,7 +445,7 @@ public class Door : Lockable
             int textureIndex = GetTextureIndex(level, doorTypeIndex);
 
             Material doorMaterial = new Material(shader);
-            doorMaterial.SetFloat("_Glossiness", 0.0f);
+            doorMaterial.SetFloat("_Glossiness", FlickerLight.WallSmoothness);
             if (doorTypeIndex == 7)
             {
                 doorMaterial.mainTexture = DataLoader.sDataLoader.wallTex[level.walls[surroundingWallTexture]][0];

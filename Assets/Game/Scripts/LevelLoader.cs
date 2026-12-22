@@ -553,7 +553,7 @@ public class LevelLoader : MonoBehaviour
             for (int c = 0; c < wallTex.Count; ++c)
             {
                 wallMat[c] = new Material(shader) { mainTexture = wallTex[c][0] };
-                wallMat[c].SetFloat("_Glossiness", 0.0f);
+                wallMat[c].SetFloat("_Glossiness", FlickerLight.WallSmoothness);
             }
             // pure black, for the ethereal void
             wallMat[64] = new Material(Shader.Find("Unlit/Color"));

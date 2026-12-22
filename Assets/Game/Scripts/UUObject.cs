@@ -1505,10 +1505,6 @@ public class UUObject : LevelObject
     /// </summary>
     public virtual int DamageResistances => resistances;
 
-    public virtual void GetLightProps(ref float lightRange, ref float lightIntensity, ref float lightFlicker)
-    {
-    }
-
     public virtual bool IsRepairable()
     {
         return false;
