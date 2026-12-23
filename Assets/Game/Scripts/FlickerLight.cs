@@ -141,10 +141,25 @@ public class FlickerLight : MonoBehaviour
     private Vector3 homePosition;
     private bool highLight;
 
-    // Where the light of the player's hand is while it casts shadows (mod 2310): to the left, below the eye and a
-    // little ahead, as a torch is held. On the eye, as it was, its shadows fall behind what casts them and cannot be
-    // seen.
-    private static readonly Vector3 handOffset = new Vector3(-0.35f, -0.35f, 0.3f);
+    // Where the light is, from the eye (mod 2310, and the user's places of 23 December 2026, tried one by one in play).
+    // On the eye its shadows fall behind what casts them and cannot be seen, so a light that is held is at its hand:
+    // 35 cm to the side it is carried on, the left or the right shoulder or hand, 29 cm above the eye and 30 cm ahead,
+    // as a torch is held up. The Light spell and Daylight shine from the middle, as high and as far ahead; so do two
+    // lights as bright as each other, one on each side. The dark and Night Vision, which cast no shadow, are on the eye.
+    private const float HandAside = 0.35f;
+    private static readonly Vector3 heldAhead = new Vector3(0.0f, 0.29f, 0.3f);
+
+    // The hand is 46 cm from the middle of a body 30 cm wide, so against a wall the light was a few centimetres off it,
+    // or behind it: the wall went dark, lit along its face or from its back (the user, 23 December 2026). The light
+    // goes out from the eye towards its place only as far as it keeps this clear of everything, the width of the body.
+    private const float HandClearance = 0.3f;
+
+    // How fast the light goes out to its place once there is room, in lengths of that way a second; it comes in at once.
+    private const float HandOutSpeed = 4.0f;
+
+    private int handBlockers;
+    private Vector3 heldPlace;      // where the light was going, from the eye
+    private float handOut;          // how far out from the eye the light is, 0 to 1
 
     void Start()
     {
@@ -152,6 +167,7 @@ public class FlickerLight : MonoBehaviour
         homePosition = transform.localPosition;
         // of the two, the one at the eye; the one at the feet casts no shadows, and is on only in the Void
         highLight = homePosition.y > 1.0f;
+        handBlockers = LayerMask.GetMask("Default", "Environment", "Ceiling", "Objects", "Characters");
     }
 
     private static bool InVoid => LevelLoader.sLevelLoader.loadedLevel == voidLevel;
@@ -187,8 +203,9 @@ public class FlickerLight : MonoBehaviour
             {
                 cachedLight.shadows = shadows;
                 DynamicLights.ShadowSettings(cachedLight);
-                transform.localPosition = shadows == LightShadows.None ? homePosition : homePosition + handOffset;
             }
+            // the Void keeps Kweepa's light where he put it
+            transform.localPosition = InVoid ? homePosition : HeldPosition();
         }
 
         if (InVoid)
@@ -217,6 +234,90 @@ public class FlickerLight : MonoBehaviour
         int level = roaming != null ? roamingSightLevel : PlayerObject.ViewLightLevel();
         Shade(roaming != null ? roaming : cachedLight, reaches[level],
             roaming != null ? even : SourceOf(level));
+    }
+
+    /// <summary>
+    /// Where the light is, from the eye: nowhere but on it in the dark and under Night Vision; to the side of the
+    /// brightest light the player carries lit; in the middle for a spell's light, or for two as bright on both sides.
+    /// </summary>
+    private static Vector3 PlaceOfLight()
+    {
+        if (Inventory.sInv == null || Magic.sMagic == null || Magic.sMagic.IsSpellActive(Magic.ESpell.NightVision))
+        {
+            return Vector3.zero;
+        }
+
+        int left = 0, right = 0;
+        foreach (EInvSlot slot in LightSource.WornSlots)
+        {
+            if (Inventory.sInv.invSlotContents[(int)slot] is LightSource worn && worn.IsLit())
+            {
+                if (slot is EInvSlot.RightShoulder or EInvSlot.RightHand)
+                {
+                    right = Mathf.Max(right, worn.Brightness);
+                }
+                else
+                {
+                    left = Mathf.Max(left, worn.Brightness);
+                }
+            }
+        }
+
+        int level = PlayerObject.PlayerLightLevel();
+        if (level <= 0)
+        {
+            return Vector3.zero;
+        }
+        // a spell brighter than what is carried gives the light; as bright, the carried one does (SourceOf())
+        if (Mathf.Max(left, right) < level || left == right)
+        {
+            return heldAhead;
+        }
+        return heldAhead + (right > left ? HandAside : -HandAside) * Vector3.right;
+    }
+
+    /// <summary>
+    /// The light's place in the player's space: <see cref="PlaceOfLight"/>, or as far towards it from the eye as a
+    /// ball of <see cref="HandClearance"/> goes without touching a wall, a ceiling, a door or a creature.
+    /// </summary>
+    private Vector3 HeldPosition()
+    {
+        Transform body = transform.parent;
+        PlayerObject player = PlayerObject.Player;
+        if (body == null || player == null)
+        {
+            return homePosition;
+        }
+
+        Vector3 eye = new Vector3(0.0f, player.cameraOffset, 0.0f);
+        Vector3 place = PlaceOfLight();
+        if (place != heldPlace)
+        {
+            // a light lit, put out or changed hands: out again from the eye
+            heldPlace = place;
+            handOut = 0.0f;
+        }
+        if (place == Vector3.zero)
+        {
+            return eye;
+        }
+
+        Vector3 from = body.TransformPoint(eye);
+        Vector3 way = body.TransformPoint(eye + place) - from;
+        float length = way.magnitude;
+        float free = 1.0f;
+        if (length < 1e-4f || Physics.CheckSphere(from, HandClearance, handBlockers, QueryTriggerInteraction.Ignore))
+        {
+            free = 0.0f;
+        }
+        else if (Physics.SphereCast(from, HandClearance, way / length, out RaycastHit hit, length, handBlockers,
+            QueryTriggerInteraction.Ignore))
+        {
+            free = hit.distance / length;
+        }
+
+        handOut = free < handOut ? free : Mathf.MoveTowards(handOut, free, HandOutSpeed * Time.deltaTime);
+        return eye + place * handOut;
     }
 
     /// <summary>What gives the light of this level. The taper and the Light spell share theirs.</summary>
