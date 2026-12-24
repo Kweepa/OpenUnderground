@@ -30,6 +30,12 @@ using UnityEngine;
 /// </remarks>
 public static class UiScale
 {
+    /// <summary>
+    /// The dark red of what hinders the player: the part of the sprint gauge tiredness takes, and the hunger and
+    /// fatigue words of the stats panel that cost. The inventory's figures have a brighter one (Inventory).
+    /// </summary>
+    public static readonly Color HinderedRed = new Color(0.45f, 0.05f, 0.04f);
+
     public const float RefWidth = 1920f;
     public const float RefHeight = 1080f;
     public const float MinWidth = 1366f;

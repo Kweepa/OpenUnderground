@@ -176,6 +176,14 @@ public static class PlayerInput
     /// </summary>
     public static bool Sprint => PlayerPrefs.GetInt("Options_Sprint", 1) == 1;
 
+    public const string HungerAndFatigueKey = "Options_HungerAndFatigue";
+
+    /// <summary>
+    /// Whether hunger hurts, tiredness hinders and each step down of either is told (Needs). On unless the player
+    /// turns it off. Off, the two only count, for the status report and the sleep, as in the original.
+    /// </summary>
+    public static bool HungerAndFatigue => PlayerPrefs.GetInt(HungerAndFatigueKey, 1) == 1;
+
     /// <summary>
     /// Whether a pile of debris may hide a few items that a Search roll finds. On unless the player
     /// turns it off. Off, debris holds nothing, as in the original.

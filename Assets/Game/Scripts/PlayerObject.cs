@@ -197,7 +197,8 @@ public class PlayerObject : MonoBehaviour
 
     private int GetDefence(bool asKnown)
     {
-        int defenceScore = Skills.GetSkill(ESkill.Defense);
+        // a tired player defends worse (Needs, ours)
+        int defenceScore = Skills.GetSkill(ESkill.Defense) - Needs.FatigueMalus;
         Weapon weapon = Inventory.sInv.invSlotContents[(int)(PlayerData.sData.leftHanded ? EInvSlot.LeftHand : EInvSlot.RightHand)] as Weapon;
         defenceScore += Skills.GetSkill(weapon != null ? weapon.skill : ESkill.Unarmed) / 2;
 
@@ -1169,9 +1170,11 @@ public class PlayerObject : MonoBehaviour
             staminaRecoverDelayRemaining -= Time.deltaTime;
         if (staminaRecoverDelayRemaining <= 0f)
         {
+            // a tired player fills only a part of it (Needs.StaminaCap)
+            float cap = Needs.StaminaCap;
             stamina += Time.deltaTime / SprintRecoverTime();
-            stamina = Mathf.Min(stamina, 1.0f);
-            if (stamina >= 1f)
+            stamina = Mathf.Min(stamina, cap);
+            if (stamina >= cap)
                 staminaRecoverDelayRemaining = 0f;
         }
     }
@@ -2034,23 +2037,8 @@ public class PlayerObject : MonoBehaviour
                 }
             }
 
-            timeToNextHunger -= Time.deltaTime;
-            if (timeToNextHunger < 0.0f)
-            {
-                timeToNextHunger = HungerSeconds;
-                PlayerData.sData.hunger = Mathf.Min(PlayerData.sData.hunger + 1, 255);
-            }
-
-            if (PlayerData.sData.hunger >= 224) // starving
-            {
-                timeToNextHungerDamage -= Time.deltaTime;
-                if (timeToNextHungerDamage < 0.0f)
-                {
-                    Messages.Add(1, 17);
-                    Damage(Skills.ESkillTestResult.Success, Utils.GetDamageRoll(3), EDamageType.Direct);
-                    timeToNextHungerDamage = HungerDamageSeconds;
-                }
-            }
+            AdvanceNeeds(Time.deltaTime);
+            UpdateNeeds();
 
             // What the next meal heals grows by one every 24 world ticks awake, eight minutes, up to 255
             // (UW.EXE 0x2acbd, duration_check, PLAYTIME.C); a sleep skips the hours without it.
@@ -2059,25 +2047,6 @@ public class PlayerObject : MonoBehaviour
             {
                 timeToNextFoodHeal += FoodHealSeconds;
                 PlayerData.sData.foodHeal = Mathf.Min(PlayerData.sData.foodHeal + 1, 255);
-            }
-
-            timeToNextFatigue -= Time.deltaTime;
-            if (timeToNextFatigue < 0.0f)
-            {
-                timeToNextFatigue = FatigueSeconds;
-                PlayerData.sData.fatigue = Mathf.Min(PlayerData.sData.fatigue + 1, 30);
-            }
-
-            if (PlayerData.sData.fatigue >= 27) // fatigued
-            {
-                timeToNextFatigueDamage -= Time.deltaTime;
-                if (timeToNextFatigueDamage < 0.0f)
-                {
-                    // You are fatigued.
-                    Messages.Add($"{StringLoader.GetString(1, 91)}{StringLoader.GetString(1, 113)}.");
-                    timeToNextFatigueDamage = FatigueDamageSeconds;
-                    Damage(Skills.ESkillTestResult.Success, Utils.GetDamageRoll(3), EDamageType.Direct);
-                }
             }
 
             // Drowning runs from the world tick, whose pace does not depend on when the player went in.
@@ -2260,14 +2229,126 @@ public class PlayerObject : MonoBehaviour
         return Mathf.Max(1, Mathf.RoundToInt(maxHitPoints * Random.Range(0.16f, 0.24f)));
     }
 
-    private const float HungerSeconds = 60.0f;
-    private const float FatigueSeconds = 300.0f;
-    private const float HungerDamageSeconds = 60.0f;
-    private const float FatigueDamageSeconds = 90.0f;
-    private float timeToNextHunger = HungerSeconds;
-    private float timeToNextFatigue = FatigueSeconds;
+    private float timeToNextHunger = Needs.HungerSeconds;
+    private float timeToNextFatigue = Needs.FatigueSeconds;
     private float timeToNextHungerDamage;
-    private float timeToNextFatigueDamage;
+    // The stage of hunger the damage clock runs for, -1 for none; a point's line comes with the stage's first point
+    // and then once a minute.
+    private int hungerDamageLevel = -1;
+    private int pointsToHungerLine;
+    private bool keepHungerDamageClock;
+    // The levels of the last frame, -1 before the first: a step down is told, and the first frame after a load or
+    // a sleep only takes note.
+    private int lastHungerLevel = -1;
+    private int lastFatigueLevel = -1;
+
+    /// <summary>
+    /// Hunger and fatigue grow by the time passed: awake, frame by frame, and at the anvil by the whole job at once,
+    /// so that an hour of hammering costs what an hour of walking does (see Needs for the pace). Ours at the anvil:
+    /// the original moves the clock alone, its hunger and fatigue counting world ticks, which a jump of the clock
+    /// does not run. The job's time takes no hunger damage: a long one would kill at once.
+    /// </summary>
+    public void AdvanceNeeds(float seconds)
+    {
+        timeToNextHunger -= seconds;
+        while (timeToNextHunger < 0.0f)
+        {
+            timeToNextHunger += Needs.HungerSeconds;
+            PlayerData.sData.hunger = Mathf.Min(PlayerData.sData.hunger + Needs.RollHunger(), 255);
+        }
+
+        timeToNextFatigue -= seconds;
+        while (timeToNextFatigue < 0.0f)
+        {
+            timeToNextFatigue += Needs.FatigueSeconds;
+            PlayerData.sData.fatigue = Mathf.Min(PlayerData.sData.fatigue + 1, 30);
+        }
+    }
+
+    /// <summary>Whether Fly or Levitate holds the player off the ground.</summary>
+    public bool HeldInTheAir => cachedCharacterController != null && !cachedCharacterController.isGrounded
+        && (Magic.sMagic.IsSpellActive(Magic.ESpell.Fly) || Magic.sMagic.IsSpellActive(Magic.ESpell.Levitate));
+
+    /// <summary>The next frame tells no step down of hunger or fatigue, and only takes note of the levels.</summary>
+    private void ForgetNeedLevels()
+    {
+        lastHungerLevel = -1;
+        lastFatigueLevel = -1;
+    }
+
+    /// <summary>
+    /// What hunger and fatigue cost a player awake, with the option Hunger and fatigue (Needs): a line at each step
+    /// down, from peckish and from awake; a point of damage a minute famished and one every 20 seconds starving, the
+    /// poison's pace, with its line at the first point and then once a minute, so the player knows what hurts him;
+    /// and the tired player's shorter sprint gauge. A new stage's first point is a whole interval away.
+    /// </summary>
+    private void UpdateNeeds()
+    {
+        stamina = Mathf.Min(stamina, Needs.StaminaCap);
+
+        if (!Needs.Enabled || PlayerData.sData.dead)
+        {
+            ForgetNeedLevels();
+            hungerDamageLevel = -1;
+            return;
+        }
+
+        // Asleep nothing is told and nothing hurts: the sleep has its own price for an empty stomach, and its
+        // waking line tells the state the night left.
+        if ((controlsDisabled & EControlMask.Resting) != 0)
+        {
+            ForgetNeedLevels();
+            return;
+        }
+
+        int hungerLevel = Needs.HungerLevel;
+        if (lastHungerLevel >= 0 && hungerLevel < lastHungerLevel && hungerLevel <= Needs.Peckish)
+        {
+            Messages.Add(Needs.HungerLine(hungerLevel));
+        }
+        lastHungerLevel = hungerLevel;
+
+        int fatigueLevel = Needs.FatigueLevel;
+        if (lastFatigueLevel >= 0 && fatigueLevel < lastFatigueLevel && fatigueLevel <= Needs.Awake)
+        {
+            Messages.Add(Needs.FatigueLine(fatigueLevel));
+        }
+        lastFatigueLevel = fatigueLevel;
+
+        if (hungerLevel > Needs.Famished)
+        {
+            hungerDamageLevel = -1;
+            keepHungerDamageClock = false;
+            return;
+        }
+
+        float interval = Needs.HungerDamageSeconds(hungerLevel);
+        if (hungerDamageLevel != hungerLevel)
+        {
+            // a clock that came from a save goes on from where it was
+            timeToNextHungerDamage = hungerDamageLevel < 0 && !keepHungerDamageClock
+                ? interval
+                : Mathf.Min(timeToNextHungerDamage, interval);
+            hungerDamageLevel = hungerLevel;
+            pointsToHungerLine = 0;
+            keepHungerDamageClock = false;
+        }
+
+        timeToNextHungerDamage -= Time.deltaTime;
+        if (timeToNextHungerDamage < 0.0f)
+        {
+            timeToNextHungerDamage += interval;
+            if (--pointsToHungerLine < 0)
+            {
+                Messages.Add(Needs.HungerLine(hungerLevel));
+                pointsToHungerLine = Mathf.RoundToInt(60.0f / interval) - 1;
+            }
+
+            // the red flash alone: no grunt and no shake for a point of hunger (the user, 24 December 2026)
+            Damage(Skills.ESkillTestResult.Success, 1, EDamageType.Direct, 0, false, false);
+        }
+    }
+
     private const float FoodHealSeconds = 24 * WorldTickSeconds;
     private float timeToNextFoodHeal = FoodHealSeconds;
 
@@ -2278,7 +2359,8 @@ public class PlayerObject : MonoBehaviour
         data.timeToNextHunger = timeToNextHunger;
         data.timeToNextFatigue = timeToNextFatigue;
         data.timeToNextHungerDamage = timeToNextHungerDamage;
-        data.timeToNextFatigueDamage = timeToNextFatigueDamage;
+        // no clock since the fatigue stopped hurting: written for the builds that read it
+        data.timeToNextFatigueDamage = 0.0f;
         data.timeToNextFoodHeal = timeToNextFoodHeal;
         data.poisonClock = poisonClock.Save();
         data.swimCount = swimCount;
@@ -2288,17 +2370,17 @@ public class PlayerObject : MonoBehaviour
 
     /// <summary>
     /// The clocks as they were saved, so a load neither starts the poison's minute and the fatigue's five minutes over
-    /// nor hurts a starving or exhausted character in its first frame. A save without them (an earlier build) starts
+    /// nor hurts a starving character in its first frame. A save without them (an earlier build) starts
     /// every clock full: no damage due at once.
     /// </summary>
     public void LoadClocks(PlayerSaveData data)
     {
         if (data.clocksSaved)
         {
-            timeToNextHunger = Mathf.Clamp(data.timeToNextHunger, 0.0f, HungerSeconds);
-            timeToNextFatigue = Mathf.Clamp(data.timeToNextFatigue, 0.0f, FatigueSeconds);
-            timeToNextHungerDamage = Mathf.Clamp(data.timeToNextHungerDamage, 0.0f, HungerDamageSeconds);
-            timeToNextFatigueDamage = Mathf.Clamp(data.timeToNextFatigueDamage, 0.0f, FatigueDamageSeconds);
+            timeToNextHunger = Mathf.Clamp(data.timeToNextHunger, 0.0f, Needs.HungerSeconds);
+            timeToNextFatigue = Mathf.Clamp(data.timeToNextFatigue, 0.0f, Needs.FatigueSeconds);
+            timeToNextHungerDamage = Mathf.Clamp(data.timeToNextHungerDamage, 0.0f, Needs.FamishedDamageSeconds);
+            keepHungerDamageClock = true;
             // 0 in a save of a build without it: one point is due at once, which is nothing to speak of
             timeToNextFoodHeal = Mathf.Clamp(data.timeToNextFoodHeal, 0.0f, FoodHealSeconds);
             if (data.poisonClock != null)
@@ -2313,10 +2395,9 @@ public class PlayerObject : MonoBehaviour
         }
         else
         {
-            timeToNextHunger = HungerSeconds;
-            timeToNextFatigue = FatigueSeconds;
-            timeToNextHungerDamage = HungerDamageSeconds;
-            timeToNextFatigueDamage = FatigueDamageSeconds;
+            timeToNextHunger = Needs.HungerSeconds;
+            timeToNextFatigue = Needs.FatigueSeconds;
+            keepHungerDamageClock = false;
             timeToNextFoodHeal = FoodHealSeconds;
             poisonClock.Reset();
             swimCount = 0;
@@ -3506,6 +3587,7 @@ public class PlayerObject : MonoBehaviour
         PlayerData.sData.dead = false;
         PlayerData.sData.hp = PlayerData.sData.vitality;
         PlayerData.sData.poison = 0;
+        Needs.AtRebirth();
         
         // remove all spells and regenerate mana, after the level change: leaving level 7 gives its mana back first
         Magic.sMagic.StopAllSpells();

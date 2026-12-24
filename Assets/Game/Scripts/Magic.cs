@@ -6349,7 +6349,9 @@ public class Magic : MonoBehaviour
     private void DrawStaminaGauge(float bottom)
     {
         PlayerObject player = PlayerObject.Player;
-        if (player.stamina < 1f)
+        // a tired player's gauge is full at its cap (Needs.StaminaCap)
+        float cap = Needs.StaminaCap;
+        if (player.stamina < cap)
         {
             staminaLastNotFullTime = Time.time;
         }
@@ -6366,6 +6368,8 @@ public class Magic : MonoBehaviour
         // the track on each side whole pixels, and the same on both
         float side = Mathf.Ceil((full - left) / 2);
         left = full - 2 * side;
+        // what tiredness takes, dark red at the two outer ends of the track
+        float lost = Mathf.Min(Mathf.Round(full * (1f - cap) / 2), side);
         float y = bottom - GaugeShadow - GaugeHeight;
 
         Color previousGuiColor = GUI.color;
@@ -6374,8 +6378,14 @@ public class Magic : MonoBehaviour
         if (side > 0)
         {
             GUI.color = new Color(GaugeTrackColor.r, GaugeTrackColor.g, GaugeTrackColor.b, GaugeTrackColor.a * alpha);
-            DrawTex(x, y, side, GaugeHeight, Texture2D.whiteTexture);
-            DrawTex(x + full - side, y, side, GaugeHeight, Texture2D.whiteTexture);
+            DrawTex(x + lost, y, side - lost, GaugeHeight, Texture2D.whiteTexture);
+            DrawTex(x + full - side, y, side - lost, GaugeHeight, Texture2D.whiteTexture);
+        }
+        if (lost > 0)
+        {
+            GUI.color = new Color(UiScale.HinderedRed.r, UiScale.HinderedRed.g, UiScale.HinderedRed.b, alpha);
+            DrawTex(x, y, lost, GaugeHeight, Texture2D.whiteTexture);
+            DrawTex(x + full - lost, y, lost, GaugeHeight, Texture2D.whiteTexture);
         }
         if (left > 0)
         {

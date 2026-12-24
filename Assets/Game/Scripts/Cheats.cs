@@ -39,6 +39,12 @@ public class Cheats : MonoBehaviour
     // works the maximum mana out again when the Mana skill rises (Skills.ManaAdvanced()).
     [Delayed]
     public int poisonValue;
+    // Hunger, 0 satiated to 255 starving in levels of 30 (famished from 196, starving from 226), and fatigue, 0 wide
+    // awake to 30 fatigued in levels of 5 (drowsy from 16, very tired from 21, fatigued from 26): see Needs.
+    [Delayed]
+    public int hungerValue;
+    [Delayed]
+    public int fatigueValue;
     [Delayed]
     public int characterLevelValue;
     [Delayed]
@@ -95,6 +101,8 @@ public class Cheats : MonoBehaviour
     private ESkill shownSkill = (ESkill)(-1);
     private int shownValue = -1;
     private int shownPoison = -1;
+    private int shownHunger = -1;
+    private int shownFatigue = -1;
     private int shownCharacterLevel = -1;
     private int shownHitPoints = -1;
     private int shownMaxHitPoints = -1;
@@ -123,7 +131,7 @@ public class Cheats : MonoBehaviour
     private const string PrefsPrefix = "UnityUnderground.Cheats.";
     private static readonly string[] notKept =
     {
-        nameof(poisonValue), nameof(characterLevelValue), nameof(hitPointsValue), nameof(maxHitPointsValue), nameof(manaValue),
+        nameof(poisonValue), nameof(hungerValue), nameof(fatigueValue), nameof(characterLevelValue), nameof(hitPointsValue), nameof(maxHitPointsValue), nameof(manaValue),
         nameof(maxManaValue), nameof(skillValue), nameof(swapWeaponHand),
     };
     private static FieldInfo[] keptFields;
@@ -291,6 +299,8 @@ public class Cheats : MonoBehaviour
 
         PlayerData data = PlayerData.sData;
         poisonValue = Track("poison", poisonValue, ref shownPoison, () => data.poison, 0, 15, v => data.poison = v);
+        hungerValue = Track("hunger", hungerValue, ref shownHunger, () => data.hunger, 0, 255, v => data.hunger = v);
+        fatigueValue = Track("fatigue", fatigueValue, ref shownFatigue, () => data.fatigue, 0, 30, v => data.fatigue = v);
         characterLevelValue = Track("character level", characterLevelValue, ref shownCharacterLevel, () => data.charLevel, 1, 16,
             SetCharacterLevel);
         maxHitPointsValue = Track("maximum hit points", maxHitPointsValue, ref shownMaxHitPoints, () => data.vitality, 1, MaxPool, v =>

@@ -1228,6 +1228,8 @@ public class WeaponBase : UUObject
         {
             hitChance += 7;
         }
+        // a tired player strikes worse (Needs, ours)
+        hitChance -= Needs.FatigueMalus;
         if (!(asKnown && loreResult != Skills.ESkillTestResult.CriticalSuccess))
         {
             hitChance += GetAccuracyEnchantment();

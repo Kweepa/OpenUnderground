@@ -177,7 +177,9 @@ public partial class Conversation
                     val = (short)PlayerData.sData.vitality;
                     break;
                 case "play_hunger":
-                    val = (short)PlayerData.sData.hunger;
+                    // the scripts count food, 0 starving to 255 full (UW.EXE 0x70400 (setup_converse_data,
+                    // CONVVARS.C)); PlayerData.hunger runs the other way
+                    val = (short)(255 - PlayerData.sData.hunger);
                     break;
                 case "new_player_exp":
                     val = (short)(PlayerData.sData.xp / 20);
@@ -333,7 +335,7 @@ public partial class Conversation
                     PlayerData.sData.vitality = val;
                     break;
                 case "play_hunger":
-                    PlayerData.sData.hunger = val;
+                    PlayerData.sData.hunger = Mathf.Clamp(255 - val, 0, 255);
                     break;
                 case "new_player_exp":
                     // increase xp only if it seems to have changed

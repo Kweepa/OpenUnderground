@@ -11,8 +11,8 @@ using UnityEngine;
 /// creature may come and wake the player (Critter.AmbushSleeper()). Otherwise it goes on to 7 to 10
 /// hours in all, and heals a share of the hit points and of the mana: twice as much fed on a bedroll,
 /// nothing at all when starving. The hunger and fatigue of the remake run on their own scales; the
-/// original's food above 64 is hunger below 191 here, and a fatigue term that the original fills in 48
-/// minutes awake fills here in 50.
+/// original's food above 64 is hunger below 191 here, and a fatigue term that the original fills in 50
+/// minutes awake fills here in 48 (Needs has the pace of both).
 /// </remarks>
 public static class Sleeping
 {
@@ -38,6 +38,9 @@ public static class Sleeping
 
     // The original lies down at once. Ours, the user's choice: it asks first, once it knows the player
     // can sleep here, so that a refusal is not preceded by a question.
+    // ours, on the model of the original's 126, "You are too full to eat that now."
+    private const string TooHungryToSleep = "You are too hungry to sleep now.";
+
     private static void AskThenSleep(int way)
     {
         // not inside a sleep already under way
@@ -48,6 +51,15 @@ public static class Sleeping
 
         if (Utils.CanSleepHere(notify: true))
         {
+            // Ours, with the option Hunger and fatigue (the user's choice, 24 December 2026): a famished or starving
+            // player does not fall asleep, so the hunger is met awake, where its damage is, and not slept through.
+            // The forced sleep does not come through here.
+            if (Needs.Enabled && Needs.HungerLevel <= Needs.Famished)
+            {
+                Messages.Add(TooHungryToSleep);
+                return;
+            }
+
             RepairDialog.AskYesNo("Do you wish to go to sleep?", yes =>
             {
                 if (yes)
@@ -138,6 +150,7 @@ public static class Sleeping
         // Every sleep, interrupted or not: the doors, the spells, the hallucination, the first hours and
         // the poison.
         Door.CloseDoorsInSleep();
+        bool inTheAir = way == Forced && PlayerObject.Player.HeldInTheAir;
         Magic.sMagic.StopAllSpells();
         PlayerObject.Player.GetComponent<PlayerEffectsController>()?.EndMushroomTrip();
 
@@ -150,7 +163,7 @@ public static class Sleeping
         PlayerObject.Player.PayPoisonInSleep();
         if (way == Forced)
         {
-            ForcedSleepHazards();
+            ForcedSleepHazards(inTheAir);
         }
 
         if (PlayerData.sData.dead)
@@ -191,14 +204,19 @@ public static class Sleeping
             bool fed = PlayerData.sData.hunger < 191 && way == OnBedroll;
             int full = fed ? 1 : 0;
 
-            // The original's fatigue goes up one every 8 minutes and this term is full after six
-            // steps; the remake's goes up one every 5 minutes, so it is full after ten.
-            int cure = Mathf.Min(PlayerData.sData.fatigue * 5 / 16 + 2, 5);
+            // The original's fatigue goes up one every 24 world ticks, 8.4 minutes, and this term is full
+            // after six steps; the remake's goes up one every 12 minutes (Needs), so it is full after four.
+            int cure = Mathf.Min(PlayerData.sData.fatigue * 5 / 7 + 2, 5);
             PlayerData.sData.fatigue = 0;
 
             if (PlayerData.sData.hunger < 255)
             {
-                PlayerObject.Player.RestoreHealth(Sixteenths(cure * full + cure - 1, PlayerData.sData.vitality));
+                // Ours, with the option Hunger and fatigue (the user's choice, 24 December 2026): a famished or
+                // starving player, who sleeps only when a drink drops him, gets no hit points back from it.
+                if (!(Needs.Enabled && Needs.HungerLevel <= Needs.Famished))
+                {
+                    PlayerObject.Player.RestoreHealth(Sixteenths(cure * full + cure - 1, PlayerData.sData.vitality));
+                }
                 RestoreMana(6);
                 RestoreMana(Sixteenths((cure + 1) * full + cure - 1, PlayerData.sData.maxMana));
             }
@@ -284,10 +302,11 @@ public static class Sleeping
     }
 
     /// <summary>
-    /// The forced sleep's own dangers (UW.EXE 0x81eea): lava kills, and water, unless the player is
-    /// held above it, does 12 to 62.
+    /// The forced sleep's own dangers, as the original's (UW.EXE 0x81eea (drop_drunk_player, SKILLS.C)): passing
+    /// out in water or on lava kills, and one who passed out held in the air by a spell, which the sleep has
+    /// ended, falls for 12 to 62 unless something worn still holds him.
     /// </summary>
-    private static void ForcedSleepHazards()
+    private static void ForcedSleepHazards(bool inTheAir)
     {
         PlayerObject player = PlayerObject.Player;
         if (player.TouchingLava)
@@ -296,12 +315,18 @@ public static class Sleeping
             return;
         }
 
-        if (player.isInWater
+        if (player.isInWater)
+        {
+            player.Damage(Skills.ESkillTestResult.Success, PlayerData.sData.hp + 1, EDamageType.Drowning);
+            return;
+        }
+
+        if (inTheAir
             && !Magic.sMagic.IsSpellActive(Magic.ESpell.SlowFall)
             && !Magic.sMagic.IsSpellActive(Magic.ESpell.Levitate)
             && !Magic.sMagic.IsSpellActive(Magic.ESpell.Fly))
         {
-            player.Damage(Skills.ESkillTestResult.Success, Random.Range(0, 6) * 10 + 12, EDamageType.Drowning, Resistance.Poison);
+            player.Damage(Skills.ESkillTestResult.Success, Random.Range(0, 6) * 10 + 12, EDamageType.Direct, Resistance.Poison);
         }
     }
 

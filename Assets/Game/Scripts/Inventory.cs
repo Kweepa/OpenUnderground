@@ -56,6 +56,8 @@ public class Inventory : MonoBehaviour
     // carryStyle is centred. The two ratings are drawn flush to their own side instead, the
     // defence against the left edge of the shield slot and the armour against the right.
     private GUIStyle ratingLeftStyle;
+    // the attack score and the defence in the overloaded weight's red while tiredness lowers them (Needs.FatigueMalus)
+    private GUIStyle ratingLeftHinderedStyle;
     private GUIStyle ratingRightStyle;
 
     // the style for the item labels
@@ -433,12 +435,18 @@ public class Inventory : MonoBehaviour
     // The carry weight's 0 in red while the player is overloaded, past the capacity (mod 160); at it exactly the 0 stays as it is.
     private GUIStyle overloadedCarryStyle;
 
+    /// <summary>
+    /// The red of the panel's hindered figures, the overloaded carry weight and the attack and defence tiredness lowers:
+    /// #FF2200, the user's pick in play (24 December 2026). UiScale.HinderedRed is too dark to read on the panel.
+    /// </summary>
+    private static readonly Color HinderedFigureRed = new Color(1.0f, 0.133f, 0.0f);
+
     private GUIStyle OverloadedCarryStyle()
     {
         if (overloadedCarryStyle == null)
         {
             overloadedCarryStyle = new GUIStyle(carryStyle);
-            overloadedCarryStyle.normal.textColor = new Color(0.86f, 0.12f, 0.08f);
+            overloadedCarryStyle.normal.textColor = HinderedFigureRed;
         }
 
         return overloadedCarryStyle;
@@ -6017,12 +6025,17 @@ public class Inventory : MonoBehaviour
 
     /// <summary>
     /// The pair of figures under one hand: two boxes, each flush to its own side of the slot, so
-    /// they read as two numbers rather than one. Nudge the offset to move them apart; a digit is
+    /// they read as two numbers rather than one. The left one, the attack score or the defence, is red when hindered. Nudge the offset to move them apart; a digit is
     /// about twelve pixels wide at this font size, and the hands are 162 pixels apart, so neither
     /// pair can reach the other in either handedness.
     /// </summary>
-    private void DrawRatingPair(float x, float y, int left, int right)
+    private void DrawRatingPair(float x, float y, int left, int right, bool leftHindered)
     {
+        if (ratingLeftHinderedStyle == null && carryStyle != null)
+        {
+            ratingLeftHinderedStyle = new GUIStyle(OverloadedCarryStyle()) { alignment = TextAnchor.LowerLeft };
+        }
+
         if (ratingLeftStyle == null && carryStyle != null)
         {
             ratingLeftStyle = new GUIStyle(carryStyle) { alignment = TextAnchor.LowerLeft };
@@ -6030,7 +6043,8 @@ public class Inventory : MonoBehaviour
         }
 
         const float digit = 12.0f;
-        GUI.Label(UiScale.R(x, y, 2 * digit, 20), left.ToString(), UiScale.Style(ratingLeftStyle ?? carryStyle));
+        GUI.Label(UiScale.R(x, y, 2 * digit, 20), left.ToString(),
+            UiScale.Style((leftHindered ? ratingLeftHinderedStyle : ratingLeftStyle) ?? carryStyle));
         GUI.Label(UiScale.R(x + 23, y, 2 * digit + 2, 20), right.ToString(), UiScale.Style(ratingRightStyle ?? carryStyle));
     }
 
@@ -7414,7 +7428,7 @@ public class Inventory : MonoBehaviour
                 float x = UiScale.Width - invPosition + 3 * invSlots[(int)shieldHandSlot].cx;
                 float y = PanelTop + 3.6f * invSlots[(int)shieldHandSlot].cy;
 
-                DrawRatingPair(x, y + 40, PlayerObject.Player.GetKnownDefence(), GetKnownArmourScore());
+                DrawRatingPair(x, y + 40, PlayerObject.Player.GetKnownDefence(), GetKnownArmourScore(), Needs.FatigueMalus > 0);
             }
             {
                 // And two on the weapon hand, for the same reason: what gets the blow there and
@@ -7434,7 +7448,7 @@ public class Inventory : MonoBehaviour
 
                 DrawRatingPair(x, y + 40,
                     weapon != null ? weapon.GetKnownAttackScore() : 0,
-                    weapon != null ? weapon.GetKnownMaxDamage() : 0);
+                    weapon != null ? weapon.GetKnownMaxDamage() : 0, Needs.FatigueMalus > 0);
             }
 
             // cursor: mouse/kb scheme follows pointer (drop target); gamepad uses index / equipSlot
