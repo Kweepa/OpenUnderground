@@ -17,8 +17,10 @@ public static class LinuxBuild
     [MenuItem("Build/Linux...")]
     public static void Build()
     {
-        string folder = BuildOutput.Folder("LinuxBuild.Folder", "Folder of the Linux build",
-            Path.Combine("Builds", "Linux", "UnityUnderground"));
+        string folder = BuildOutput.HasModule(BuildTarget.StandaloneLinux64, "Linux Build Support (Mono)")
+            ? BuildOutput.Folder("LinuxBuild.Folder", "Folder of the Linux build",
+                Path.Combine("Builds", "Linux", "UnityUnderground"))
+            : null;
         bool ok = folder != null && Run(folder);
         if (Application.isBatchMode)
         {
