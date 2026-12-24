@@ -21,16 +21,20 @@ public static class HudInfo
     /// The compass's report, one sentence a line: how hungry and how tired, the level, the day of the
     /// imprisonment and the time of day (print_info). Each word that changes goes through emphasis, which
     /// the stats panel uses for bold; firstString is the opening, 64 "You are currently " as the
-    /// original prints it.
+    /// original prints it; costly marks a hunger or a fatigue that hurts or hinders (Needs), which the stats
+    /// panel shows in red.
     /// </summary>
-    public static string Status(Func<string, string> emphasis = null, int firstString = 64)
+    public static string Status(Func<string, string> emphasis = null, int firstString = 64, Func<string, string> costly = null)
     {
         emphasis ??= s => s;
+        costly ??= s => s;
         PlayerData data = PlayerData.sData;
         string status = S(firstString);
-        status += emphasis(S(104 + (255 - data.hunger) / 30));
+        string hunger = emphasis(S(104 + Needs.HungerLevel));
+        status += Needs.Enabled && Needs.HungerLevel <= Needs.Famished ? costly(hunger) : hunger;
         status += S(103);
-        status += emphasis(S(113 + Mathf.Min((30 - data.fatigue) / 5, 5)));
+        string fatigue = emphasis(S(113 + Needs.FatigueLevel));
+        status += Needs.Enabled && Needs.FatigueLevel <= Needs.Drowsy ? costly(fatigue) : fatigue;
         status += ".\n";
         status += S(65);
         status += emphasis(S(410 + LevelLoader.sLevelLoader.loadedLevel));

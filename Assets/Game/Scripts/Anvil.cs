@@ -34,7 +34,13 @@ public class Anvil : UUObject
             // The one guard kept is at full quality, and it is deliberately not the original's:
             // there the anvil takes a pristine item too, and the attempt can only waste time or
             // destroy it. Offering a repair with no upside and a real risk reads as a bug.
-            if (originator.quality < 63 && durability != 255)
+            if (originator.quality < 63 && durability != 255 && Needs.Enabled && Needs.HungerLevel <= Needs.Famished)
+            {
+                // Ours, with the option Hunger and fatigue (the user's choice, 24 December 2026): a job of an hour
+                // or more is not begun famished or starving, as a sleep is not (Sleeping.AskThenSleep()).
+                Messages.Add("You are too hungry to attempt the repair now.");
+            }
+            else if (originator.quality < 63 && durability != 255)
             {
                 currentAnvil = this;
                 RepairDialog.AskRepair(originator, durability);
@@ -140,17 +146,12 @@ public class Anvil : UUObject
             ++PlayerData.sData.numRepairs;
             break;
         }
-        // The clock exists here and Bedroll, Food and Incense already jump it, but hunger and
-        // fatigue do not follow it - they run on their own accumulators in PlayerObject.Update() -
-        // so they are moved by hand. Hunger goes at that code's own rate of one a minute; fatigue
-        // is at a twelfth, settled by playing it: at the full rate two repairs were enough to
-        // leave a rested character fatigued and a third one bleeding. Neither mapping is the
-        // original's - what is the original's is the clock.
         Magic.SkipTime(60.0 * minutes);
-        PlayerData.sData.hunger = Mathf.Min(PlayerData.sData.hunger + minutes, 255);
-        PlayerData.sData.fatigue = Mathf.Min(PlayerData.sData.fatigue + minutes / 12, 30);
 
         Messages.Add($"{StringLoader.GetString(1, message)}{itemToRepair.singularName}.");
+
+        // Ours: the job's time makes the player hungrier and more tired (PlayerObject.AdvanceNeeds()).
+        PlayerObject.Player.AdvanceNeeds(60.0f * minutes);
 
         while (PlayerObject.Player.fade > 0.0f)
         {

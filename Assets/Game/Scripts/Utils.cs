@@ -11,7 +11,7 @@ public enum EDamageType
     Drowning,
     Lava,
     Poison,
-    Direct, // bypasses armor (eg hunger, fatigue)
+    Direct, // bypasses armor (eg hunger)
 }
 
 public enum EPoisonRating

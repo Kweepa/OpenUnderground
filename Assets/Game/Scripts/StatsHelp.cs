@@ -229,7 +229,12 @@ public static class StatsHelp
                 + "recover fewer points. You will also sleep poorly if too close to the lairs of beasts, and they might surprise "
                 + "you in your sleep. {Sleep} Remember that spells fade after a time and may have to be re-cast when you wake "
                 + "up.\n\n"
-                + "Sleeping uses a bedroll by itself if you carry one; without one, your sleep is never fully restful.";
+                + "Sleeping uses a bedroll by itself if you carry one; without one, your sleep is never fully restful."
+                // ours, with the option Hunger and fatigue (Needs)
+                + (Needs.Enabled
+                    ? "\n\nHunger left too long wears your Vitality away and can kill you; tiredness makes you worse at "
+                      + "striking, at defending and at sprinting."
+                    : "");
             break;
         // Skill points: p. 20, whole sentences in its order but for "Skill increases", the manual's "Such increases" after its
         // "Another way in which you progress is through raising your skill scores.", and the three mantras' lines without

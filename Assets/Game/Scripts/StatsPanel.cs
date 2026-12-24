@@ -505,7 +505,9 @@ public class StatsPanel : MonoBehaviour
             style.wordWrap = true;
             style.richText = true;
             // the compass's report (HudInfo.Status()), opening with "You are " where the compass says "You are currently "
-            string status = HudInfo.Status(Bold, 91);
+            // a hunger that hurts and a tiredness that hinders in red (UiScale.HinderedRed), as the poison is in green
+            string status = HudInfo.Status(Bold, 91,
+                s => "<color=#" + ColorUtility.ToHtmlStringRGB(UiScale.HinderedRed) + ">" + s + "</color>");
 
             if (PlayerData.sData.poison > 0)
             {

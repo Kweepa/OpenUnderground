@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Hunger and tiredness work in a new way, under the new option Hunger and fatigue (on by default; off, neither does anything while you are awake, as in the original). You grow hungry and tired much more slowly, about five hours of play from fed to starving. Famished you lose a point of Vitality a minute and starving one every 20 seconds, and you must eat before you can sleep; tiredness no longer hurts, and takes off your attack, your defence and your sprint instead. A line tells you each time you grow hungrier or more tired, and Oradinar now hears of your hunger when you are hungry, not when you are full.
+
 - The game has an icon of its own, on Windows, on the Mac and on Linux: an adventurer with a torch on the stairs, and two red eyes in the dark ahead.
 
 - Your light shines from where you carry it: a torch on the right shoulder or in the right hand throws its shadows from the right, one on the left from the left, and the Light spell and Daylight from straight ahead. And a wall you stand right against no longer goes dark.
