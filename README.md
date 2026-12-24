@@ -1,6 +1,6 @@
 # Unity Underground
 
-This project is a wrapper for the well-known 1992 dungeon crawler by Blue Sky Productions and Origin Systems: fully playable from start to finish, with a modern look, gamepad or mouse-and-keyboard controls, and 3D models for the objects and creatures.
+This project is a wrapper for the well-known 1992 dungeon crawler by Blue Sky Productions and Origin Systems: fully playable from start to finish, with a modern look, gamepad or mouse-and-keyboard controls, and 3D models for the objects and creatures. It runs natively on Windows, Linux and Mac.
 
 ![Two skeletons and a chest in a room of the Abyss](Docs/images/room.jpg)
 
@@ -25,14 +25,12 @@ This project is a wrapper for the well-known 1992 dungeon crawler by Blue Sky Pr
   - a second stone on the inventory panel shows what the item in your hand weighs, and coins, keys and gems weigh next to nothing
   - four ratings on the inventory panel: attack and damage by the weapon hand, defence and armour by the shield hand
   - clearer attack feedback: the charge cursor stays dark until a release would actually land a swing, then lights up and fills
-  - every few seconds the Search skill looks for you, and points out possible secrets and trapped objects in front of you
-  - every few seconds the Track skill tells you of creatures nearby, and in which direction
+  - automatic use of the Search and Track skills: every few seconds they point out possible secrets and trapped objects in front of you, and tell you of creatures nearby and in which direction
   - a history of the last two hundred messages, conversations included and kept in the save: Page Up and Page Down, or the d-pad, scroll back through what you missed
   - a list of the spells you know beside the magic panel, with their runes: those in the manual from the start, the others as you find them
   - a notebook on the first page of the map, opened with N or by holding the pad's map button: a list of things to do, ticked off as you do them
   - a locked door unlocks by itself when you use it with the right key in your pack
   - display settings: monitor, display mode and resolution, field of view, camera bob, and how much the interface grows on large screens; it also fits small ones such as a Steam Deck
-  - the gameplay helpers, such as automatic Search, Traps and Track reports, sprinting, and items hidden in debris, can be turned off in the game menu if you prefer the original experience
 
 **Faithful to the original**
 
@@ -40,22 +38,28 @@ This project is a wrapper for the well-known 1992 dungeon crawler by Blue Sky Pr
 
   - the levels, objects, conversations, music and cutscenes come from your own copy of the original game
   - its rules as they were: combat, experience, skills, magic, traps and how the creatures behave follow the original
+  - modern conveniences can be turned off or on in the game menu, such as automatic Search, Traps and Track reports, sprinting, and items hidden in debris, if you prefer the original experience
 
 Every change is listed in the [CHANGELOG](CHANGELOG.md).
 
 ## Download and play
 
-Get the latest build from the [itch.io page](https://kweepa.itch.io/unity-underground). It runs on Windows, on a Mac (Apple silicon and Intel), on Linux, and on the Steam Deck through Proton.
+Get the latest build from the [itch.io page](https://kweepa.itch.io/unity-underground). It runs on Windows, on a Mac (Apple silicon and Intel, macOS 11 or newer), on Linux, and on the Steam Deck through Proton.
 
 **You need the original game's data files**: the `game.gog` file of a GoG copy, the `game.bin` file of a Steam copy, or the `CRIT`, `CUTS`, `DATA` and `SOUND` folders of an installed original copy. GoG is the version it is tested with; the original DOS version should work too. The game looks for them in the usual places, Steam and GOG Galaxy on a Mac too, and if it does not find them you can point it to the folder. If your copy is the ISO version (`game.gog` or `game.bin`), the game extracts the data into a `LooseData` folder next to your saves (in AppData\LocalLow on Windows, in `~/Library/Application Support` on a Mac, in `~/.config/unity3d` on Linux), not into the GOG install.
 
-You can play with a gamepad or with mouse and keyboard, and the game switches between them as you use them. Every control is listed in [CONTROLS.md](CONTROLS.md).
+You can play with a gamepad or with mouse and keyboard, and the game switches between them as you use them. All the controls can be seen and changed in the game, in the Controls tab of the game menu; they are also listed in [CONTROLS.md](CONTROLS.md).
 
-Your saves are in `%USERPROFILE%\AppData\LocalLow\Kweepa\UnityUnderground\Saves` on Windows, in `~/Library/Application Support/Kweepa/UnityUnderground/Saves` on a Mac, and in `~/.config/unity3d/Kweepa/UnityUnderground/Saves` on Linux.
+Your saves are in:
+
+  - Windows: `%USERPROFILE%\AppData\LocalLow\Kweepa\UnityUnderground\Saves`
+  - Mac: `~/Library/Application Support/Kweepa/UnityUnderground/Saves`
+  - Linux: `~/.config/unity3d/Kweepa/UnityUnderground/Saves`
+  - Windows build under Proton: `steamapps/compatdata/<number>/pfx/drive_c/users/steamuser/AppData/LocalLow/Kweepa/UnityUnderground/Saves`
 
 ## Linux and Steam Deck
 
-The Linux build starts with `UnityUnderground.x86_64`. Browse opens the file dialog of zenity or kdialog, whichever is installed; without either, type the path of the game's folder. MT-32 EXT MIDI plays on an ALSA sequencer port: start Munt's mt32emu-qt, or connect a real MT-32, before choosing it. Saves made by the Windows build under Proton are inside its prefix, in `steamapps/compatdata/<number>/pfx/drive_c/users/steamuser/AppData/LocalLow/Kweepa/UnityUnderground/Saves`: copy them into the Linux build's folder above to go on with them.
+The Linux build starts with `UnityUnderground.x86_64`. Browse opens the file dialog of zenity or kdialog, whichever is installed; without either, type the path of the game's folder. MT-32 EXT MIDI plays on an ALSA sequencer port: start Munt's mt32emu-qt, or connect a real MT-32, before choosing it. To go on with saves made by the Windows build under Proton, copy them into the Linux build's folder; both are listed above.
 
 The Windows build runs through Proton or Wine. It usually runs well; if the frame rate drops badly, add `PROTON_USE_WINED3D=1` to the launch options - in Steam, `PROTON_USE_WINED3D=1 %command%`.
 

@@ -15,8 +15,10 @@ public static class WindowsBuild
     [MenuItem("Build/Windows...")]
     public static void Build()
     {
-        string folder = BuildOutput.Folder("WindowsBuild.Folder", "Folder of the Windows build",
-            Path.Combine("Builds", "Windows", "UnityUnderground"));
+        string folder = BuildOutput.HasModule(BuildTarget.StandaloneWindows64, "Windows Build Support (Mono)")
+            ? BuildOutput.Folder("WindowsBuild.Folder", "Folder of the Windows build",
+                Path.Combine("Builds", "Windows", "UnityUnderground"))
+            : null;
         bool ok = folder != null && Run(folder);
         if (Application.isBatchMode)
         {

@@ -20,7 +20,9 @@ public static class MacOSBuild
     [MenuItem("Build/macOS Universal...")]
     public static void BuildUniversal()
     {
-        string folder = BuildOutput.Folder("MacOSBuild.Folder", "Folder of the macOS build", Path.Combine("Builds", "macOS"));
+        string folder = BuildOutput.HasModule(BuildTarget.StandaloneOSX, "Mac Build Support (Mono)")
+            ? BuildOutput.Folder("MacOSBuild.Folder", "Folder of the macOS build", Path.Combine("Builds", "macOS"))
+            : null;
         bool ok = folder != null && Run(folder);
         if (Application.isBatchMode)
         {
