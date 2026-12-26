@@ -2,6 +2,8 @@
 
 ## Next release
 
+- On a screen larger than 1920x1080 the scroll that explains the Missile skill no longer hides its last line under the bottom roll, and in the inventory a name too long for one line is no longer cut at the top of the screen.
+
 - A note begun on the map with the mouse stays where you clicked, instead of ending wherever the pointer was when you confirmed the text. To move a note, click it: it comes onto the quill and follows it, as before.
 
 - The health and mana flasks show how much liquid is left, not how high it stands: the wide body of the bottle lasts longer, and the thin neck empties with the first few points you lose.

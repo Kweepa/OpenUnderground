@@ -155,11 +155,14 @@ public class HelpScroll
         // long text would carry the bottom roll off it (mod 2060); the text is then cut where the paper ends, and logged
         float maxPaper = Mathf.Min(MaxPaperRows * ScaleY, UiScale.Height - PlayerPanelState.PanelMargin - top - rollHeight);
 
-        // how long the text wants the paper
+        // how long the text wants the paper, measured as it is drawn: at the screen's scale the font is a whole size
+        // near the reference one (27 for 20 at 2560 x 1440), so it does not wrap or stand exactly as that one does,
+        // and the longest text, Missile's, ran under the bottom roll
+        float f = UiScale.Factor;
         float textWidth = width - TextLeft - TextRight;
-        float headingHeight = headingStyle.CalcSize(new GUIContent(heading)).y;
-        float tagHeight = tag != null ? tagStyle.CalcSize(new GUIContent(tag)).y : 0;
-        float bodyHeight = textStyle.CalcHeight(new GUIContent(body), textWidth);
+        float headingHeight = UiScale.Style(headingStyle).CalcSize(new GUIContent(heading)).y / f;
+        float tagHeight = tag != null ? UiScale.Style(tagStyle).CalcSize(new GUIContent(tag)).y / f : 0;
+        float bodyHeight = UiScale.Style(textStyle).CalcHeight(new GUIContent(body), textWidth * f) / f;
         float fullHeight = rollHeight / 2 + TextTop + headingHeight + tagHeight + 0.5f * TextSize + bodyHeight + TextBottom + rollHeight / 2;
         wantedHeight = Mathf.Min(maxPaper, fullHeight);
         if (fullHeight > maxPaper && loggedCut != shown)
