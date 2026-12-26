@@ -2,6 +2,8 @@
 
 ## Next release
 
+- A gazer slain over lava or water burns or sinks as the other flying creatures do, instead of lying dead on it. And a flying creature killed right beside you or against a wall falls to the floor instead of lying dead in the air.
+
 - On a screen larger than 1920x1080 the scroll that explains the Missile skill no longer hides its last line under the bottom roll, and in the inventory a name too long for one line is no longer cut at the top of the screen.
 
 - A note begun on the map with the mouse stays where you clicked, instead of ending wherever the pointer was when you confirmed the text. To move a note, click it: it comes onto the quill and follows it, as before.

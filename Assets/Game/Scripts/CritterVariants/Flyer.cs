@@ -6,6 +6,11 @@ namespace Game.Scripts.CritterVariants
     {
         private Vector3 deathFall;
         private bool hitFloor;
+        private float deathFallTime;
+
+        // A fall from the ceiling to the floor of a level, 12 m, takes 1.6 s: a body still falling after this is
+        // caught on something, and lies where it is.
+        private const float MaxDeathFallTime = 4.0f;
 
         private float GetInitialHeight()
         {
@@ -63,6 +68,17 @@ namespace Game.Scripts.CritterVariants
             {
             case EState.Die:
                 deathFall = Vector3.zero;
+                deathFallTime = 0.0f;
+                // The body falls past the player: killed at arm's length it touched him, and came to rest against
+                // him or on his head. Once dead it has no collider (LieDead()).
+                if (cachedCharacterController != null)
+                {
+                    int playerLayer = LayerMask.NameToLayer("Player");
+                    if (playerLayer >= 0)
+                    {
+                        cachedCharacterController.excludeLayers |= (LayerMask)(1 << playerLayer);
+                    }
+                }
                 break;
             }
         }
@@ -80,11 +96,19 @@ namespace Game.Scripts.CritterVariants
                     // make the flyer fall down, and when it hits the ground, determine whether to splash/burn or play the impact
                 
                     deathFall += WorldTime.DeltaTime * 9.81f * Vector3.down;
+                    deathFallTime += WorldTime.DeltaTime;
                     CollisionFlags collisionFlags = cachedCharacterController.Move(deathFall * WorldTime.DeltaTime);
-                    if (collisionFlags != CollisionFlags.None)
+                    // Only what it lands on ends the fall. Any touch did, a wall's or the player's too, and the body
+                    // lay dead in the air where it had died: a gazer killed over lava stayed above it.
+                    if ((collisionFlags & CollisionFlags.Below) != 0 || deathFallTime > MaxDeathFallTime)
                     {
                         Tile t = LevelLoader.GetClosestTile(transform.position);
-                        ETerrainType tt = CloseToFloor(transform.position, t) ? t.GetFloorTerrain() : ETerrainType.Normal;
+                        // The capsule's bottom is what lands, not the creature's origin: a gazer's is 0.3 m under
+                        // its origin (CreatureBodies), so on the floor its origin was never close to it, and its
+                        // body lay on lava and water.
+                        Vector3 bottom = transform.position
+                            + (cachedCharacterController.center.y - 0.5f * cachedCharacterController.height) * Vector3.up;
+                        ETerrainType tt = CloseToFloor(bottom, t) ? t.GetFloorTerrain() : ETerrainType.Normal;
                         switch (tt)
                         {
                         case ETerrainType.Lava:
