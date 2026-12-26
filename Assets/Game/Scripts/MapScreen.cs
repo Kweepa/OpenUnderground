@@ -1066,7 +1066,8 @@ public class MapScreen : MonoBehaviour
                 awaitingCloseAButtonRelease = true;
             else
             {
-                currentNote = new MapNote();
+                // a new note starts at the quill's tip
+                currentNote = new MapNote { x = quillX * 320.0f / Screen.width, y = quillY * 200.0f / Screen.height };
                 grabX = 0f;
                 grabY = 0f;
                 initialNoteText = "";
@@ -1339,8 +1340,21 @@ public class MapScreen : MonoBehaviour
             }
             if (currentNote != null)
             {
-                currentNote.x = quillX * 320.0f / Screen.width - grabX;
-                currentNote.y = quillY * 200.0f / Screen.height - grabY;
+                if (isNewNote && GameInput.LastActiveDevice == GameInputDevice.MouseKeyboard)
+                {
+                    // A new note begun with the mouse stays where it was clicked: the pointer goes on moving while
+                    // the text is written, to the on-screen keys too, and the note landed wherever it was at the
+                    // confirm (the user's, 26 December 2026). The hold follows the pointer instead, so that the
+                    // pad's stick, if it takes over, moves the note from where it is.
+                    grabX = quillX * 320.0f / Screen.width - currentNote.x;
+                    grabY = quillY * 200.0f / Screen.height - currentNote.y;
+                }
+                else
+                {
+                    // a note picked up moves with the quill, the only way to move one; with the pad a new one too
+                    currentNote.x = quillX * 320.0f / Screen.width - grabX;
+                    currentNote.y = quillY * 200.0f / Screen.height - grabY;
+                }
             }
             else if (notebook.Writing)
             {

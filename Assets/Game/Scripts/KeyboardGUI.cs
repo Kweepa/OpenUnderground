@@ -778,7 +778,8 @@ public class KeyboardGUI : MonoBehaviour
         if (HasText())
         {
             DrawHint(1, hintY, hintWidth, "Clear", mouseHints ? null : bButton, mouseHints ? "Del" : null);
-            // On the map a click outside the keyboard confirms the note where the quill is
+            // On the map a click outside the keyboard confirms the note: a new one where it was begun, one
+            // picked up where the quill is
             Texture2D enterPicture = !mouseHints ? yButton : isMapScreenKeyboard ? mouseLeftButtonHint : null;
             DrawHint(2, hintY, hintWidth, "Enter", enterPicture, mouseHints && !isMapScreenKeyboard ? "Enter" : null);
         }
@@ -788,7 +789,7 @@ public class KeyboardGUI : MonoBehaviour
             string trimmedText = currentText?.Trim() ?? "";
             if (!panelRect.Contains(UiScale.ToRef(GuiInput.PointerPosition(Event.current))))
             {
-                // A click outside the panel: on the map it confirms the note where the quill is, or
+                // A click outside the panel: on the map it confirms the note (one picked up, where the quill is), or
                 // cancels an empty one; anywhere else it does nothing, as outside a dialog, and goes
                 // no further.
                 if (!isMapScreenKeyboard)
