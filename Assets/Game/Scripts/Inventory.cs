@@ -484,9 +484,29 @@ public class Inventory : MonoBehaviour
 
     private void DrawStoneLegend(string legend, float invPosition)
     {
-        descriptionStyle.alignment = TextAnchor.LowerLeft;
-        Utils.DropShadowText(legend, UiScale.Width - invPosition + ix, PanelTop - 20, 240, 40, descriptionStyle);
-        descriptionStyle.alignment = TextAnchor.UpperLeft;
+        DrawTopText(legend, invPosition);
+    }
+
+    // The top text's box: its width, and where its last line ends, 20 reference pixels into the panel.
+    private const float TopTextWidth = 240;
+    private const float TopTextBottom = PanelTop + 20;
+    // How far above the screen's top a line's box may start: a line of this font has 3.5 reference pixels of air
+    // above its capitals, so the letters stay whole, and the text covers less of the shoulder slots (the user, 26
+    // December 2026).
+    private const float TopTextRise = 2;
+
+    /// <summary>
+    /// The text at the top of the panel: the name of a paperdoll item, or a stone's legend. One line ends at
+    /// <see cref="TopTextBottom"/>, most of it above the panel. A name that takes two lines is taller than the room
+    /// above that, and its first line lost its top to the screen's edge: it starts as high as its letters stay whole and runs lower.
+    /// </summary>
+    private void DrawTopText(string text, float invPosition)
+    {
+        float f = UiScale.Factor;
+        // measured as it is drawn: the scaled font does not wrap as the reference one does
+        float height = UiScale.Style(descriptionStyle).CalcHeight(new GUIContent(text), TopTextWidth * f) / f;
+        float y = Mathf.Max(-TopTextRise, TopTextBottom - height);
+        Utils.DropShadowText(text, UiScale.Width - invPosition + ix, y, TopTextWidth, height + 2, descriptionStyle);
     }
 
     // The weight in hand (ours, mod 160): a second grey stone where the panel is bare, level with the carry weight's
@@ -7664,10 +7684,7 @@ public class Inventory : MonoBehaviour
                 {
                     if (hoverPaperdoll)
                     {
-                        descriptionStyle.alignment = TextAnchor.LowerLeft;
-                        Utils.DropShadowText(hoverDesc.GetLookName(), UiScale.Width - invPosition + ix, PanelTop - 20, 240, 40,
-                            descriptionStyle);
-                        descriptionStyle.alignment = TextAnchor.UpperLeft;
+                        DrawTopText(hoverDesc.GetLookName(), invPosition);
                     }
                     else if (hoverTradeTray)
                     {
@@ -7747,10 +7764,7 @@ public class Inventory : MonoBehaviour
                 UUObject pdObj = invSlotContents[equipSlot];
                 if (!mouseInventoryUi && pdObj != null)
                 {
-                    descriptionStyle.alignment = TextAnchor.LowerLeft;
-                    Utils.DropShadowText(pdObj.GetLookName(), UiScale.Width - invPosition + ix, PanelTop - 20,
-                        240, 40, descriptionStyle);
-                    descriptionStyle.alignment = TextAnchor.UpperLeft;
+                    DrawTopText(pdObj.GetLookName(), invPosition);
                 }
 
                 if (!mouseInventoryUi && holdTime > 1.8f && (pdObj != null || usingItem != null && IsHoldingSlot(equipSlot)))
