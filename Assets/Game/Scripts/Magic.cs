@@ -1583,6 +1583,46 @@ public class Magic : MonoBehaviour
 
     private static readonly int[] flaskOffsets = { 2, 2, 2, 2, 2, 1, 1, 1, 2, 2, 2, 2, 0 };
 
+    // The share of the points, in thousandths of the maximum, from which a flask draws its first n
+    // pictures. Up to the seventh it follows the liquid in the flask. The liquid is drawn seen from
+    // above: each picture has a bright line, the glass at the front of the liquid's surface, and what is
+    // above the line is the surface seen at an angle, not depth. So a picture's level is its bright
+    // line, and its liquid the flask's inside from that line down, in pixels of FLASKS.GR counted on the
+    // pictures laid over one another as DrawFlask() lays them: 22, 38, 58, 102, 148, 194, 238, 274, 301,
+    // 317, 326, 332 and 338 for the thirteen. A picture is drawn from the share of points halfway
+    // between its liquid and that of the one before; the first from its own, so that the last point or
+    // two show an empty flask. From the eighth on, the shoulder and the neck, the shares are the user's,
+    // set by eye in play: by the liquid alone the neck's last three pictures were worth 4, 2 and 2
+    // points of a hundred, too quick to read. The health, mana and poison flasks have the same shape.
+    private static readonly int[] flaskFrom = { 0, 65, 89, 142, 237, 370, 506, 640, 750, 840, 900, 940, 970, 1000 };
+
+    /// <summary>
+    /// How many of a flask's thirteen pictures to draw for value points of max: the highest level
+    /// whose share of the points (flaskFrom) is reached, so that half the points show about half the
+    /// liquid. A choice of ours (the user's, 26 December 2026): the original fills by height, a twelfth
+    /// of the points to a picture (UW.EXE 0x31f7f (set_screen_frame, PANELS.C)), and since the flask is
+    /// a round bottle with a thin neck, the height says little: with half the points the body was
+    /// still full to where it narrows. The flask is full only at the maximum, as it was.
+    /// </summary>
+    private static int FlaskSegments(int value, int max)
+    {
+        int full = flaskFrom.Length - 1;
+        if (value <= 0 || max <= 0)
+        {
+            return 0;
+        }
+        if (value >= max)
+        {
+            return full;
+        }
+        int segs = 0;
+        while (segs < full - 1 && 1000L * value >= (long)flaskFrom[segs + 1] * max)
+        {
+            ++segs;
+        }
+        return segs;
+    }
+
     private void ScrubUpFlaskTextures()
     {
         // remove background pixels from fluid textures
@@ -6640,7 +6680,7 @@ public class Magic : MonoBehaviour
         {
             // at most the 13 segments there are pictures for: a test character or an edited save can have
             // more points than the maximum
-            int manaSegs = PlayerData.sData.maxMana > 0 ? Mathf.Clamp(13 * PlayerData.sData.mana / PlayerData.sData.maxMana, 0, 13) : 0;
+            int manaSegs = FlaskSegments(PlayerData.sData.mana, PlayerData.sData.maxMana);
             // grey where a spell would be refused, so that the player sees it before he casts: ours, the
             // original says nothing until a cast fails (the user's choice of 29 November 2026, fix 123)
             bool magicForbidden = IsMagicForbiddenAt(PlayerObject.Player.transform.position);
@@ -6650,7 +6690,7 @@ public class Magic : MonoBehaviour
             DrawFlask(PlayerPanelState.PanelMargin, flaskY, 1, manaSegs, manaBubbleTime, magicForbidden);
             DrawRuneShelf(HudRowX, UiScale.Height - HudRowFromBottom);
 
-            int numSegs = PlayerData.sData.vitality > 0 ? Mathf.Clamp(13 * PlayerData.sData.hp / PlayerData.sData.vitality, 0, 13) : 13;
+            int numSegs = PlayerData.sData.vitality > 0 ? FlaskSegments(PlayerData.sData.hp, PlayerData.sData.vitality) : 13;
             int type = PlayerData.sData.poison > 0 ? 2 : 0;
             float vitalityX = Mathf.RoundToInt(UiScale.Width - PlayerPanelState.PanelMargin - FlaskWidth);
             DrawFlask((int)vitalityX, flaskY, type, numSegs, vitalityBubbleTime);

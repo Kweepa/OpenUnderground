@@ -3365,8 +3365,8 @@ public class PlayerObject : MonoBehaviour
             int previousMax = PlayerData.sData.vitality;
             PlayerData.sData.vitality = GetMaxHitPoints();
             // The original raises the ceiling and leaves the current total alone, but the
-            // flask is drawn as 13 * hp / vitality, so that would empty two of its thirteen
-            // segments at every level, even at full health. Kept as it was: what the ceiling
+            // flask is drawn from hp / vitality, so that would empty part of it at every
+            // level, even at full health. Kept as it was: what the ceiling
             // gains, the current total gains.
             PlayerData.sData.hp += Mathf.Max(0, PlayerData.sData.vitality - previousMax);
             PlayerData.sData.skillPoints += levelsGained;
