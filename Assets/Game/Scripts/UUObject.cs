@@ -408,6 +408,15 @@ public class UUObject : LevelObject
             castToFloor = false;
         }
 
+        if (originalLevel == 4 && objectIndex == 914)
+        {
+            // The silver ring of tile 35,5, moved out from under the large boulder in WorldInitialize(): a
+            // little south too, less than a cell, so that the boulder of the next tile (34,5) stands partly
+            // in front of it as in the data. The user's choice of 27 December 2026, tried in play: at its own
+            // place it lay in the open, 75 cm south it was too well hidden, 10 cm was not quite enough.
+            oz -= 0.15f;
+        }
+
         transform.position = new Vector3(ox, oy, oz);
 
         if (radiusMultiplier > 1.0f)
@@ -511,6 +520,7 @@ public class UUObject : LevelObject
         initialTile = t;
 
         bool castToFloor = true;
+        bool keepUpright = false;
         
         // patch position of certain objects
         switch (LevelLoader.sLevelLoader.loadedLevel)
@@ -577,7 +587,22 @@ public class UUObject : LevelObject
                 angle = (angle + 4) & 7; // eight headings of 45 degrees: % 7 turned 3 into 0, not 7
                 break;
             case 914: // move ring out from under rock
-                x = 0;
+                x = 0; // and 15 cm south, in positionInWorldUsingSpawnLocation()
+                break;
+            case 888: // the skull on top of the pile of tile 35,8
+                // The data sets five skulls there by hand: three on the floor around one point, the fourth
+                // over that point, three units up, and one apart. As bodies dropped on the floor they rolled
+                // apart when the level was built. The top one starts above the others and comes down on them,
+                // whatever the order they are made in, and the four keep upright, as an item put down does.
+                // The user's request of 27 December 2026, after seeing the pile in the original.
+                castToFloor = false;
+                z = 70;
+                keepUpright = true;
+                break;
+            case 889: // the three it lies on
+            case 891:
+            case 892:
+                keepUpright = true;
                 break;
             case 685: // gold chain on same tile as static debris — raycast snaps to floor under pile; spawn above and drop
                 castToFloor = false;
@@ -617,6 +642,17 @@ public class UUObject : LevelObject
         }
 
         positionInWorldUsingSpawnLocation(1.0f, castToFloor);
+
+        if (keepUpright)
+        {
+            // as ObjectPlacement.Settle() leaves an item put down: it does not roll, it falls if what holds it
+            // goes, and it turns freely again once thrown; a save keeps it (rotationFrozen)
+            Rigidbody rb = GetComponentInChildren<Rigidbody>();
+            if (rb != null)
+            {
+                rb.constraints = RigidbodyConstraints.FreezeRotation;
+            }
+        }
 
         LevelLoader.AddToWorld(this);
         levelIndex = LevelLoader.sLevelLoader.loadedLevel;
