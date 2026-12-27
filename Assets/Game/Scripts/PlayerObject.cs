@@ -1212,18 +1212,55 @@ public class PlayerObject : MonoBehaviour
     /// 2.14 m in 1.19 s (UW.EXE 0x1d1bc, do_player_input, PHYSICS.C). A choice, the user's of 27 December 2026:
     /// a jump flies under the original's 12 m/s2 and not under the 9.81 of a fall, because only so are its
     /// height, the speed it keeps and the distance it covers all the original's (3.8 tiles from the sprint, which
-    /// is the original's walk; 2.4 from our slower walk). Seen in the original under DOSBox the same day: a jump
-    /// with a run gets onto a ledge three floor steps high and not onto one of three and a half.
+    /// is the original's walk; 2.4 from our slower walk). Seen in the original under DOSBox at full speed the
+    /// same day: a jump with a run gets onto a ledge three floor steps high and not onto one of three and a
+    /// half (what it gets onto changes with the frame rate: <see cref="LeapExtraRise"/>).
     /// </summary>
     private const float JumpSpeed = 611.0f * 3.0f / 256.0f;
     private const float JumpGravity = OriginalGravity;
 
     /// <summary>
+    /// What our jump rises above the original's 2.14 m, in metres, so that with <see cref="AirStep"/> it gets
+    /// onto a ledge three floor steps and a half up, 2.63 m, as the original's does on the machines of its
+    /// time and not on a fast one (<see cref="LeapExtraRise"/> tells why; seen under DOSBox by the user on
+    /// 27 December 2026, with the speed held down). His choice of the same day, as for Leap: a higher jump,
+    /// not a longer lift at the ledge.
+    /// </summary>
+    private const float JumpExtraRise = 0.25f;
+
+    /// <summary>
+    /// The take-off speed and the gravity of a jump are both multiplied by this, which adds
+    /// <see cref="JumpExtraRise"/> to its height and leaves its time in the air, and so its length, as they are.
+    /// </summary>
+    private const float JumpRiseShare = 1.0f + JumpExtraRise * 2.0f * OriginalGravity / (JumpSpeed * JumpSpeed);
+
+    /// <summary>
     /// Leap halves the gravity of a jump and changes nothing else (UW.EXE 0x1d2c2, do_player_input, PHYSICS.C):
-    /// twice the height, the time and the distance. In the original it gets onto five steps and a half, only
-    /// just, and not onto six (the user under DOSBox, 27 December 2026).
+    /// twice the height, the time and the distance.
     /// </summary>
     private const float OriginalLeapGravity = OriginalGravity / 2.0f;
+
+    /// <summary>
+    /// What a Leap rises above twice the jump, in metres, so that it gets onto a ledge six floor steps up,
+    /// 4.5 m: 4.57 m in all. The original's Leap does on the machines of its time and not on a fast one: it
+    /// keeps the player's height in eighths of a unit and drops the rest at every frame (UW.EXE 0x2cd8e,
+    /// back_to_space, MOTION.C), so the faster the frames the lower the jump, and it lifts a rising player
+    /// onto a floor up to 8 units above his feet (UW.EXE 0x2c69c, set_targz, and 0x2d7e9, get_pcoll,
+    /// MOTION.C). Worked out frame by frame, a Leap gets onto 48 to 50 units, six steps, from 8 to 60 frames
+    /// a second, and onto 42 to 45 at 100 to 145. Seen under DOSBox by the user on 27 December 2026: six
+    /// steps with the speed held down, five and a half at full speed. So a Leap that misses a ledge six steps
+    /// up is not the original's rule: it is what DOSBox with cycles=max does to it, running the game faster
+    /// than its arithmetic was made for; with the cycles fixed low the original reaches it. A choice, the
+    /// user's of the same day: the levels have ledges six steps up meant for the ring, so ours reaches them,
+    /// and by a higher Leap, not by a lift at the ledge.
+    /// </summary>
+    private const float LeapExtraRise = 0.3f;
+
+    /// <summary>
+    /// The take-off speed and the gravity of a Leap are both multiplied by this, which adds
+    /// <see cref="LeapExtraRise"/> to its height and leaves its time in the air, and so its length, as they were.
+    /// </summary>
+    private const float LeapRiseShare = 1.0f + LeapExtraRise * 2.0f * OriginalLeapGravity / (JumpSpeed * JumpSpeed);
 
     /// <summary>
     /// A choice, the user's of 27 December 2026, after trying the original's Leap here: it was very slow and
@@ -1241,10 +1278,10 @@ public class PlayerObject : MonoBehaviour
     private const float GroundStep = 8 * UUObject.yScale;
 
     /// <summary>
-    /// How far below a ledge's top the feet of a jumping player may still be for him to get onto it. Ours, set
-    /// between the two heights seen in the original: with the jump's 2.14 m it takes three steps, 2.25 m, and
-    /// not three and a half, 2.63 m. A Leap has none: its 4.27 m alone lies between the five steps and a half
-    /// it reaches and the six it does not.
+    /// How far below a ledge's top the feet of a jumping player may still be for him to get onto it. Ours:
+    /// with the jump's 2.39 m (<see cref="JumpExtraRise"/>) it takes three steps and a half, 2.63 m, and not
+    /// four, 3 m. A Leap has none: its 4.57 m alone is over the six steps it reaches
+    /// (<see cref="LeapExtraRise"/>).
     /// </summary>
     private const float AirStep = 0.3f;
 
@@ -1767,12 +1804,17 @@ public class PlayerObject : MonoBehaviour
                 if (Magic.sMagic.IsSpellActive(Magic.ESpell.Leap) && !overloaded)
                 {
                     leapFlight = true;
-                    yVelocity *= LeapPace;
-                    airGravity = LeapGravity;
+                    yVelocity *= LeapPace * LeapRiseShare;
+                    airGravity = LeapGravity * LeapRiseShare;
                     // Nothing more: the remake used to aim a Leap at a ledge ahead and come down on it. Taken
                     // out with the user on 27 December 2026: it read a moving platform at its resting height,
                     // turned a Leap at a low platform into a hop, and is not needed to get onto a ledge, which
                     // a jump now takes from any distance.
+                }
+                else
+                {
+                    yVelocity *= JumpRiseShare;
+                    airGravity *= JumpRiseShare;
                 }
                 PlayJumpSound();
                 PlayFootstep(1.0f);
@@ -1806,8 +1848,9 @@ public class PlayerObject : MonoBehaviour
     /// the jump clears what the original's clears: there the plain jump passes over a mountainman and not
     /// over a goblin, and Leap over everything up to an earth golem (the user under DOSBox, 27 December 2026).
     /// With the bodies of CreatureBodies, under 1.59 m: worms, slugs, rats, spiders, lurkers, mountainmen.
+    /// It grows with <see cref="JumpExtraRise"/>, so that the higher jump clears the same creatures.
     /// </summary>
-    private const float creatureClearance = 0.55f;
+    private const float creatureClearance = 0.55f + JumpExtraRise;
 
     /// <summary>How close to a creature, beyond touching, the player counts as up against it.</summary>
     private const float touchMargin = 0.05f;
@@ -1821,11 +1864,10 @@ public class PlayerObject : MonoBehaviour
     /// </summary>
     /// <remarks>
     /// The capsule alone decides this badly: its round bottom rides up over an edge up to its radius above
-    /// the feet, so a Leap that rises 4.27 m got onto a ledge of 4.5 m, six floor steps, which the original's
-    /// Leap misses (the user, 27 December 2026, the dais on level 5). So what a jump gets onto is decided
-    /// here: a thin slab as wide as the body, margin above the feet, is cast along the step, and an upright
-    /// face it meets is a wall. Once the feet are within the margin of the top the slab passes over it and
-    /// the controller takes the rest.
+    /// the feet, so a jump got onto a ledge higher than it rises (the user, 27 December 2026). So what a jump
+    /// gets onto is decided here: a thin slab as wide as the body, margin above the feet, is cast along the
+    /// step, and an upright face it meets is a wall. Once the feet are within the margin of the top the slab
+    /// passes over it and the controller takes the rest.
     /// </remarks>
     private Vector3 KeepOffHighLedges(Vector3 step, float margin, out Vector3 faceNormal)
     {
@@ -1868,8 +1910,8 @@ public class PlayerObject : MonoBehaviour
     /// fight that is a way out of any corner. So the step is cut while the player's feet are below
     /// the top of a creature, plus creatureClearance, and let through once they are above it. How
     /// high a jump goes then decides what can be cleared: the plain jump lifts the feet about
-    /// 2.14 m, which clears a rat, a spider, a worm or a mountainman but not a goblin, and Leap lifts
-    /// them about 4.27 m, which clears the rest. A player who lands on top of one can walk off it.
+    /// 2.39 m, which clears a rat, a spider, a worm or a mountainman but not a goblin, and Leap lifts
+    /// them about 4.57 m, which clears the rest. A player who lands on top of one can walk off it.
     ///
     /// The one exception is the Slasher of Veils. At 2.9 m Leap would still get over it, and the
     /// last fight of the game should not be won by jumping over the boss, so no jump clears it.
