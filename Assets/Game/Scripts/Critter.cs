@@ -9208,12 +9208,12 @@ public class Critter : UUObject
     }
 
     /// <summary>
-    /// Whether this creature is one a plain jump clears and it stays on the ground: the walkers,
-    /// creepers, crawlers and swimmers, not the flyers or the ethereal ones, which float.
+    /// Whether this creature is a short one that stays on the ground: the walkers, creepers, crawlers
+    /// and swimmers up to PlayerObject.ShortBodyHeight, not the flyers or the ethereal ones, which float.
     /// </summary>
     private bool IsShortOnTheGround()
     {
-        return !IsAirborne() && PlayerObject.Player.PlainJumpClears(GetBodyHeight());
+        return !IsAirborne() && GetBodyHeight() <= PlayerObject.ShortBodyHeight;
     }
 
     /// <summary>

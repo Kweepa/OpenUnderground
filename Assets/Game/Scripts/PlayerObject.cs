@@ -13,11 +13,6 @@ public class PlayerObject : MonoBehaviour
 {
     public MonoBehaviour[] itemsToSpawn;
 
-    public float jumpVelocity = 5.0f;
-    public float leapVelocity = 8.0f;
-    public float leapMaxHeight = 5.0f;
-    public float leapUpApex = 0.7f;
-    public float leapUpLipOvershoot = 1.5f;
     public float groundSpeed = 6.0f;
     public float encumberedSpeed = 1.0f;
     public float combatSpeed = 3.0f;
@@ -103,8 +98,6 @@ public class PlayerObject : MonoBehaviour
 
     private Vector3 flightVelocity;
     private float flightBobTime;
-
-    private float leapMoveSpeed;
 
     // The speed of the last frame on the ground, held in the air (fix 290).
     private float airMoveSpeed;
@@ -279,15 +272,12 @@ public class PlayerObject : MonoBehaviour
     private const float heightInTheOriginal = 23 * UUObject.yScale;
 
     /// <summary>
-    /// Whether a plain jump lifts the player's feet clear over a creature this tall, by the rule
-    /// <see cref="KeepOutOfCreatures"/> applies: the rise of a jump at jumpVelocity under the
-    /// gravity NormalMovement() uses, against the creature's height plus creatureClearance.
+    /// The tallest body that counts as a short creature (Critter.IsShortOnTheGround()): one whose blows do not
+    /// reach a man's head. It was what the plain jump cleared while that jump rose 1.27 m (5 m/s against 9.81,
+    /// less a clearance of 0.1 m); the jump is now the original's and clears more, and this line stays where
+    /// it was, so no creature's blows changed with the jump.
     /// </summary>
-    public bool PlainJumpClears(float creatureHeight)
-    {
-        float rise = jumpVelocity * jumpVelocity / (2.0f * gravity);
-        return creatureHeight + creatureClearance <= rise;
-    }
+    public const float ShortBodyHeight = 5.0f * 5.0f / (2.0f * 9.81f) - 0.1f;
 
     public static void LoadSkills()
     {
@@ -702,11 +692,17 @@ public class PlayerObject : MonoBehaviour
     private float directionNoiseScale = 1.0f;
 
     /// <summary>
-    /// The standing long jump's speed against the walk's: half the top, 16/32, against W's 28/32 (UW.EXE 0x1d1bc's
-    /// entry 6; PORTING_NOTES §284.6). About two tiles in the original's higher jump; less here, whose jump is lower
-    /// (fix 442).
+    /// The standing long jump's speed against the original's walk: half the top, 16/32, against W's 28/32
+    /// (UW.EXE 0x1d1bc, do_player_input, PHYSICS.C, entry 6). The original's walk is our sprint, so against our
+    /// own walk it is that share of SprintMultiplier(): 1.84 tiles a second, a little over two tiles of jump.
     /// </summary>
     private const float longJumpFraction = 16.0f / 28.0f;
+
+    /// <summary>The standing long jump's direction and speed, as a share of the walk (cachedMoveDirection).</summary>
+    private Vector3 LongJumpDirection()
+    {
+        return longJumpFraction * SprintMultiplier() * transform.forward;
+    }
 
     /// <summary>The keys' turn, the original's A and D: 116 degrees a second, from the first frame (UW.EXE 0x1d1bc, §284).</summary>
     private const float keyTurnDegreesPerSecond = 116.0f;
@@ -847,7 +843,7 @@ public class PlayerObject : MonoBehaviour
     /// <summary>Ours: four times the sinking sound, a fall of 12 m, the height of a level.</summary>
     private const float SplashMaxGain = 4.0f;
 
-    private void PlayLandingSound(float impactVelocity)
+    private void PlayLandingSound(float impactVelocity, float gain = 1.0f)
     {
         // Fall back to footstep if landing sounds aren't available
         if (landingSounds == null || landingSounds.Length == 0)
@@ -896,7 +892,7 @@ public class PlayerObject : MonoBehaviour
         }
         
         // Calculate volume based on velocity (0.3 to 1.0 range)
-        float volume = Mathf.Clamp(0.3f + (velocity / 20.0f) * 0.7f, 0.3f, 1.0f);
+        float volume = gain * Mathf.Clamp(0.3f + (velocity / 20.0f) * 0.7f, 0.3f, 1.0f);
         
         // Calculate pitch based on velocity (0.8 to 1.2 range, higher pitch for higher velocity)
         float pitch = Mathf.Clamp(0.8f + (velocity / 20.0f) * 0.4f, 0.8f, 1.2f);
@@ -1212,10 +1208,86 @@ public class PlayerObject : MonoBehaviour
     private const float OriginalGravity = 12.0f;
 
     /// <summary>
-    /// The original's vertical speed, in its units, for one m/s of ours: the speed of a fall from the same
-    /// height under each gravity, so a fall costs what a fall of that height costs in the original.
+    /// The jump, the original's: a vertical speed of 611 units, 7.16 m/s, against its own gravity, which rises
+    /// 2.14 m in 1.19 s (UW.EXE 0x1d1bc, do_player_input, PHYSICS.C). A choice, the user's of 27 December 2026:
+    /// a jump flies under the original's 12 m/s2 and not under the 9.81 of a fall, because only so are its
+    /// height, the speed it keeps and the distance it covers all the original's (3.8 tiles from the sprint, which
+    /// is the original's walk; 2.4 from our slower walk). Seen in the original under DOSBox the same day: a jump
+    /// with a run gets onto a ledge three floor steps high and not onto one of three and a half.
     /// </summary>
-    private static readonly float OriginalVzPerMetrePerSecond = Mathf.Sqrt(OriginalGravity / gravity) * 256.0f / 3.0f;
+    private const float JumpSpeed = 611.0f * 3.0f / 256.0f;
+    private const float JumpGravity = OriginalGravity;
+
+    /// <summary>
+    /// Leap halves the gravity of a jump and changes nothing else (UW.EXE 0x1d2c2, do_player_input, PHYSICS.C):
+    /// twice the height, the time and the distance. In the original it gets onto five steps and a half, only
+    /// just, and not onto six (the user under DOSBox, 27 December 2026).
+    /// </summary>
+    private const float OriginalLeapGravity = OriginalGravity / 2.0f;
+
+    /// <summary>
+    /// A choice, the user's of 27 December 2026, after trying the original's Leap here: it was very slow and
+    /// came down too far, 7.7 tiles from a sprint. Ours rises to the same height in less time: the speed
+    /// of the take-off times this and the gravity times its square, which leaves the height where it was and
+    /// divides the time and the distance by it, 2.08 s and 6.7 tiles from a sprint.
+    /// </summary>
+    private const float LeapPace = 1.15f;
+    private const float LeapGravity = OriginalLeapGravity * LeapPace * LeapPace;
+
+    /// <summary>
+    /// A change of floor up to this high is walked up without a jump: the original's 8 units, one floor step
+    /// (UW.EXE 0x1cca1, player_setup, PHYSICS.C: b24; get_pcoll, MOTION.C).
+    /// </summary>
+    private const float GroundStep = 8 * UUObject.yScale;
+
+    /// <summary>
+    /// How far below a ledge's top the feet of a jumping player may still be for him to get onto it. Ours, set
+    /// between the two heights seen in the original: with the jump's 2.14 m it takes three steps, 2.25 m, and
+    /// not three and a half, 2.63 m. A Leap has none: its 4.27 m alone lies between the five steps and a half
+    /// it reaches and the six it does not.
+    /// </summary>
+    private const float AirStep = 0.3f;
+
+    // The gravity in force until the next landing: a fall's, or the jump's from the take-off on.
+    private float airGravity = gravity;
+
+    // The jump under way was made under Leap.
+    private bool leapFlight;
+
+    // The head has met a ceiling since the player left the ground (StrikeCeiling()).
+    private bool ceilingStruck;
+
+    // The most a jump under way may hold of its take-off speed, in units a second (NormalMovement()).
+    private float airSpeedCap = float.MaxValue;
+
+    /// <summary>
+    /// The share of the jump's speed a high floor leaves: 5/6 from floor 11, 5/9 from floor 12, which keeps
+    /// the head under the ceiling (UW.EXE 0x1d1bc, do_player_input, PHYSICS.C: above z 80 and above z 88). The
+    /// lines here are half a step higher, so that the feet of a player standing on a floor are clearly on
+    /// one side of them.
+    /// </summary>
+    private float HighFloorJumpShare()
+    {
+        CharacterController body = cachedCharacterController;
+        float feet = transform.TransformPoint(body.center).y - 0.5f * body.height;
+        if (feet > 92 * UUObject.yScale)
+        {
+            return 5.0f / 9.0f;
+        }
+        return feet > 84 * UUObject.yScale ? 5.0f / 6.0f : 1.0f;
+    }
+
+    /// <summary>
+    /// A vertical speed of ours in the original's units: the speed the same height gives under the gravity the
+    /// original has there, its own in a fall or a jump, half of it in a Leap. A jump flies under the original's
+    /// gravity and its speeds are the original's; a fall, under our 9.81, and a Leap, under LeapGravity, are
+    /// converted.
+    /// </summary>
+    private float OriginalVz(float speed)
+    {
+        float original = leapFlight ? OriginalLeapGravity : OriginalGravity;
+        return speed * Mathf.Sqrt(original / airGravity) * 256.0f / 3.0f;
+    }
 
     /// <summary>The player's bounce, 0 dead to 15 elastic (UW.EXE 0x1cbb3, set_player_phys_params, PHYSICS.C).</summary>
     private const int PlayerBounce = 5;
@@ -1327,6 +1399,33 @@ public class PlayerObject : MonoBehaviour
     }
 
     /// <summary>
+    /// The player's head has met a ceiling on the way up: the rise ends there and he comes down at once, at a
+    /// third of the speed he had, with the thud of a landing (UW.EXE 0x2d223, do_zbounce, MOTION.C: the speed
+    /// turned back, a fifteenth of it kept bounce times, the rest an impact). It used to keep its speed, and the
+    /// player hung under the ceiling until gravity had used it up.
+    /// </summary>
+    /// <remarks>
+    /// The speed counted is at most the jump's, the fastest a player rises: a head hit thuds and never hurts.
+    /// </remarks>
+    private void StrikeCeiling()
+    {
+        int rebound = Mathf.Min(Mathf.RoundToInt(OriginalVz(yVelocity)), 611) / 15;
+        int impact = (rebound * (15 - PlayerBounce)) >> 8;
+        if (rebound * PlayerBounce != 0)
+        {
+            impact <<= 1;
+        }
+
+        yVelocity = -yVelocity * PlayerBounce / 15.0f;
+        // The original thuds at every such bounce, louder with the speed (do_zbounce's play_effect). Ours: at
+        // half the volume of a landing, and the landing that follows thuds too, however slow (the user, 27
+        // December 2026: the two are heard one after the other). The impact is 2 at most, under what hurts,
+        // so it is only heard.
+        PlayLandingSound(4.0f + 2.0f * impact, 0.5f);
+        ceilingStruck = true;
+    }
+
+    /// <summary>
     /// The player has run into a wall (fix 734): the original turns it into an impact as it does a landing.
     /// On the ground only a wall struck head-on counts, and only with the speed the player brought to it, so
     /// walking on against it is nothing; in the air any wall the player was moving into, once until he lands,
@@ -1368,7 +1467,10 @@ public class PlayerObject : MonoBehaviour
 
     private void NormalMovement()
     {
-        yVelocity -= gravity * Time.deltaTime;
+        yVelocity -= airGravity * Time.deltaTime;
+        // The height moves by the mean of the speed before and after, so a jump rises the same at every
+        // frame rate: three steps are 11 cm under its top.
+        float meanYVelocity = yVelocity + 0.5f * airGravity * Time.deltaTime;
 
         // Slow Fall does not lower the gravity: it holds the fall at a speed it never passes, and the run dies
         // away, as in the original (fix 735). Cast in the middle of a fall, it stops the fall at once.
@@ -1376,6 +1478,7 @@ public class PlayerObject : MonoBehaviour
         if (Magic.sMagic.IsSpellActive(Magic.ESpell.SlowFall) && airTime >= SlowFallGrace && yVelocity <= -SlowFallSpeed)
         {
             yVelocity = -SlowFallSpeed;
+            meanYVelocity = yVelocity;
             airSpeedScale *= Mathf.Pow(0.5f, SlowFallHalvingsPerSecond * Time.deltaTime);
             if (airSpeedScale * OriginalWalkSpeed < 21.0f)
             {
@@ -1440,9 +1543,9 @@ public class PlayerObject : MonoBehaviour
         {
             // In the air the speed of the take-off holds to the landing: the original reads no input then
             // (set_player_phys_params, PHYSICS.C, UW.EXE 0x1cbb3), so a swing does not shorten a jump (fix 290).
-            // But not the sprint's: a sprint jump flies at the walk, as on main, or it went too far (the user,
-            // 28 November 2026; the jump's length is fix 442's).
-            airMoveSpeed = wantsSprint ? moveSpeed / SprintMultiplier() : moveSpeed;
+            // The sprint's too: the sprint is the original's walk, and a jump from it lands where the
+            // original's does; a jump from our slower walk lands shorter (the user, 27 December 2026).
+            airMoveSpeed = moveSpeed;
             airSpeedScale = 1.0f;
             wallStruckInAir = false;
 
@@ -1459,7 +1562,7 @@ public class PlayerObject : MonoBehaviour
             {
                 // the frame the standing long jump leaves the ground: the jump's speed comes into force a frame after
                 // the key, and with no key held the line above would leave it straight up
-                cachedMoveDirection = longJumpFraction * transform.forward;
+                cachedMoveDirection = LongJumpDirection();
             }
             
             UpdateJumpIndicator(moveControl, moveSpeed);
@@ -1467,9 +1570,12 @@ public class PlayerObject : MonoBehaviour
         else
         {
             longJumpStarting = false;
-            moveSpeed = (leapMoveSpeed > 0.0f
-                ? leapMoveSpeed
-                : airMoveSpeed) * airSpeedScale;
+            moveSpeed = airMoveSpeed * airSpeedScale;
+            float held = cachedMoveDirection.magnitude * moveSpeed;
+            if (held > airSpeedCap)
+            {
+                moveSpeed *= airSpeedCap / held;
+            }
         }
 
         // The speed asked for, against the walking speed of the ground, the water or the lava: what the noise
@@ -1478,14 +1584,30 @@ public class PlayerObject : MonoBehaviour
         noiseSpeedFraction = horizontal.magnitude * moveSpeed / ModeWalkSpeed() * directionNoiseScale;
 
         float stepOffset = cachedCharacterController.stepOffset;
+        // One floor step on the ground; in a jump or a fall only AirStep, or the step would add to the rise.
+        float step = airTime > SlowFallGrace ? (leapFlight ? 0.0f : AirStep) : GroundStep;
         Vector3 walk = KeepOutOfCreatures(cachedMoveDirection * (moveSpeed * Time.deltaTime), out float stepLimit);
-        cachedCharacterController.stepOffset = Mathf.Min(stepOffset, stepLimit);
+        Vector3 ledgeFaceNormal = Vector3.zero;
+        if (airTime > SlowFallGrace)
+        {
+            walk = KeepOffHighLedges(walk, step, out ledgeFaceNormal);
+        }
+        cachedCharacterController.stepOffset = Mathf.Min(step, stepLimit);
         walkSpeedForPush = new Vector3(walk.x, 0.0f, walk.z).magnitude / Mathf.Max(Time.deltaTime, 0.0001f);
         bool groundedBeforeMove = cachedCharacterController.isGrounded;
         Vector3 arrivingVelocity = lastHorizontalVelocityFrame == Time.frameCount - 1 ? lastHorizontalVelocity : Vector3.zero;
         wallHitNormal = Vector3.zero;
-        cachedCharacterController.Move(walk + (Time.deltaTime * yVelocity) * Vector3.up);
+        cachedCharacterController.Move(walk + (Time.deltaTime * meanYVelocity) * Vector3.up);
         cachedCharacterController.stepOffset = stepOffset;
+        if (yVelocity > 0.0f && (cachedCharacterController.collisionFlags & CollisionFlags.Above) != 0)
+        {
+            StrikeCeiling();
+        }
+        if (wallHitNormal == Vector3.zero)
+        {
+            // a ledge's face the player was kept off is a wall he has met
+            wallHitNormal = ledgeFaceNormal;
+        }
         if (Time.deltaTime > 0.0f)
         {
             Vector3 moved = cachedCharacterController.velocity;
@@ -1547,7 +1669,7 @@ public class PlayerObject : MonoBehaviour
         if (Time.timeScale > 0.0f && !currentGrounded && wasGrounded)
         {
             // off the ground this frame: what it carried before this frame's gravity
-            fallStartDownSpeed = Mathf.Max(0.0f, -(yVelocity + gravity * Time.deltaTime));
+            fallStartDownSpeed = Mathf.Max(0.0f, -(yVelocity + airGravity * Time.deltaTime));
         }
         if (Time.timeScale > 0.0f && currentGrounded)
         {
@@ -1568,13 +1690,13 @@ public class PlayerObject : MonoBehaviour
                     // Only play landing sound if not in water: on it, under Water Walk, the splash
                     if (touchingWater && !isInWater)
                     {
-                        PlaySplash(fallSpeed * fallSpeed / (2.0f * gravity));
+                        PlaySplash(fallSpeed * fallSpeed / (2.0f * airGravity));
                     }
                     else if (!isInWater)
                     {
                         // Below threshold speed, use normal footstep instead of landing sound
                         const float landingSoundThreshold = 6.0f;
-                        if (impactSpeed >= landingSoundThreshold)
+                        if (impactSpeed >= landingSoundThreshold || ceilingStruck)
                         {
                             PlayLandingSound(impactVelocity);
                         }
@@ -1586,23 +1708,25 @@ public class PlayerObject : MonoBehaviour
                     else
                     {
                         // In water, the splash, louder with the fall
-                        PlaySplash(fallSpeed * fallSpeed / (2.0f * gravity));
+                        PlaySplash(fallSpeed * fallSpeed / (2.0f * airGravity));
                     }
                 }
                 timeBetweenSteps = 0.0f;
-
-                leapMoveSpeed = 0.0f;
 
                 // The fall's damage, as the original works it out (fix 54). Water stops a fall before any
                 // impact, with the splash, whether Water Walk holds the player up or not (fix 676); lava does
                 // not, and burns on its own clock above.
                 if (!touchingWater && yVelocity < 0.0f)
                 {
-                    TakeImpact(LandingImpact(Mathf.RoundToInt(fallSpeed * OriginalVzPerMetrePerSecond)));
+                    TakeImpact(LandingImpact(Mathf.RoundToInt(OriginalVz(fallSpeed))));
                 }
             }
             // push into ground to keep isGrounded accurate when walking down a slope
             yVelocity = -3.0f;
+            airGravity = gravity;
+            leapFlight = false;
+            ceilingStruck = false;
+            airSpeedCap = float.MaxValue;
             bool jumped = false;
             // still on the ground a frame after a standing long jump (a ceiling): it is over
             longJumpStarting = false;
@@ -1627,51 +1751,28 @@ public class PlayerObject : MonoBehaviour
                     // at half the top speed at once, the jump itself the same. On the move it is the ordinary jump,
                     // where the original does not jump at all: with Sprint on Shift, a sprint and a jump would fire it
                     // (the user's choice, 4 November 2026).
-                    cachedMoveDirection = longJumpFraction * transform.forward;
+                    cachedMoveDirection = LongJumpDirection();
                     longJumpStarting = true;
                 }
             }
             if (jumped)
             {
-                yVelocity = jumpVelocity;
+                yVelocity = HighFloorJumpShare() * JumpSpeed;
+                airGravity = JumpGravity;
+                // A choice, the user's of 27 December 2026: a jump from the walk flies no faster than the
+                // standing long jump, 2.2 tiles, the length made for going from one narrow platform to the
+                // next; at the walk's own speed it went 2.4 and overshot them, on the pad above all, which
+                // has no standing long jump. A jump from the sprint keeps the sprint.
+                airSpeedCap = wantsSprint ? float.MaxValue : longJumpFraction * SprintMultiplier() * groundSpeed;
                 if (Magic.sMagic.IsSpellActive(Magic.ESpell.Leap) && !overloaded)
                 {
-                    float speed = cachedMoveDirection.magnitude;
-                    bool foundCalculatedSpeed = false;
-                    if (speed > 0.1f)
-                    {
-                        // look for a wall directly in front
-                        Vector3 center = transform.position;
-                        Vector3 forward = cachedMoveDirection.normalized;
-                        int mask = LayerMasks.EnvironmentAndCeiling;
-                        if (Physics.Raycast(center, forward, out RaycastHit hit, 12.0f * speed, mask))
-                        {
-                            // now depending on the wall normal, find the tile on the other side
-                            Vector3 pos = hit.point - leapUpLipOvershoot * hit.normal;
-                            Tile tile = LevelLoader.GetTile(pos);
-                            if (tile.type != 0)
-                            {
-                                float tileY = tile.GetFloorY(pos.x, pos.z);
-                                if (tileY > pos.y)
-                                {
-                                    pos.y = tileY + cachedCharacterController.height / 2.0f;
-                                    if (pos.y < center.y + leapMaxHeight)
-                                    {
-                                        Vector3 launchVelocity = CalculateLeapUpVelocity(center, pos, leapUpApex);
-                                        cachedMoveDirection = launchVelocity;
-                                        cachedMoveDirection.y = 0.0f;
-                                        yVelocity = launchVelocity.y;
-                                        foundCalculatedSpeed = true;
-                                        leapMoveSpeed = Mathf.Sqrt(launchVelocity.x * launchVelocity.x + launchVelocity.z * launchVelocity.z);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (!foundCalculatedSpeed)
-                    {
-                        yVelocity = leapVelocity;
-                    }
+                    leapFlight = true;
+                    yVelocity *= LeapPace;
+                    airGravity = LeapGravity;
+                    // Nothing more: the remake used to aim a Leap at a ledge ahead and come down on it. Taken
+                    // out with the user on 27 December 2026: it read a moving platform at its resting height,
+                    // turned a Leap at a low platform into a hop, and is not needed to get onto a ledge, which
+                    // a jump now takes from any distance.
                 }
                 PlayJumpSound();
                 PlayFootstep(1.0f);
@@ -1701,12 +1802,61 @@ public class PlayerObject : MonoBehaviour
     }
 
     /// <summary>
-    /// How far above a creature's head the player's feet have to be before he passes over it.
+    /// How far above a creature's head the player's feet have to be before he passes over it. Set so that
+    /// the jump clears what the original's clears: there the plain jump passes over a mountainman and not
+    /// over a goblin, and Leap over everything up to an earth golem (the user under DOSBox, 27 December 2026).
+    /// With the bodies of CreatureBodies, under 1.59 m: worms, slugs, rats, spiders, lurkers, mountainmen.
     /// </summary>
-    private const float creatureClearance = 0.1f;
+    private const float creatureClearance = 0.55f;
 
     /// <summary>How close to a creature, beyond touching, the player counts as up against it.</summary>
     private const float touchMargin = 0.05f;
+
+    /// <summary>Half the height of the slab KeepOffHighLedges() probes with.</summary>
+    private const float LedgeProbeHalfHeight = 0.02f;
+
+    /// <summary>
+    /// In the air, trims a step of horizontal movement so that it does not carry the player onto a floor
+    /// whose top is more than <paramref name="margin"/> above his feet, and gives the face he was kept off.
+    /// </summary>
+    /// <remarks>
+    /// The capsule alone decides this badly: its round bottom rides up over an edge up to its radius above
+    /// the feet, so a Leap that rises 4.27 m got onto a ledge of 4.5 m, six floor steps, which the original's
+    /// Leap misses (the user, 27 December 2026, the dais on level 5). So what a jump gets onto is decided
+    /// here: a thin slab as wide as the body, margin above the feet, is cast along the step, and an upright
+    /// face it meets is a wall. Once the feet are within the margin of the top the slab passes over it and
+    /// the controller takes the rest.
+    /// </remarks>
+    private Vector3 KeepOffHighLedges(Vector3 step, float margin, out Vector3 faceNormal)
+    {
+        faceNormal = Vector3.zero;
+        Vector3 flat = new Vector3(step.x, 0.0f, step.z);
+        float length = flat.magnitude;
+        if (length < 0.0001f)
+        {
+            return step;
+        }
+
+        CharacterController body = cachedCharacterController;
+        Vector3 middle = transform.TransformPoint(body.center);
+        float feet = middle.y - 0.5f * body.height;
+        Vector3 slab = new Vector3(middle.x, feet + margin + LedgeProbeHalfHeight, middle.z);
+        Vector3 half = new Vector3(body.radius, LedgeProbeHalfHeight, body.radius);
+        if (Physics.BoxCast(slab, half, flat / length, out RaycastHit hit, Quaternion.identity,
+                length + body.skinWidth + touchMargin, LayerMasks.EnvironmentOnly, QueryTriggerInteraction.Ignore)
+            && Mathf.Abs(hit.normal.y) < 0.3f)
+        {
+            Vector3 normal = new Vector3(hit.normal.x, 0.0f, hit.normal.z).normalized;
+            float into = -Vector3.Dot(flat, normal);
+            if (into > 0.0f)
+            {
+                flat += into * normal;
+                faceNormal = normal;
+            }
+        }
+
+        return new Vector3(flat.x, step.y, flat.z);
+    }
 
     /// <summary>
     /// Trims a step of horizontal movement so that it does not carry the player into a creature,
@@ -1718,8 +1868,8 @@ public class PlayerObject : MonoBehaviour
     /// fight that is a way out of any corner. So the step is cut while the player's feet are below
     /// the top of a creature, plus creatureClearance, and let through once they are above it. How
     /// high a jump goes then decides what can be cleared: the plain jump lifts the feet about
-    /// 1.27 m, which clears a rat, a spider or a worm but not a dwarf, and Leap lifts them about
-    /// 3.26 m, which clears the rest. A player who lands on top of one can walk off it.
+    /// 2.14 m, which clears a rat, a spider, a worm or a mountainman but not a goblin, and Leap lifts
+    /// them about 4.27 m, which clears the rest. A player who lands on top of one can walk off it.
     ///
     /// The one exception is the Slasher of Veils. At 2.9 m Leap would still get over it, and the
     /// last fight of the game should not be won by jumping over the boss, so no jump clears it.
@@ -1729,8 +1879,8 @@ public class PlayerObject : MonoBehaviour
     /// and he can always move away from it.
     ///
     /// Cutting the step is not enough on its own, because sliding along a creature is touching it,
-    /// and the controller steps up onto whatever it touches that is less than stepOffset (0.68 m)
-    /// above its feet: 1.27 m of jump plus 0.68 m of step is above a man's head. So stepLimit
+    /// and the controller steps up onto whatever it touches that is less than its step
+    /// above its feet: the jump plus the step is above a man's head. So stepLimit
     /// is how high the controller may step while next to a creature: short of the top of the
     /// lowest one it is touching, and never more than it already had, so a stair beside a
     /// creature still climbs as long as the step is lower than the creature.
@@ -1747,8 +1897,10 @@ public class PlayerObject : MonoBehaviour
         // A little beyond the step, so that a creature the player is sliding along is still found.
         float reach = body.radius + body.skinWidth + flat.magnitude + touchMargin;
         Vector3 axis = (0.5f * body.height - body.radius) * Vector3.up;
-        int count = Physics.OverlapCapsuleNonAlloc(bodyMiddle - axis, bodyMiddle + axis, reach, cachedColliders,
-            1 << LayerMask.NameToLayer("Characters"));
+        // Down to creatureClearance under the feet: a creature the player is above, but not by enough, is
+        // still in his way, and a search around the body alone lost it once the feet were 0.2 m over its head.
+        int count = Physics.OverlapCapsuleNonAlloc(bodyMiddle - axis - creatureClearance * Vector3.up, bodyMiddle + axis,
+            reach, cachedColliders, 1 << LayerMask.NameToLayer("Characters"));
 
         for (int i = 0; i < count; i++)
         {
@@ -1836,28 +1988,6 @@ public class PlayerObject : MonoBehaviour
         // Against the forward flight of the spell in force, aside and back at the original's share.
         Vector3 horizontal = new Vector3(flightVelocity.x, 0.0f, flightVelocity.z);
         noiseSpeedFraction = horizontal.magnitude / forward * DirectionNoiseScale(moveControl);
-    }
-    
-    private Vector3 CalculateLeapUpVelocity(Vector3 startPoint, Vector3 targetPoint, float maxApex)
-    {
-        float g = -Physics.gravity.y;
-        
-        float apexHeight = Mathf.Max(startPoint.y, targetPoint.y) + maxApex;
-        
-        float riseHeight = apexHeight - startPoint.y;
-        float verticalVelocity = Mathf.Sqrt(2.0f * g * riseHeight);
-
-        // Calculate time to reach the apex and time to fall from apex to target.
-        float timeToApex = verticalVelocity / g;
-        float fallHeight = apexHeight - targetPoint.y;
-        float timeToFall = Mathf.Sqrt(2.0f * fallHeight / g);
-        float totalTime = timeToApex + timeToFall;
-        
-        Vector3 displacement = targetPoint - startPoint;
-        Vector3 launchVelocity = displacement / totalTime;
-        launchVelocity.y = verticalVelocity;
-
-        return launchVelocity;
     }
     
     /// <summary>
@@ -3108,10 +3238,13 @@ public class PlayerObject : MonoBehaviour
         previousYVelocity = 0.0f;
         cachedMoveDirection = Vector3.zero;
         flightVelocity = Vector3.zero;
-        leapMoveSpeed = 0.0f;
         airMoveSpeed = 0.0f;
         airSpeedScale = 1.0f;
         airTime = 0.0f;
+        airGravity = gravity;
+        leapFlight = false;
+        ceilingStruck = false;
+        airSpeedCap = float.MaxValue;
         fallStartDownSpeed = 0.0f;
         wallStruckInAir = false;
         lastHorizontalVelocityFrame = -1;
@@ -3148,6 +3281,8 @@ public class PlayerObject : MonoBehaviour
     {
         yVelocity = 0.0f;
         previousYVelocity = 0.0f;
+        airGravity = gravity;
+        leapFlight = false;
         wasGrounded = true;
         fallStartDownSpeed = 0.0f;
         lastHorizontalVelocityFrame = -1;

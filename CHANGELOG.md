@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The jump is the original's: it rises as high as your own head and, from a sprint, carries you almost four tiles, so a ledge three steps up can be jumped onto, and a mountainman can be jumped over but not a goblin. Leap doubles its height and no more: it reaches five steps and a half, not six, and no longer aims itself at a ledge ahead. On the highest floors the jump is lower, and a head that meets the ceiling comes straight down instead of hanging there. A step as high as one floor step is walked up without jumping.
+
 - A gazer slain over lava or water burns or sinks as the other flying creatures do, instead of lying dead on it. And a flying creature killed right beside you or against a wall falls to the floor instead of lying dead in the air.
 
 - On a screen larger than 1920x1080 the scroll that explains the Missile skill no longer hides its last line under the bottom roll, and in the inventory a name too long for one line is no longer cut at the top of the screen.
