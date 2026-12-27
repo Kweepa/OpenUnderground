@@ -38,6 +38,7 @@ This project is a wrapper for the well-known 1992 dungeon crawler by Blue Sky Pr
 
   - the levels, objects, conversations, music and cutscenes come from your own copy of the original game
   - its rules as they were: combat, experience, skills, magic, traps and how the creatures behave follow the original
+  - the jump is the original's as it played on the computers of its time: with Leap it reaches a ledge six steps up. Under DOSBox with `cycles=max` the original runs too fast and its jumps come out lower, so there that ledge is missed
   - modern conveniences can be turned off or on in the game menu, such as automatic Search, Traps and Track reports, sprinting, and items hidden in debris, if you prefer the original experience
 
 Every change is listed in the [CHANGELOG](CHANGELOG.md).
