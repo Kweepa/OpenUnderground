@@ -614,7 +614,7 @@ public class PlayerObject : MonoBehaviour
     /// <summary>
     /// Fly up and Fly down, the original's E and Q: 141 for Levitate and Fly alike (UW.EXE 0x1d1bc), a height moving
     /// by vz * dt / 2048 z units with dt in 1/256 s (full_move, MOTION.C, UW.EXE 0x2d56f), at 3/32 m a z unit:
-    /// 1.65 m a second.
+    /// 1.65 m a second. The top of the climb along the look too (Flight()).
     /// </summary>
     private const float FlyVerticalSpeed = 141.0f * 256.0f / 2048.0f * 3.0f / 32.0f;
 
@@ -1994,13 +1994,19 @@ public class PlayerObject : MonoBehaviour
         bool allowMove = controlsActive || (controlsDisabled & ~(EControlMask.Magic | EControlMask.Inventory)) == 0;
         bool usingKeyboardMove = false;
         Vector2 moveControl = allowMove ? ReadMoveVectorConsideringPanels(out usingKeyboardMove) : Vector2.zero;
-        // Along the camera, as the remake flies (the user's, 4 November 2026), at the original's Fly and Levitate
-        // forward, aside and back as on foot, the climb along the look included (fix 444). Speeds as shares of
-        // groundSpeed, the unit the move below multiplies by.
+        // Along the camera, as the remake flies (the user's, 4 November 2026): across at the original's Fly and
+        // Levitate forward, aside and back as on foot (fix 444). The original has no climb by the look, only its two
+        // keys: UW.EXE 0x1d1bc (do_player_input, PHYSICS.C). The climb along the look is ours, and its top is the
+        // user's choice (27 December 2026): the keys', FlyVerticalSpeed, for both spells, so that going forward
+        // looking straight up or down is the same as holding Fly up or Fly down. At the forward speed it was four
+        // times the keys' under Fly and little more than half under Levitate. Speeds as shares of groundSpeed, the
+        // unit the move below multiplies by.
         float forward = ModeForwardSpeed(Magic.sMagic.IsSpellActive(Magic.ESpell.Fly) ? EMoveMode.Fly : EMoveMode.Levitate)
             / groundSpeed;
-        Vector3 desiredFlightVelocity = forward
-            * RatedDirection(AsideRate, BackRate, moveControl, mainCamera.transform.right, mainCamera.transform.forward);
+        Vector3 lookDirection
+            = RatedDirection(AsideRate, BackRate, moveControl, mainCamera.transform.right, mainCamera.transform.forward);
+        Vector3 desiredFlightVelocity = new Vector3(forward * lookDirection.x,
+            FlyVerticalSpeed / groundSpeed * lookDirection.y, forward * lookDirection.z);
         // The slow walk flies slowly too, as the original's S does (the user's table of 28 November 2026).
         if (usingKeyboardMove && (WalkQuietlyModifierSlows() || PlayerInput.WalkSlowlyHeld()))
         {
@@ -2010,8 +2016,8 @@ public class PlayerObject : MonoBehaviour
         // FlyVerticalSpeed, whatever the look; both held, none.
         if (allowMove)
         {
-            bool up = GameActions.KeysWorld.FlyUp.IsPressed();
-            bool down = GameActions.KeysWorld.FlyDown.IsPressed();
+            bool up = FlyUpHeld();
+            bool down = FlyDownHeld();
             if (up || down)
             {
                 desiredFlightVelocity.y = FlyVerticalSpeed / groundSpeed * ((up ? 1.0f : 0.0f) - (down ? 1.0f : 0.0f));
@@ -2032,6 +2038,30 @@ public class PlayerObject : MonoBehaviour
         noiseSpeedFraction = horizontal.magnitude / forward * DirectionNoiseScale(moveControl);
     }
     
+    /// <summary>
+    /// Fly up held: its own key, or Jump, key or button, which has nothing to do in the air. Jump and Sprint are the
+    /// user's choice (27 December 2026): keys already under the fingers, and the pad had only the look to change
+    /// height. Jump's button is the panels' while they take the pad, as on foot.
+    /// </summary>
+    private static bool FlyUpHeld()
+    {
+        return GameActions.KeysWorld.FlyUp.IsPressed()
+            || GameActions.KeysWorld.Jump.IsPressed()
+            || (!PlayerPanelsTakeThePad() && GameActions.PadWorld.Jump.IsPressed());
+    }
+
+    /// <summary>
+    /// Fly down held: its own key, or Sprint, key or button, as Jump flies up (<see cref="FlyUpHeld"/>). The Sprint
+    /// key does not while it has another job: in a fight, where its key chooses a blow's stroke
+    /// (<see cref="InBattle"/>), and while it gives the mouse to the view over a panel or a readied spell.
+    /// </summary>
+    private bool FlyDownHeld()
+    {
+        return GameActions.KeysWorld.FlyDown.IsPressed()
+            || (GameActions.KeysWorld.Sprint.IsPressed() && !InBattle && !GameplayCursorPolicy.PanelMouseLook)
+            || GameActions.PadWorld.Sprint.IsPressed();
+    }
+
     /// <summary>
     /// The Track skill, made for you every few seconds: on a success, the creatures nearby and
     /// their direction.

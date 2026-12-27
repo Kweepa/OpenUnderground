@@ -81,11 +81,11 @@ public sealed class ControlsMap
         new KeyRow { Label = "Turn right", EntryId = "Keys.World/TurnRight" },
         new KeyRow { Label = "Move forward quietly", EntryId = "Keys.World/WalkSlowly", Note = "Hold: forward, slowly and quietly." },
         new KeyRow { Label = "Walk quietly modifier", EntryId = "Keys.World/WalkQuietly", Note = "Hold with a move key to walk slowly and quietly; not in a fight." },
-        new KeyRow { Label = "Sprint modifier", EntryId = "Keys.World/Sprint", Note = "Hold; forward only, and it uses stamina." },
-        new KeyRow { Label = "Jump", EntryId = "Keys.World/Jump" },
+        new KeyRow { Label = "Sprint modifier", EntryId = "Keys.World/Sprint", Note = "Hold; forward only, uses stamina. Flying, out of a fight: down." },
+        new KeyRow { Label = "Jump", EntryId = "Keys.World/Jump", Note = "With Fly or Levitate, hold to fly up." },
         new KeyRow { Label = "Standing long jump", EntryId = "Keys.World/LongJump", Note = "From standing, a leap forward; on the move, a jump." },
-        new KeyRow { Label = "Fly up", EntryId = "Keys.World/FlyUp", Note = "Hold, with Fly or Levitate." },
-        new KeyRow { Label = "Fly down", EntryId = "Keys.World/FlyDown", Note = "Hold, with Fly or Levitate." },
+        new KeyRow { Label = "Fly up", EntryId = "Keys.World/FlyUp", Note = "Hold, with Fly or Levitate. Jump does the same." },
+        new KeyRow { Label = "Fly down", EntryId = "Keys.World/FlyDown", Note = "Hold, with Fly or Levitate. So does Sprint, out of a fight." },
         new KeyRow { Header = "LOOKING" },
         new KeyRow { Label = "Look down", EntryId = "Keys.World/LookDown", Note = "A step a press, four at most; hold to repeat." },
         new KeyRow { Label = "Look ahead", EntryId = "Keys.World/LookAhead" },
@@ -1325,8 +1325,8 @@ public sealed class ControlsMap
             case EPadContext.Walking:
                 AddBound(lines, GameActions.PadWorld.Move, "Move");
                 AddBound(lines, GameActions.PadWorld.Look, "Look");
-                AddBound(lines, GameActions.PadWorld.Sprint, "Sprint");
-                AddBound(lines, GameActions.PadWorld.Jump, "Jump");
+                AddBound(lines, GameActions.PadWorld.Sprint, "Sprint (flying, hold: down)");
+                AddBound(lines, GameActions.PadWorld.Jump, "Jump (flying, hold: up)");
                 AddBound(lines, GameActions.PadWorld.LookAt, "Look at");
                 AddBound(lines, GameActions.PadWorld.Use, "Use or pick up");
                 AddBound(lines, GameActions.PadWorld.Cancel, "Cancel a charge or a spell, drop the item");

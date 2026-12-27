@@ -20,8 +20,8 @@ In the game, the CONTROLS tab of the game menu draws the same keys and buttons o
 |-|-|
 |Left stick|Move|
 |Right stick|Look|
-|Left stick click (L3)|Sprint (forward only; uses stamina)|
-|A|Jump|
+|Left stick click (L3)|Sprint (forward only; uses stamina). With Fly or Levitate, hold to fly down|
+|A|Jump. With Fly or Levitate, hold to fly up|
 
 *Automatic jumping* (in the game menu, under CONTROLS): running straight ahead at a gap or a deep drop jumps by itself at the edge. To step off instead, push the stick only partway or to one side.
 
@@ -188,7 +188,7 @@ time.
 |Ctrl (hold)|Walk slowly and quietly; not in a fight, where it is Attack modifier 1 (see below)|
 |Space|Jump|
 |Shift + Space|Standing long jump: from standing, a leap forward; on the move, a jump|
-|T / G (hold)|Fly up / down, with Fly or Levitate|
+|T / G (hold)|Fly up / down, with Fly or Levitate. Space and Left Shift do the same; Left Shift not in a fight, nor while it looks with the mouse|
 
 Turn left and right, move forward quietly and look down, ahead and up have no key unless you give them one: *Classic keys* puts them on A and D, S, and 1, 2 and 3, as in the original.
 
