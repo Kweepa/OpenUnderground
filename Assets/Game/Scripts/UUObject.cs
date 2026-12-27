@@ -1593,6 +1593,21 @@ public class UUObject : LevelObject
     }
 
     /// <summary>
+    /// How much bigger than the model that is drawn an object's collider is, for the types whose collider is
+    /// made from their mesh (LevelLoader.CreateObjectOfType()). The large boulder (type 340, MediumBoulder
+    /// here) is the one a trap drops behind the player in a corridor one tile wide, to close the way back, and
+    /// in the original nothing passes it: a jump on that floor rises 7 units against the boulder's 15, and a
+    /// body in the air is stopped by an object it overlaps (UW.EXE 0x1d1bc (do_player_input, PHYSICS.C),
+    /// 0x2d7e9 (get_pcoll, MOTION.C)). Our model is uneven, and on its low side a jump got onto it and past:
+    /// a tenth more, about its bottom, closes the corridor (the user's tests and choice, 27 December 2026:
+    /// the shape alone, not the model, which stays as it looks).
+    /// </summary>
+    public static float ColliderScale(EObjectType type)
+    {
+        return type == EObjectType.MediumBoulder ? 1.1f : 1.0f;
+    }
+
+    /// <summary>
     /// The kilograms in a stone, for the bodies' masses only: COMOBJ.DAT weighs every type in tenths of one.
     /// Not the imperial 6.35 kg, which made a dagger weigh 5 kg; the user's scale of 1 December 2026.
     /// </summary>

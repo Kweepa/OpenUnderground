@@ -219,7 +219,19 @@ public class LevelLoader : MonoBehaviour
                     if (oo.layer != LayerMask.NameToLayer("Ignore Raycast")
                         && (existingCollider == null || !existingCollider.enabled))
                     {
-                        MeshCollider meshCollider = objMeshFilter.gameObject.AddComponent<MeshCollider>();
+                        // on the model, or for a type whose shape is bigger than what is drawn on a child of it
+                        // scaled about the model's own origin (UUObject.ColliderScale())
+                        GameObject colliderHolder = objMeshFilter.gameObject;
+                        float colliderScale = UUObject.ColliderScale(type);
+                        if (!Mathf.Approximately(colliderScale, 1.0f))
+                        {
+                            colliderHolder = new GameObject("Collider");
+                            colliderHolder.layer = objMeshFilter.gameObject.layer;
+                            colliderHolder.transform.SetParent(objMeshFilter.transform, false);
+                            colliderHolder.transform.localScale = colliderScale * Vector3.one;
+                        }
+
+                        MeshCollider meshCollider = colliderHolder.AddComponent<MeshCollider>();
                         meshCollider.convex = true;
                         meshCollider.cookingOptions = MeshColliderCookingOptions.EnableMeshCleaning
                             | MeshColliderCookingOptions.WeldColocatedVertices | MeshColliderCookingOptions.CookForFasterSimulation;
