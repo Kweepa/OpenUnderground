@@ -116,7 +116,10 @@ public class FlickerLight : MonoBehaviour
     // How soft the edges of its shadows are: the radius of what burns, in metres. The nearer to the light a thing is, the
     // wider the edge of its shadow, as with a real flame; 0 makes them sharp. Bigger than a torch's flame, so
     // that the shadow of a corner the player walks past does not sweep over the room as a hard line.
-    private const float ShadowSoftness = 0.15f;
+    // 0.15 as Kweepa wrote it, kept for his own shadow, the kind Fine of Avatar's light shadows; half as much again for
+    // the kind Soft, by the user's eye, 27 December 2026, with a key that widened and narrowed the edges as he played.
+    private const float ShadowSoftness = 0.225f;
+    private const float ShadowSoftnessAsWritten = 0.15f;
 
     /// <summary>
     /// The smoothness of the materials of walls and doors, by which the shader tells them from the rest: a whole number
@@ -366,7 +369,8 @@ public class FlickerLight : MonoBehaviour
         light.color = source.tint;
         Shader.SetGlobalVector(playerLightId, new Vector4(reach.bright, flat, 1.0f / (black - flat), light.range));
         Shader.SetGlobalFloat(playerLightWallsId, 1.0f / (blackWalls - flat));
-        Shader.SetGlobalFloat(playerLightSizeId, ShadowSoftness);
+        Shader.SetGlobalFloat(playerLightSizeId,
+            DynamicLights.AvatarShadows == DynamicLights.EShadowKind.Fine ? ShadowSoftnessAsWritten : ShadowSoftness);
         SetPool(source);
         Shader.SetGlobalVector(playerLightTintId, new Vector4(source.tint.r, source.tint.g, source.tint.b, source.colour));
         Shader.SetGlobalVector(playerLightShadeId, new Vector4(AngleShading, reach.gain, Softness, FullSheen * reach.sheen));
