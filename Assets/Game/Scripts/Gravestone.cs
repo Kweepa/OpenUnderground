@@ -107,6 +107,8 @@ public class Gravestone : UUObject
                 // rotate 180, so it points out of the room it's in
                 transform.rotation = Quaternion.AngleAxis(180.0f, Vector3.up) * transform.rotation;
             }
+
+            SetItemsIntoStone();
         }
 
         if (LevelLoader.sLevelLoader.loadedLevel == 4)
@@ -120,6 +122,54 @@ public class Gravestone : UUObject
     }
     
     
+    /// <summary>How high on the stone's face an item is set, in metres: near its top, 1 m.</summary>
+    private const float SetHeight = 0.85f;
+
+    /// <summary>
+    /// The face of the slab, above its plinth, from the stone's middle, in the model's own measure
+    /// (357_gravestone.fbx: the slab is 0.25 m thick, the plinth 0.30).
+    /// </summary>
+    private const float FaceDepth = 0.125f;
+
+    /// <summary>
+    /// An item the level data puts at the stone's own spot, above the floor, is set into the stone's face near
+    /// its top and held there until it is taken: the ruby and the emerald of the two graves of level 7 (tiles
+    /// 17,34 and 17,35). In the original they are drawn over the stone, where they look set in it. Here an item
+    /// is a body and the stone a collider, so they were thrown out of it when the level was built and landed
+    /// anywhere (the user, 27 December 2026). The item stands on the face by its base with its middle on the
+    /// face, so half of it is in the stone (his measure, tried in play). Called once the stone has its side, on
+    /// a level built from the data; a save keeps the item where it is (UUObject.heldInPlace).
+    /// </summary>
+    private void SetItemsIntoStone()
+    {
+        if (initialTile == null)
+        {
+            return;
+        }
+
+        Vector3 onFace = transform.TransformPoint(new Vector3(0.0f, SetHeight, FaceDepth));
+        UUObject item = LevelLoader.GetObj(initialTile.firstObject);
+        for (int guard = 0; item != null && guard < 64; ++guard)
+        {
+            UUObject next = item.chainIndex > 0 ? LevelLoader.GetObj(item.chainIndex) : null;
+            bool onTheStone = item != this && !item.isStatic && item.isPortable && item.x == x && item.y == y && item.z > z;
+            Rigidbody body = onTheStone ? item.GetComponentInChildren<Rigidbody>() : null;
+            MeshFilter model = onTheStone ? item.GetComponentInChildren<MeshFilter>() : null;
+            if (body != null && model != null && model.sharedMesh != null)
+            {
+                body.linearVelocity = Vector3.zero;
+                body.angularVelocity = Vector3.zero;
+                body.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                body.isKinematic = true;
+                item.heldInPlace = true;
+                item.transform.SetPositionAndRotation(onFace, Quaternion.FromToRotation(Vector3.up, transform.forward));
+                // then the middle of its model onto that point
+                item.transform.position += onFace - model.transform.TransformPoint(model.sharedMesh.bounds.center);
+            }
+            item = next;
+        }
+    }
+
     private IEnumerator StartGaramonWandering(Critter garamon)
     {
         yield return new WaitForSeconds(1.0f);
