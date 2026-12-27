@@ -1,7 +1,8 @@
-// Unity's built-in Internal-DeferredShading (copyright (c) 2016 Unity Technologies, MIT license), with one change:
+// Unity's built-in Internal-DeferredShading (copyright (c) 2016 Unity Technologies, MIT license), with two changes:
 // the player's own light fades as the original's does, in a straight line to black, and never takes a surface above
-// the colour of its texture. Every other light is Unity's own. FlickerLight sets the values and explains them;
-// ProjectSettings/GraphicsSettings.asset names this shader in place of the built-in one.
+// the colour of its texture; and its shadows have wide soft edges. Every other light is Unity's own. FlickerLight
+// sets the values and explains them; ProjectSettings/GraphicsSettings.asset names this shader in place of the
+// built-in one.
 
 Shader "Hidden/Game/DeferredShadingPlayerLight" {
 Properties {
@@ -57,10 +58,123 @@ float _PlayerLightWalls;
 float4 _PlayerLightPool;
 // rgb: the colour of the light; a: how much of the colours is seen, 0 only greys
 float4 _PlayerLightTint;
+// the radius of what burns, in metres, by which its shadows are soft
+float _PlayerLightSize;
 
 bool IsPlayerLight ()
 {
     return abs (_LightPos.w * _PlayerLight.w * _PlayerLight.w - 1.0) < 1e-4;
+}
+
+#if defined (SHADOWS_CUBE) && defined (SHADOWS_CUBE_IN_DEPTH_TEX)
+// The depths in the shadow map can be read as well as compared with, except on OpenGL, whose samplers do one or the other
+#if (defined (SHADER_API_D3D11) || (defined (UNITY_COMPILER_HLSLCC) && defined (SHADOWS_NATIVE))) && !defined (SHADER_API_GLCORE) && !defined (SHADER_API_GLES3)
+#define PLAYER_SHADOW_READ_DEPTH
+SamplerState sampler_PointClamp;
+#endif
+
+#define PLAYER_SHADOW_SEARCH 16
+#define PLAYER_SHADOW_SAMPLES 24
+// The narrowest and the widest the edge of a shadow is to each side, as seen from the light, in radians
+#define PLAYER_SHADOW_NARROW 0.006
+#define PLAYER_SHADOW_WIDE 0.25
+
+// How far along the ray through this sample the surface is. The samples are laid on the plane of the surface where that
+// is nearer than the point being lit: compared at the point's own distance, a floor would shadow itself.
+float PlayerShadowSurface (float3 ray, float3 normal, float facing, float dist)
+{
+    return dist * (facing < 0.0 ? clamp (facing / min (dot (ray, normal), -1e-4), 0.2, 1.0) : 1.0);
+}
+
+// Unity's point light shadows blur by a few millimetres whatever the distance. These are as soft as those of a light of
+// some size: sharp where a thing touches what it shadows, and the wider the nearer it is to the light, so that a corner
+// the player walks past sweeps no hard line over the room (percentage-closer soft shadows).
+half PlayerShadow (float3 fromLight, float3 normal, float2 uv)
+{
+    float dist = max (length (fromLight), 1e-4);
+    float3 dir = fromLight / dist;
+    float3 side = normalize (cross (dir, abs (dir.y) < 0.9 ? float3 (0, 1, 0) : float3 (1, 0, 0)));
+    float3 up = cross (side, dir);
+    float facing = dot (dir, normal);
+
+    // each pixel turns the samples by its own angle: a fine grain in place of bands
+    float2 pixel = floor (uv * _ScreenParams.xy);
+    float turn = 6.2831853 * frac (52.9829189 * frac (dot (pixel, float2 (0.06711056, 0.00583715))));
+    int i;
+
+    #if defined (PLAYER_SHADOW_READ_DEPTH)
+    // how far from the light what stands in its way is, on average
+    float found = 0.0;
+    float total = 0.0;
+    UNITY_UNROLL
+    for (i = 0; i < PLAYER_SHADOW_SEARCH; ++i)
+    {
+        // closer together towards the middle, where the narrow edges are, and one in the middle itself
+        float away = PLAYER_SHADOW_WIDE * pow (i / (PLAYER_SHADOW_SEARCH - 1.0), 1.5);
+        float s, c;
+        sincos (i * 2.3999632 + turn, s, c);
+        float3 ray = dir + (side * c + up * s) * away;
+        float3 a = abs (ray);
+        float axis = max (a.x, max (a.y, a.z));
+        float surface = PlayerShadowSurface (ray, normal, facing, dist);
+        float depth = _ShadowMapTexture.SampleLevel (sampler_PointClamp, ray, 0).r;
+        #if defined (UNITY_REVERSED_Z)
+        depth = 1.0 - depth;
+        #endif
+        float blocker = _LightProjectionParams.y / (depth + _LightProjectionParams.x) / axis;
+        // it counts if it is in front of the surface, and so near the ray that it hides a part of the light
+        float hides = _PlayerLightSize * (surface - blocker) / (blocker * surface);
+        if (blocker < (surface - _LightProjectionParams.z / axis) * _LightProjectionParams.w
+            && away <= max (hides, PLAYER_SHADOW_NARROW * 2.0))
+        {
+            found += blocker;
+            total += 1.0;
+        }
+    }
+    float blockedAt = found / max (total, 1.0);
+    #else
+    float total = 1.0;
+    float blockedAt = dist * 0.4;
+    #endif
+
+    // most of what is seen is lit whole, and needs no more
+    float lit = 1.0;
+    UNITY_BRANCH
+    if (total > 0.0)
+    {
+        float wide = clamp (_PlayerLightSize * (dist - blockedAt) / (blockedAt * dist), PLAYER_SHADOW_NARROW, PLAYER_SHADOW_WIDE);
+        lit = 0.0;
+        UNITY_UNROLL
+        for (i = 0; i < PLAYER_SHADOW_SAMPLES; ++i)
+        {
+            float s, c;
+            sincos (i * 2.3999632 + turn, s, c);
+            float3 ray = dir + (side * c + up * s) * (wide * sqrt ((i + 0.5) / PLAYER_SHADOW_SAMPLES));
+            float3 a = abs (ray);
+            float axis = max (a.x, max (a.y, a.z));
+            // from here as Unity's UnitySampleShadowmap
+            float depth = max (0.00001, PlayerShadowSurface (ray, normal, facing, dist) * axis - _LightProjectionParams.z);
+            depth = _LightProjectionParams.y / (depth * _LightProjectionParams.w) - _LightProjectionParams.x;
+            #if defined (UNITY_REVERSED_Z)
+            depth = 1.0 - depth;
+            #endif
+            lit += UNITY_SAMPLE_TEXCUBE_SHADOW (_ShadowMapTexture, float4 (ray, depth));
+        }
+        // eased at both ends, where a seam would show if the search missed the first sliver of what is in the way
+        lit = smoothstep (0.0, 1.0, lit / PLAYER_SHADOW_SAMPLES);
+    }
+    return lerp (_LightShadowData.r, 1.0, lit);
+}
+#endif
+
+half PlayerLightShadow (float3 fromLight, float3 normal, float2 uv, float fadeDist)
+{
+    #if defined (SHADOWS_CUBE) && defined (SHADOWS_CUBE_IN_DEPTH_TEX)
+    return UnityMixRealtimeAndBakedShadows (PlayerShadow (fromLight, normal, uv), UnityDeferredSampleShadowMask (uv),
+        UnityComputeShadowFade (fadeDist));
+    #else
+    return UnityDeferredComputeShadow (fromLight, fadeDist, uv);
+    #endif
 }
 
 half4 PlayerLight (UnityStandardData data, UnityLight light, float3 wpos, float2 uv, float fadeDist)
@@ -82,7 +196,7 @@ half4 PlayerLight (UnityStandardData data, UnityLight light, float3 wpos, float2
     half edge = smoothstep (0.0, 0.15, 1.0 - sqrt (squared) * _PlayerLightPool.z);
     half pool = 1.0 + _PlayerLightPool.x * edge * (0.4 + 0.6 * facing) / (1.0 + squared * _PlayerLightPool.y);
     // half as dark as Unity's: the player had two lights, and the one at his feet cast none and lit the other's shadows
-    half shadow = 0.5 + 0.5 * UnityDeferredComputeShadow (fromLight, fadeDist, uv);
+    half shadow = 0.5 + 0.5 * PlayerLightShadow (fromLight, data.normalWorld, uv, fadeDist);
 
     // the texture's own colour, from what the Standard shader leaves of it: the diffuse part, and a metal's specular
     half3 plain = unity_ColorSpaceDielectricSpec.rgb;
