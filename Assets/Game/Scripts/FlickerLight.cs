@@ -113,6 +113,11 @@ public class FlickerLight : MonoBehaviour
     // models here look like cut-outs: the user's choice on screenshots at 0, 25, 50 and 100%, 22 December 2026.
     private const float AngleShading = 0.35f;
 
+    // How soft the edges of its shadows are: the radius of what burns, in metres. The nearer to the light a thing is, the
+    // wider the edge of its shadow, as with a real flame; 0 makes them sharp. Bigger than a torch's flame, so
+    // that the shadow of a corner the player walks past does not sweep over the room as a hard line.
+    private const float ShadowSoftness = 0.15f;
+
     /// <summary>
     /// The smoothness of the materials of walls and doors, by which the shader tells them from the rest: a whole number
     /// of 255ths, as the smoothness is kept while drawing, and too little to be seen.
@@ -133,6 +138,7 @@ public class FlickerLight : MonoBehaviour
     private static readonly int playerLightPoolId = Shader.PropertyToID("_PlayerLightPool");
     private static readonly int playerLightTintId = Shader.PropertyToID("_PlayerLightTint");
     private static readonly int playerLightShadeId = Shader.PropertyToID("_PlayerLightShade");
+    private static readonly int playerLightSizeId = Shader.PropertyToID("_PlayerLightSize");
 
     private Light cachedLight;
     private float timeToNextFlicker;
@@ -360,6 +366,7 @@ public class FlickerLight : MonoBehaviour
         light.color = source.tint;
         Shader.SetGlobalVector(playerLightId, new Vector4(reach.bright, flat, 1.0f / (black - flat), light.range));
         Shader.SetGlobalFloat(playerLightWallsId, 1.0f / (blackWalls - flat));
+        Shader.SetGlobalFloat(playerLightSizeId, ShadowSoftness);
         SetPool(source);
         Shader.SetGlobalVector(playerLightTintId, new Vector4(source.tint.r, source.tint.g, source.tint.b, source.colour));
         Shader.SetGlobalVector(playerLightShadeId, new Vector4(AngleShading, reach.gain, Softness, FullSheen * reach.sheen));
