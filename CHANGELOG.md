@@ -2,6 +2,8 @@
 
 ## Next release
 
+- On level 4 a ring that lay in the open beside a large boulder is half hidden behind the smaller boulder next to it, as in the original; that large boulder rests on the floor instead of standing on a bunch of grass; and the pile of skulls nearby stays a pile instead of rolling apart.
+
 - The large boulder that falls behind you in a narrow corridor closes it, as in the original: it could be jumped onto on its low side and passed. And it is heard as it falls.
 
 - The jump is the original's: it rises as high as your own head and, from a sprint, carries you almost four tiles, so a ledge three steps and a half up can be jumped onto, and a mountainman can be jumped over but not a goblin. Leap doubles its height and a little more, as the original did on the machines of its time: it reaches a ledge six steps up, and no longer aims itself at a ledge ahead. On the highest floors the jump is lower, and a head that meets the ceiling comes straight down instead of hanging there. A step as high as one floor step is walked up without jumping.
