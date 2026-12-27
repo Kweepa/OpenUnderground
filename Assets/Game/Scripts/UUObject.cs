@@ -43,6 +43,9 @@ public class UUObjectSaveData : LevelObjectSaveData
     public bool useGravity;
     // An item put down upright keeps its rotation frozen (ObjectPlacement.Settle()); false in older saves.
     public bool rotationFrozen;
+    // An item set into something keeps still, out of the physics, until it is taken (UUObject.heldInPlace); false
+    // in older saves.
+    public bool heldInPlace;
 }
 
 public enum EAction
@@ -100,6 +103,13 @@ public class UUObject : LevelObject
     /// body goes as soon as it settles, so nothing knocks it about. Made again at every load.
     /// </summary>
     [System.NonSerialized] public bool fixWhenAtRest;
+
+    /// <summary>
+    /// The item is set into something and held there, its body kinematic, until it is taken: a gem in a
+    /// gravestone (Gravestone.SetItemsIntoStone()). A throw or a putting down gives the body back to the physics,
+    /// and from then on this says nothing: it counts only while the body is kinematic.
+    /// </summary>
+    [System.NonSerialized] public bool heldInPlace;
     private float stillSeconds;
     private int lastPushFrame = -1;
     private int lastPusherId;
@@ -2669,6 +2679,7 @@ public class UUObject : LevelObject
                 WorldTime.OwnMotion(rb, out uuData.velocity, out uuData.angularVelocity);
                 uuData.useGravity = rb.useGravity;
                 uuData.rotationFrozen = rb.constraints == RigidbodyConstraints.FreezeRotation;
+                uuData.heldInPlace = heldInPlace && rb.isKinematic;
             }
         }
     }
@@ -2732,6 +2743,13 @@ public class UUObject : LevelObject
                     if (uuData.rotationFrozen)
                     {
                         rb.constraints = RigidbodyConstraints.FreezeRotation;
+                    }
+                    if (uuData.heldInPlace)
+                    {
+                        // after the speeds above, which a kinematic body does not take
+                        heldInPlace = true;
+                        rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                        rb.isKinematic = true;
                     }
                 }
             }

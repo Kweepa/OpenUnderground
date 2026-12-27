@@ -2,6 +2,8 @@
 
 ## Next release
 
+- On level 7 the gems of two graves are set in their gravestones, near the top, as the original shows them, instead of lying wherever they fell.
+
 - On level 4 a ring that lay in the open beside a large boulder is half hidden behind the smaller boulder next to it, as in the original; that large boulder rests on the floor instead of standing on a bunch of grass; and the pile of skulls nearby stays a pile instead of rolling apart.
 
 - The large boulder that falls behind you in a narrow corridor closes it, as in the original: it could be jumped onto on its low side and passed. And it is heard as it falls.
