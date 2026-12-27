@@ -839,6 +839,14 @@ public class Trap : UUObject
             gameObject.SetActive(false);
         }
 
+        // A large boulder a trap makes is the one that closes a corridor behind the player (level 7), with the
+        // words "You hear rocks falling behind you!": so it is heard, at its place, with the sound of a boulder
+        // breaking. Ours, the user's choice of 27 December 2026: the original prints the words and plays nothing.
+        if (newObject is Boulder fallen && fallen.type is EObjectType.LargeBoulder or EObjectType.MediumBoulder)
+        {
+            Utils.PlayClip(fallen.breakSound, fallen.transform.position);
+        }
+
         Debug.Log($"Trap creating object {name}", this);
         Debug.Log($"-> New object {newObject.name}.", newObject);
 

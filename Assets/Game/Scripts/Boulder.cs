@@ -14,7 +14,7 @@ public class Boulder : UUObject
     {
         Utils.PlayClip(breakSound, transform.position);
 
-        LevelLoader.worldObj.Remove(this);
+        // out of the way of its own pieces at once; destroyed below, when they are placed around it
         this.gameObject.SetActive(false);
         ParticleSpawner.SpawnParticle(EParticleType.RockBreak, cachedRenderer.bounds.center);
 
@@ -37,5 +37,9 @@ public class Boulder : UUObject
 
             PositionPossessedObject(obj, radius);
         }
+
+        // gone for good: switched off alone it stayed in the scene, out of every list, and one of the level's
+        // data kept its place in the level's index
+        Utils.DestroyItem(this);
     }
 }
