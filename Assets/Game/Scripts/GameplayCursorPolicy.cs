@@ -115,6 +115,9 @@ public static class GameplayCursorPolicy
     /// <summary>True while left Shift holds the cursor locked over the panels or a primed spell.</summary>
     private static bool panelMouseLook;
 
+    /// <summary>Whether the Look with the mouse key is giving the mouse to the view, over a panel or a readied spell.</summary>
+    public static bool PanelMouseLook => panelMouseLook;
+
     /// <summary>The pointer was put on the crosshair last frame, when the Shift lock ended: once more.</summary>
     private static bool warpPointerAgain;
 }

@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Flying or levitating, Jump held flies up and Sprint held flies down, on the keyboard and on the pad, which had only the look to change height. And looking up or down as you move climbs and descends at the pace of those keys, whatever the spell: under Fly the look climbed four times faster than Fly up, under Levitate slower.
+
 - On level 7 the gems of two graves are set in their gravestones, near the top, as the original shows them, instead of lying wherever they fell.
 
 - On level 4 a ring that lay in the open beside a large boulder is half hidden behind the smaller boulder next to it, as in the original; that large boulder rests on the floor instead of standing on a bunch of grass; and the pile of skulls nearby stays a pile instead of rolling apart.
