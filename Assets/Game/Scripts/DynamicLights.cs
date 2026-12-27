@@ -5,8 +5,9 @@ using UnityEngine.Rendering;
 /// <summary>
 /// The lights the world gives off besides the player's own: the light a human carries (CarriedLight), the
 /// torches on the walls beside banners and standards (orbs beside the seers' standards), and the faint glow of
-/// the glowing rocks. It flickers the flames and decides which lights cast shadows, as OPTIONS, DISPLAY, Shadows
-/// says: none; the player's own light only; or all of them within ten tiles of him.
+/// the glowing rocks. It flickers the flames and decides which lights cast shadows and of which kind, as the two
+/// settings of OPTIONS, DISPLAY say: Avatar's light shadows for the player's own light, Other lights' shadows for
+/// all the others within ten tiles of him.
 /// </summary>
 /// <remarks>
 /// Ours, asked by the user on 13 December 2026 (mod 2310): the original lights the scene from the player's light
@@ -16,27 +17,59 @@ using UnityEngine.Rendering;
 /// </remarks>
 public class DynamicLights : MonoBehaviour
 {
-    /// <summary>Which lights cast shadows: the setting Shadows (DISPLAY).</summary>
-    public enum EShadows
+    /// <summary>
+    /// The kinds of shadow a light casts, least to most work for the graphics card. Two settings hold one each (the
+    /// user, 28 December 2026, in place of the one setting Off, Your light, All): what suits the player's one light is
+    /// too dear for lights that may be many, so each has its own three kinds besides Off. Measured on his GTX 1070 Ti at
+    /// 2560 x 1440 over five rounds of the battery's lights suite, 27 December 2026.
+    /// </summary>
+    public enum EShadowKind
     {
         Off,
-        Player,     // the player's own light only
-        All
+        Sharp,
+        Soft,
+        Fine
     }
 
-    public const string ShadowsKey = "Options_Shadows";
-    public const EShadows DefaultShadows = EShadows.All;
-    public static readonly string[] ShadowsNames = { "Off", "Your light", "All" };
+    // The player's light: Sharp, the shader's OtherShadow() with the narrow edge; Soft, SearchShadow(), Kweepa's made
+    // lighter; Fine, Kweepa's PlayerShadow() as he wrote it, a quarter to almost a half of the frames.
+    // The other lights: Sharp and Soft, OtherShadow() with the narrow edge and with the wide one; Fine, SearchShadow(),
+    // which cost a fifth to two fifths of the frames among four wall torches. Kweepa's own, tried on them, cost up to
+    // four fifths, and is not offered.
+    public const string AvatarShadowsKey = "Options_AvatarShadows";
+    public const string OtherShadowsKey = "Options_OtherShadows";
+    // The player's light starts at Soft, and the other lights at Off (the user, 28 December 2026): on his GTX 1070 Ti
+    // at 2560 x 1440 the player's shadow takes 2 to 7% of the frames and all at Soft up to 35%. A test at the first
+    // start that would have set both by the frame rate was dropped: under a driver's V-Sync or frame limit it would
+    // measure the limit.
+    // The same on every system. On the one Linux PC measured, an Intel HD Graphics 530 at 1024 x 768, the player's
+    // shadow alone took 16 to 33% of the frames, on OpenGL and on Vulkan alike, and both at Off there was tried for a
+    // morning; he took it back, that card being slower than the machines the Linux version is meant for. On a card
+    // like it most of a shadow is the drawing of its map, which every kind pays: the settings are its cure.
+    public const EShadowKind DefaultAvatarShadows = EShadowKind.Soft;
+    public const EShadowKind DefaultOtherShadows = EShadowKind.Off;
+    public static readonly string[] ShadowKindNames = { "Off", "Sharp", "Soft", "Fine" };
+
+    /// <summary>The kind of shadow of the player's own light: the setting Avatar's light shadows (DISPLAY).</summary>
+    public static EShadowKind AvatarShadows => ReadKind(AvatarShadowsKey, DefaultAvatarShadows);
+
+    /// <summary>The kind of shadow of the other lights: the setting Other lights' shadows (DISPLAY).</summary>
+    public static EShadowKind OtherShadows => ReadKind(OtherShadowsKey, DefaultOtherShadows);
+
+    // New keys, and the old one, Options_Shadows, is not read: every player starts from the new defaults (the user).
+    private static EShadowKind ReadKind(string key, EShadowKind byDefault)
+    {
+        return (EShadowKind)Mathf.Clamp(PlayerPrefs.GetInt(key, (int)byDefault), 0, ShadowKindNames.Length - 1);
+    }
+
+    /// <summary>The name of a kind as the two settings write it beside their sliders.</summary>
+    public static string ShadowKindName(float value)
+    {
+        return ShadowKindNames[Mathf.Clamp(Mathf.RoundToInt(value), 0, ShadowKindNames.Length - 1)];
+    }
 
     /// <summary>
-    /// The setting, a place in <see cref="ShadowsNames"/>. A setting of three values rather than the reach in tiles the
-    /// first builds had (the user, 13 December 2026): on a weaker machine, a Steam Deck say, they can be turned off, or
-    /// kept for the player's light alone, which costs one light; how far is no choice a player needs to make.
-    /// </summary>
-    public static EShadows Shadows => (EShadows)Mathf.Clamp(PlayerPrefs.GetInt(ShadowsKey, (int)DefaultShadows), 0, 2);
-
-    /// <summary>
-    /// How near the player a light casts shadows at All, in tiles. Ten: the frame rate measured on the user's PC
+    /// How near the player another light casts shadows, in tiles. Ten: the frame rate measured on the user's PC
     /// (SELFTEST.md, the lights suite) lost 1-3% at 10 tiles except where a crowd of lit humans stood round him.
     /// </summary>
     private const int ShadowReachTiles = 10;
@@ -108,6 +141,51 @@ public class DynamicLights : MonoBehaviour
         light.shadowNearPlane = 0.2f;
     }
 
+    /// <summary>
+    /// The shape of these lights' shadows, the shader's OtherShadow(). Unity's own four samples are about a centimetre
+    /// apart, a hard line beside the player's light, whose shadows have had wide soft edges since Kweepa's shader of
+    /// 26 December 2026. Ours, the user's choices of 27 December 2026: an edge softer than Unity's, wider the farther
+    /// from the light, and a shadow that fades with that distance until it is gone, as the light itself does. Nothing
+    /// looks for what casts the shadow, as the player's light does: every such light on the screen would pay for it.
+    /// </summary>
+    private const float ShadowEdge = 0.06f;         // how wide the edge is to each side at the light, in metres
+    private const float ShadowEdgeGrowth = 0.04f;   // how much wider for each metre from the light
+    private const float ShadowWholeTo = 0.25f;      // how far from the light a shadow is whole, a share of its range
+    private const float ShadowGoneAt = 0.7f;        // and the share at which it is gone
+    private const float SharpEdges = 0.5f;          // what the two edge numbers are multiplied by for the kind Sharp
+
+    // The radius of what burns for the other lights at Fine, in metres: the player's own (FlickerLight.ShadowSoftness).
+    private const float OtherLightSize = 0.225f;
+
+    private static readonly int shadowShapeId = Shader.PropertyToID("_OtherShadowShape");
+    private static readonly int playerShapeId = Shader.PropertyToID("_PlayerShadowShape");
+    private static readonly int otherSizeId = Shader.PropertyToID("_OtherLightSize");
+
+    // the shader's keywords for the kinds that are not its plain ones (the player's Soft, the others' Sharp and Soft)
+    private const string PlayerSharpKeyword = "PLAYER_SHADOW_SHARP";
+    private const string PlayerKweepaKeyword = "PLAYER_SHADOW_KWEEPA";
+    private const string OtherSearchKeyword = "OTHER_SHADOW_SEARCH";
+
+    private static Vector4 ShadowShape(float edges)
+    {
+        return new Vector4(ShadowEdge * edges, ShadowEdgeGrowth * edges, ShadowWholeTo, 1.0f / (ShadowGoneAt - ShadowWholeTo));
+    }
+
+    private static void SetKeyword(string keyword, bool on)
+    {
+        if (Shader.IsKeywordEnabled(keyword) != on)
+        {
+            if (on)
+            {
+                Shader.EnableKeyword(keyword);
+            }
+            else
+            {
+                Shader.DisableKeyword(keyword);
+            }
+        }
+    }
+
     private class Entry
     {
         public Light light;
@@ -136,13 +214,13 @@ public class DynamicLights : MonoBehaviour
     }
 
     /// <summary>
-    /// The shadows of the player's own light: on while Shadows is not Off and he carries a light or has cast one,
+    /// The shadows of the player's own light: on while its setting is not Off and he carries a light or has cast one,
     /// off in the dark and under Night Vision, which lights nothing (the user, 13 December 2026). Asked every frame by
     /// FlickerLight, it keeps this object alive, which decides which of the other lights cast theirs.
     /// </summary>
     public static LightShadows PlayerShadows()
     {
-        return Instance != null && Shadows != EShadows.Off && PlayerHasLight() ? ShadowType : LightShadows.None;
+        return Instance != null && AvatarShadows != EShadowKind.Off && PlayerHasLight() ? ShadowType : LightShadows.None;
     }
 
     private static bool PlayerHasLight()
@@ -183,8 +261,14 @@ public class DynamicLights : MonoBehaviour
             nextShadowPass = Time.unscaledTime + 0.25f;
         }
 
-        EShadows setting = Shadows;
-        int reach = setting == EShadows.All ? ShadowReachTiles : 0;
+        EShadowKind avatar = AvatarShadows, others = OtherShadows;
+        Shader.SetGlobalVector(shadowShapeId, ShadowShape(others == EShadowKind.Sharp ? SharpEdges : 1.0f));
+        Shader.SetGlobalVector(playerShapeId, ShadowShape(SharpEdges));
+        Shader.SetGlobalFloat(otherSizeId, OtherLightSize);
+        SetKeyword(PlayerSharpKeyword, avatar == EShadowKind.Sharp);
+        SetKeyword(PlayerKweepaKeyword, avatar == EShadowKind.Fine);
+        SetKeyword(OtherSearchKeyword, others == EShadowKind.Fine);
+        int reach = others != EShadowKind.Off ? ShadowReachTiles : 0;
         float reachSqr = reach * LevelLoader.xzScale * reach * LevelLoader.xzScale;
         Vector3 eye = PlayerObject.Player != null ? PlayerObject.Player.transform.position : Vector3.zero;
 
