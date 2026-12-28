@@ -3,7 +3,31 @@ using UnityEngine;
 public class SilverSapling : UUObject
 {
     public AudioClip saplingShrink;
-    
+
+    // Whether this tree has been looked at since it came into play: one planted by an earlier version, in a
+    // save, still hangs where its seed lay.
+    private bool floorChecked;
+
+    /// <summary>
+    /// Where a tree planted at pos stands: on the floor of its tile. The model stands on its origin, and the seed
+    /// it grows from rests on its middle, 7 cm above the dirt: planted where the seed lay, the tree grew hanging
+    /// that far over the floor. The original's stands at the tile's own height (UW.EXE 0x8256b (plant_seed,
+    /// SKILLS.C)). Only a place a seed takes root at is moved: flat floor, no more than the seed's reach below.
+    /// </summary>
+    public static Vector3 OnFloor(Vector3 pos)
+    {
+        Tile tile = LevelLoader.GetTile(pos);
+        if (tile != null && tile.type == 1)
+        {
+            float floorY = tile.GetFloorY(pos.x, pos.z);
+            if (pos.y > floorY && pos.y - SilverSeed.RootReach < floorY)
+            {
+                pos.y = floorY;
+            }
+        }
+        return pos;
+    }
+
     public override void PostLoadInitialize(bool restoredFromSave = false)
     {
         base.PostLoadInitialize(restoredFromSave);
@@ -38,6 +62,14 @@ public class SilverSapling : UUObject
     public override void Update()
     {
         base.Update();
+
+        // Here and not at the load: only the trees of the level in play are updated, and the tile is read from
+        // that level.
+        if (!floorChecked)
+        {
+            floorChecked = true;
+            transform.position = OnFloor(transform.position);
+        }
 
         // grow
         growTime += Time.deltaTime;
