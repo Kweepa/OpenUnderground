@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The torches and the orbs on the walls of the halls answer you: point at one and you read its name, look at it and you see a lit torch, and try to take it and you are told that you cannot pick that up.
+
 - A creature strikes you on a ledge as high as its blows reach, as in the original: stand three steps above a goblin or a fighter and it comes to the foot of the ledge and swings high at your legs, where it used to run for cover. A flying creature above or below you comes at you instead of hanging there.
 
 - A creature's spell is no longer lost because you stepped toward it during the cast: an imp's missile or a slug's acid leaves all the same and strikes you at once, and a fireball or a lightning bolt is held back only where its burst would catch its caster.
