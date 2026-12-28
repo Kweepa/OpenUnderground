@@ -3021,19 +3021,18 @@ public class Critter : UUObject
         {
             targetPos.y = Mathf.Min(GetFlyerCombatY(), GetFlightLimit(LevelLoader.GetTile(targetPos), transform.position.y));
         }
+        else
+        {
+            // On the floor: with the player on a ledge the distance in space sent a creature at its foot, near
+            // enough already, against the ledge's face (fix 803).
+            targetPos.y = transform.position.y;
+        }
 
         float dist = Vector3.Distance(transform.position, targetPos);
 
         if (dist > idealRange)
         {
             Vector3 dir = (targetPos - transform.position).normalized;
-
-            // For non-flyers, remove vertical component from direction
-            if (movementType != EMovementType.Flying)
-            {
-                dir.y = 0.0f;
-                dir.Normalize();
-            }
 
             // Calculate final destination (clamp to max 3m from start)
             float lungeDistance = Mathf.Min(dist - idealRange, 3.0f);
@@ -5649,7 +5648,7 @@ public class Critter : UUObject
 
     /// <summary>
     /// Whether a blow can pass from this creature to the one it attacks: the view from middle to middle
-    /// (IsViewToTargetClear()), or the line from the top of the one to the top of the other. The
+    /// (IsViewToTargetClear()), or a way over an edge between them (CanBlowPassOverEdge()). The
     /// original asks no line of a melee blow, only that the two be near on the floor and overlap in
     /// height (UW.EXE 0x24876, resolve_attack, COMBAT.C); the view was asked here to keep a creature
     /// from striking through a wall or a closed door, which close both lines. The lip of a bank closes
@@ -5659,11 +5658,19 @@ public class Critter : UUObject
     /// </summary>
     private bool IsBlowLineClear()
     {
-        return IsViewToTargetClear() || IsTopLineClear();
+        return IsViewToTargetClear() || CanBlowPassOverEdge();
     }
 
-    /// <summary>Whether nothing of the level crosses the line from the top of this creature to the top of the one it attacks.</summary>
-    private bool IsTopLineClear()
+    /// <summary>
+    /// Whether a blow can pass over the edge of a bank or a ledge between this creature and the one it attacks:
+    /// straight from the top of the one to the top of the other, or up from the lower top to the height of the
+    /// higher and level across. The straight line alone met the edge of a ledge three floor steps up whenever the
+    /// player stood some way back from it, 1.5 m for a goblin, nearer for a smaller creature, which swung to no
+    /// effect, ran off and came back (fix 803). In the original the edge never stops a blow: UW.EXE 0x24876
+    /// (resolve_attack, COMBAT.C) asks about the walls only when the blow meets no one. A wall, a closed door or a
+    /// bridge overhead still shuts both ways. How high a blow reaches is not asked here (IsWithinMelee()).
+    /// </summary>
+    private bool CanBlowPassOverEdge()
     {
         GetBody(out _, out float top);
         Vector3 from = new(transform.position.x, top - 0.05f, transform.position.z);
@@ -5678,6 +5685,20 @@ public class Critter : UUObject
             // the eye, which is always in the open: the original's 23 units of body end above the capsule
             to = PlayerObject.Player.mainCamera!.transform.position;
         }
+        if (IsLineClear(from, to))
+        {
+            return true;
+        }
+
+        Vector3 lower = from.y < to.y ? from : to;
+        Vector3 higher = from.y < to.y ? to : from;
+        Vector3 over = new(lower.x, higher.y, lower.z);
+        return IsLineClear(lower, over) && IsLineClear(over, higher);
+    }
+
+    /// <summary>Whether nothing of the level crosses the line between two points.</summary>
+    private static bool IsLineClear(Vector3 from, Vector3 to)
+    {
         Vector3 direction = to - from;
         float distance = direction.magnitude;
         return distance < 0.01f || !Physics.Raycast(from, direction / distance, distance, LayerMasks.EnvironmentAndCeiling);
@@ -9889,7 +9910,7 @@ public class Critter : UUObject
         Vector3 meleeAttackPos = GetMeleeAttackPos();
         Vector3 dir = GetTargetPos() - meleeAttackPos;
         float checkDist = dir.magnitude;
-        if (Physics.Raycast(GetMeleeAttackPos(), dir / checkDist, checkDist, LayerMasks.EnvironmentAndCeiling) && !IsTopLineClear())
+        if (Physics.Raycast(GetMeleeAttackPos(), dir / checkDist, checkDist, LayerMasks.EnvironmentAndCeiling) && !CanBlowPassOverEdge())
         {
             // miss: a wall or a door between them, not the lip of a bank (IsBlowLineClear())
             return;
