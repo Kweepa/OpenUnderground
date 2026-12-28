@@ -707,6 +707,9 @@ public class DynamicLights : MonoBehaviour
         lightObj.transform.SetParent(holder.transform, false);
         lightObj.transform.localPosition = flameAt + new Vector3(0.0f, 0.1f, 0.0f);
         AddLight(lightObj, EKind.WallTorch);
+        // the box of the torch, and of its flames above it
+        torch.Bounds(torchTurn, out Vector3 boxMin, out Vector3 boxMax);
+        WallLight.Attach(holder, EObjectType.LitTorch, torchAt + boxMin, torchAt + boxMax + 0.15f * Vector3.up);
         return holder;
     }
 
@@ -730,7 +733,8 @@ public class DynamicLights : MonoBehaviour
         Quaternion turn = Quaternion.FromToRotation(Vector3.up, Vector3.forward);
         orb.Bounds(turn, out Vector3 min, out Vector3 max);
         Vector3 foot = new Vector3(0.5f * (min.x + max.x), 0.5f * (min.y + max.y), min.z);
-        GameObject copy = orb.Place(holder.transform, new Vector3(0.0f, 0.0f, 0.01f) - foot, turn);
+        Vector3 orbAt = new Vector3(0.0f, 0.0f, 0.01f) - foot;
+        GameObject copy = orb.Place(holder.transform, orbAt, turn);
         Vector3? sphere = WhitenOrb(copy);
 
         GameObject lightObj = new GameObject("Light");
@@ -740,6 +744,7 @@ public class DynamicLights : MonoBehaviour
             ? holder.transform.InverseTransformPoint(sphere.Value) + new Vector3(0.0f, 0.0f, 0.12f)
             : new Vector3(0.0f, 0.0f, 0.01f + 0.7f * (max.z - min.z));
         AddLight(lightObj, EKind.WallOrb);
+        WallLight.Attach(holder, EObjectType.Orb, orbAt + min, orbAt + max);
         return holder;
     }
 

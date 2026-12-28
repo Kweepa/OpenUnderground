@@ -1374,7 +1374,7 @@ public class UUObject : LevelObject
         }
     }
 
-    public bool isPortable => DataLoader.sDataLoader.comObjProps[(int)type].isPortable;
+    public virtual bool isPortable => DataLoader.sDataLoader.comObjProps[(int)type].isPortable;
 
     public virtual bool IsDamageable()
     {
