@@ -20,6 +20,10 @@ public class SilverSeed : UUObject
     // How far from the player's side the trunk needs, in metres.
     private const float treeClearance = 0.5f;
 
+    // How far above the dirt a seed at rest may lie and still take root, in metres: the seed is a ball that
+    // rests on its middle, 7 cm up.
+    public const float RootReach = 0.1f;
+
     public override string GetUseText()
     {
         return "Plant";
@@ -46,7 +50,7 @@ public class SilverSeed : UUObject
         {
             // check we're close to the ground
             float floorY = t.GetFloorY(pos.x, pos.z);
-            if (pos.y - 0.1f < floorY)
+            if (pos.y - RootReach < floorY)
             {
                 return true;
             }
@@ -58,7 +62,8 @@ public class SilverSeed : UUObject
     
     private void PlantSeed(Vector3 pos)
     {
-        // plant the seed
+        // plant the seed: the tree grows out of the dirt, not from where the seed lay on it
+        pos = SilverSapling.OnFloor(pos);
         UUObject sap = LevelLoader.CreateObjectOfType(EObjectType.SilverTree);
         sap.transform.position = pos;
         sap.PostLoadInitialize();

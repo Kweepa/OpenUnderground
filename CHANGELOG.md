@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The silver sapling grows out of the ground: it stood a few centimetres above the dirt, at the height where its seed had come to rest. A sapling planted before comes down to the floor as well.
+
 - In a fight a creature holds its ground where it strikes, and gives way, walking backwards, only when you step right up to it: it no longer backs off after every blow of its own, sliding with its legs still while it bites. Step back from it and it comes after you on its feet before it strikes, instead of sliding into its blow from afar, and a rat or a spider with ground to cover leaps at you. A creature on a bank strikes you in the lava or the water just below it, where it came to the edge and then ran for cover. Between its blows a nimble one shifts a little where it stands, a bat more than a rotworm, as in the original. A sling goblin or an acid slug you crowd backs away walking and then shoots. And a creature that turns to face you moves its feet the right way, to the left as well as to the right.
 
 - Flying or levitating, Jump held flies up and Sprint held flies down, on the keyboard and on the pad, which had only the look to change height. And looking up or down as you move climbs and descends at the pace of those keys, whatever the spell: under Fly the look climbed four times faster than Fly up, under Levitate slower.
