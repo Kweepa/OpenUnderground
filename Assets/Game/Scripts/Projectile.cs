@@ -203,7 +203,7 @@ public class Projectile : UUObject
     /// <summary>Where a missile is born: 7/8 of a tile ahead of its launcher's centre (UW.EXE 0x282b1).</summary>
     private const float BirthDistance = 7.0f / 8.0f * Tile.xzScale;
 
-    private static readonly RaycastHit[] roomCache = new RaycastHit[16];
+    private static readonly RaycastHit[] roomCache = new RaycastHit[32];
 
     /// <summary>
     /// Whether a missile has room to leave its launcher. In the original every missile - a spell's,
@@ -213,61 +213,133 @@ public class Projectile : UUObject
     /// its own blast: the blast spares nobody, and no contact routine reads who launched the
     /// missile. Here the missile leaves from the hand, so the whole way out to that point has to be
     /// clear, and for a fireball or a lightning bolt far enough that the launcher is outside the
-    /// burst's reach. With aimRadius, a creature's launch, the same way is tested again along the
-    /// real aim, up or down, as wide as the missile: a mage's fireball struck the mage standing in
-    /// front of it, a little off the level line, and the burst killed it (fix 397).
+    /// burst's reach. The way is tested along the aim - a creature's up or down, the player's when
+    /// he looks up - and not on the level of the hand, as it was until 28 December 2026: a fire elemental under a ledge four floor steps high, its
+    /// view of the player clear, never threw its fireball, the level line from its jaw meeting the
+    /// ledge's face (the user), and the player at the foot of a ledge, looking up over it, had no
+    /// room to release a spell (fix 801). The original's point is not on the level either: it is
+    /// raised by twice the missile's pitch (UW.EXE 0x27ef1 (missile_fire, MISSILE.C)) - the player's
+    /// from the look, a creature's four times the height to its target over the distance (UW.EXE
+    /// 0x1af71 (compute_trz_or_try_rather, AI.C)) - which puts it about on the line of the aim. With
+    /// aimRadius, a creature's launch, the way is as wide as the missile: a mage's fireball struck
+    /// the mage standing in front of it, a little off the line, and the burst killed it (fix 397).
+    ///
+    /// With <paramref name="target"/>, the one a creature launches at, two departures from the
+    /// original, the user's choices of 28 December 2026 (fix 799). The original refuses the launch on
+    /// the target's own body as on any other (UW.EXE 0x282b1 (push_missile, MISSILE.C)), so a spell is
+    /// lost whenever the target comes near during the cast; with a cast that may start from 3.75 m and
+    /// a refusal from about 3.5 m, an imp's was lost at every step the player took toward it, which he
+    /// found too strict. So the target's body does not refuse a missile that does not burst - it
+    /// leaves the hand and strikes at once - and a missile that bursts is refused by a body only where
+    /// it would stop within the burst's reach of the launcher's own body (BurstsOnLauncher()). The
+    /// distance from the hand asked half a metre more than that, the hand being ahead of the body: the
+    /// caster was safe and the spell was lost all the same. A wall refuses as before, and also,
+    /// for the player's missile as for a creature's, wherever the missile would stop within the
+    /// burst's reach of its launcher: the floor by the feet, met at a slant beyond the distance.
     /// </summary>
     public static bool HasRoomToLaunch(EObjectType missileType, GameObject launcher, float launcherRadius,
-        Vector3 start, Vector3 direction, float aimRadius = 0.0f)
+        Vector3 start, Vector3 direction, float aimRadius = 0.0f, Transform target = null)
     {
-        Vector3 heading = direction;
-        heading.y = 0.0f;
-        if (heading.sqrMagnitude < 1e-6f)
+        bool bursts = missileType is EObjectType.Fireball or EObjectType.LightningBolt;
+        Vector3 aim = direction;
+        if (aimRadius <= 0.0f && aim.y < 0.0f && !bursts)
         {
-            heading = launcher.transform.forward;
-            heading.y = 0.0f;
+            // The player's launch with the look down is tested on the level, as it always was: along
+            // the look the floor is within the distance, and a spell aimed at a rat at his feet would
+            // have no room. Ours; the original's point goes down with the look. Not for a missile
+            // that bursts: thrown at the floor by his feet it would burn him (the user, 28 December
+            // 2026), so that one follows the look down to where it would stop.
+            aim.y = 0.0f;
         }
-        heading.Normalize();
+        if (aim.sqrMagnitude < 1e-6f)
+        {
+            aim = launcher.transform.forward;
+            aim.y = 0.0f;
+        }
+        aim.Normalize();
 
-        // The original's point ahead is on the level of the launch: the aim up or down only sets
-        // the missile's flight.
         float distance = BirthDistance;
-        if (missileType is EObjectType.Arrow or EObjectType.CrossbowBolt or EObjectType.SlingStone)
-        {
-            // Ours, the user's choice of 14 October 2026: half the way for a bow's, a crossbow's
-            // or a sling's missile, which cannot hurt its launcher, so that a creature in melee
-            // can still be shot.
-            distance /= 2.0f;
-        }
-        else if (missileType is EObjectType.Fireball or EObjectType.LightningBolt)
+        float bodyDistance;
+        float sweep;
+        Transform spared = null;
+        CharacterController burstBody = null;
+        if (bursts)
         {
             distance = Mathf.Max(distance, launcherRadius + BurstRadius + 0.1f);
+            // a creature's is refused by a body only where it would burst on the creature
+            bodyDistance = target != null ? 0.0f : distance;
+            sweep = distance;
+            if (launcher.TryGetComponent(out burstBody))
+            {
+                // as far as a missile can go and still stop within the burst's reach of the body
+                sweep = Mathf.Max(sweep, BurstRadius + BurstMargin + burstBody.height + 2.0f * burstBody.radius);
+            }
+        }
+        else
+        {
+            if (missileType is EObjectType.Arrow or EObjectType.CrossbowBolt or EObjectType.SlingStone)
+            {
+                // Ours, the user's choice of 14 October 2026: half the way for a bow's, a crossbow's
+                // or a sling's missile, which cannot hurt its launcher, so that a creature in melee
+                // can still be shot.
+                distance /= 2.0f;
+            }
+            bodyDistance = distance;
+            sweep = distance;
+            spared = target != null ? target.root : null;
         }
 
-        int layers = LayerMasks.EnvironmentAndCeiling
-                     | (1 << LayerMask.NameToLayer("Characters")) | (1 << LayerMask.NameToLayer("Player"));
-        Transform own = launcher.transform.root;
-        if (!IsWayClear(start, 0.1f, heading, distance, layers, own))
-        {
-            return false;
-        }
-        return aimRadius <= 0.0f || direction.sqrMagnitude < 1e-6f
-            || IsWayClear(start, aimRadius, direction.normalized, distance, layers, own);
+        return IsWayClear(start, aimRadius > 0.0f ? aimRadius : 0.1f, aim, sweep, distance, bodyDistance,
+            launcher.transform.root, spared, burstBody);
     }
 
-    private static bool IsWayClear(Vector3 start, float radius, Vector3 direction, float distance, int layers, Transform own)
+    /// <summary>
+    /// Whether a sphere passes from <paramref name="start"/> for <paramref name="sweep"/> without
+    /// meeting the level within <paramref name="distance"/>, or a body within
+    /// <paramref name="bodyDistance"/> other than the launcher's and the spared one, or, with
+    /// <paramref name="burstBody"/>, the launcher's own, anything at all where a missile stopped
+    /// by it would burst on the launcher (BurstsOnLauncher()).
+    /// </summary>
+    private static bool IsWayClear(Vector3 start, float radius, Vector3 direction, float sweep, float distance,
+        float bodyDistance, Transform own, Transform spared, CharacterController burstBody)
     {
-        int count = Physics.SphereCastNonAlloc(start, radius, direction, roomCache, distance, layers,
-            QueryTriggerInteraction.Ignore);
+        int bodies = (1 << LayerMask.NameToLayer("Characters")) | (1 << LayerMask.NameToLayer("Player"));
+        int count = Physics.SphereCastNonAlloc(start, radius, direction, roomCache, sweep,
+            LayerMasks.EnvironmentAndCeiling | bodies, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < count; ++i)
         {
-            if (roomCache[i].collider.transform.root != own)
+            Collider met = roomCache[i].collider;
+            Transform root = met.transform.root;
+            if (root == own || root == spared)
+            {
+                continue;
+            }
+
+            float travelled = roomCache[i].distance;
+            bool body = (bodies & (1 << met.gameObject.layer)) != 0;
+            if (travelled <= (body ? bodyDistance : distance)
+                || (burstBody != null && BurstsOnLauncher(start + travelled * direction, burstBody)))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    /// <summary>What a burst is kept from its launcher's body by, over its own reach: the body's skin and a little more.</summary>
+    private const float BurstMargin = 0.2f;
+
+    /// <summary>
+    /// Whether a fireball or a lightning bolt that stops at <paramref name="point"/> would catch its
+    /// launcher: the burst is a sphere of BurstRadius there (Burst()), and the launcher's body its capsule.
+    /// </summary>
+    private static bool BurstsOnLauncher(Vector3 point, CharacterController body)
+    {
+        Vector3 centre = body.transform.TransformPoint(body.center);
+        float half = Mathf.Max(0.0f, 0.5f * body.height - body.radius);
+        Vector3 nearest = centre + Mathf.Clamp(point.y - centre.y, -half, half) * Vector3.up;
+        return (point - nearest).magnitude - body.radius <= BurstRadius + BurstMargin;
     }
 
     /// <summary>

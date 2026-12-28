@@ -2,6 +2,12 @@
 
 ## Next release
 
+- A creature strikes you on a ledge as high as its blows reach, as in the original: stand three steps above a goblin or a fighter and it comes to the foot of the ledge and swings high at your legs, where it used to run for cover. A flying creature above or below you comes at you instead of hanging there.
+
+- A creature's spell is no longer lost because you stepped toward it during the cast: an imp's missile or a slug's acid leaves all the same and strikes you at once, and a fireball or a lightning bolt is held back only where its burst would catch its caster.
+
+- A ledge's face no longer holds back a missile aimed over it: a creature under a high ledge throws up at you, and at the foot of a ledge, looking up over it, you are no longer told there is not enough room to release a spell. And a fireball or a lightning bolt aimed at the floor by your own feet is not released, where it used to burn you.
+
 - The silver sapling grows out of the ground: it stood a few centimetres above the dirt, at the height where its seed had come to rest. A sapling planted before comes down to the floor as well.
 
 - In a fight a creature holds its ground where it strikes, and gives way, walking backwards, only when you step right up to it: it no longer backs off after every blow of its own, sliding with its legs still while it bites. Step back from it and it comes after you on its feet before it strikes, instead of sliding into its blow from afar, and a rat or a spider with ground to cover leaps at you. A creature on a bank strikes you in the lava or the water just below it, where it came to the edge and then ran for cover. Between its blows a nimble one shifts a little where it stands, a bat more than a rotworm, as in the original. A sling goblin or an acid slug you crowd backs away walking and then shoots. And a creature that turns to face you moves its feet the right way, to the left as well as to the right.
