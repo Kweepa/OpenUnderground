@@ -1564,7 +1564,7 @@ public class Critter : UUObject
         combatStepDecisionTime -= WorldTime.DeltaTime;
         combatStepTime -= WorldTime.DeltaTime;
         backOnTime -= WorldTime.DeltaTime;
-        bool backingOn = backOnTime > 0.0f && GetDistanceToTarget() < MeleeBand + BackOnMargin;
+        bool backingOn = backOnTime > 0.0f && IsWithinMelee(MeleeBand + BackOnMargin);
         if (combatStepTime > 0.0f && (backingOn || dodging || (closingIn ? MustCloseIn(0.0f) : IsCrowdedInCombat()))
             && IsCombatStepSafe(combatStepDirection))
         {
@@ -1709,7 +1709,7 @@ public class Critter : UUObject
         {
             return false;
         }
-        return distance > LungeRange + slack && GetDistanceToTarget() < MeleeBand && IsCombatStepSafe(toTarget / distance);
+        return distance > LungeRange + slack && IsWithinMelee(MeleeBand) && IsCombatStepSafe(toTarget / distance);
     }
 
     /// <summary>The distance on the floor at which the closing step in progress began its decision.</summary>
@@ -3712,7 +3712,8 @@ public class Critter : UUObject
     /// Within this of its target a creature fights hand to hand and shoots nothing: 10/8 of a tile in
     /// the original, for every creature (UW.EXE 0x19541, d² < 100 eighths²), beyond which it tries its
     /// shot or its spell on every tick. A creature with no missile keeps the remake's reach and its
-    /// hysteresis.
+    /// hysteresis. Measured on the floor, and only where a blow could land in height (IsWithinMelee()):
+    /// the original's creature four floor steps under its target shoots, however near on the floor.
     /// </summary>
     private float MeleeBand => CastsFromRange || HasProjectileWeapon ? 1.25f * Tile.xzScale : meleeAttackRange + meleeAttackHysteresis;
 
@@ -3925,7 +3926,7 @@ public class Critter : UUObject
         if (!perceptionTick || defensiveCastDue || !PlayerInput.CreatureDefensiveSpells || MagicTakenByTheOrb
             || state is not (EState.Attack or EState.CombatIdle or EState.CombatTurn)
             || type == EObjectType.Tyball || stats.Spells[2] == NoSpell || SpellChance == 0
-            || GetDistanceToTarget() >= MeleeBand)
+            || !IsWithinMelee(MeleeBand))
         {
             return;
         }
@@ -4264,7 +4265,7 @@ public class Critter : UUObject
             return false;
         }
         defensiveCastDue = false;
-        if (GetDistanceToTarget() >= MeleeBand || IsOnNoMagicTile())
+        if (!IsWithinMelee(MeleeBand) || IsOnNoMagicTile())
         {
             return false;
         }
@@ -4952,7 +4953,7 @@ public class Critter : UUObject
             return true;
         }
 
-        if (GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis)
+        if (IsWithinMelee(meleeAttackRange + meleeAttackHysteresis))
         {
             return false;
         }
@@ -5126,8 +5127,8 @@ public class Critter : UUObject
 
     /// <summary>
     /// Whether this creature, standing at <paramref name="at"/>, could strike the player: within the
-    /// reach the Approach state strikes from (GetDistanceToTarget()), and with one of its swings meeting
-    /// his body in height, as TryDamageTarget() asks of a blow (SwingCouldMeetPlayer()). A walker stands
+    /// reach the Approach state strikes from, on the floor (IsWithinMelee()), and with one of its swings
+    /// meeting his body in height, as TryDamageTarget() asks of a blow (SwingCouldMeetTarget()). A walker stands
     /// on the floor there, which a creature still falling from a ledge has not reached; a swimmer keeps
     /// its height above the floor. A player in the air, jumping, falling or flying, is taken as within
     /// reach, so a jump does not turn a fight into a search for cover. Ours (mod 2140, 7 December 2026).
@@ -5150,8 +5151,9 @@ public class Critter : UUObject
         Vector3 p = transform.position;
         float aboveFloor = movementType == EMovementType.Swimming ? ownFeet - here.GetStandingFloorY(p.x, p.z) : 0.0f;
         float feet = there.GetStandingFloorY(at.x, at.z) + aboveFloor;
-        Vector3 standing = new(at.x, feet + (p.y - ownFeet), at.z);
-        return (GetTargetPos() - standing).magnitude < meleeAttackRange && SwingCouldMeetPlayer(feet);
+        Vector3 toTarget = GetTargetFootPos() - at;
+        toTarget.y = 0.0f;
+        return toTarget.magnitude < meleeAttackRange && SwingCouldMeetTarget(feet);
     }
 
     /// <summary>The height of this creature's feet (GetBody()).</summary>
@@ -5162,23 +5164,51 @@ public class Critter : UUObject
     }
 
     /// <summary>
-    /// Whether any of this creature's three swings (GetSwingBase()), its feet at
-    /// <paramref name="feet"/>, would meet the player's body in height, as TryDamageTarget() asks of
-    /// a blow (Utils.SwingReaches()). A flyer comes down to him, so for it always; and a player in the
-    /// air is taken as met, as in CouldStrikePlayerFrom().
+    /// The most floor steps between a walker's feet and its target's for a fight hand to hand. The
+    /// original asks for fewer than four whole steps (UW.EXE 0x19541 (crit_offense, AI.C):
+    /// abs(myzpos - tzpos) &lt; 4); heights here are not whole steps, so the line is drawn between its
+    /// three and its four. Without it a tall creature's highest swing meets a player four steps up.
     /// </summary>
-    private bool SwingCouldMeetPlayer(float feet)
+    private const float MeleeHeightSteps = 3.5f;
+
+    /// <summary>
+    /// Whether any of this creature's three swings (GetSwingBase()), its feet at
+    /// <paramref name="feet"/>, would meet in height the body of the one it attacks, as
+    /// TryDamageTarget() asks of a blow (Utils.SwingReaches()), the two being within the original's
+    /// height for a fight (MeleeHeightSteps). A flyer comes to its target, so for it always, and
+    /// against one; and a player in the air within that height is taken as met, so that a jump does
+    /// not end a fight, while one who flies high over a slinger is still shot at.
+    /// </summary>
+    private bool SwingCouldMeetTarget(float feet)
     {
-        if (IsAirborne() || !PlayerObject.Player.wasGrounded)
+        bool creature = attackTarget != null && attackTarget.hp > 0;
+        if (IsAirborne() || (creature && attackTarget.IsAirborne()))
         {
             return true;
         }
 
         GetBody(out float ownFeet, out float ownTop);
-        PlayerObject.Player.GetBody(out float playerFeet, out float playerTop);
+        float targetFeet;
+        float targetTop;
+        if (creature)
+        {
+            attackTarget.GetBody(out targetFeet, out targetTop);
+        }
+        else
+        {
+            PlayerObject.Player.GetBody(out targetFeet, out targetTop);
+        }
+        if (Mathf.Abs(targetFeet - feet) >= MeleeHeightSteps * Tile.yScale)
+        {
+            return false;
+        }
+        if (!creature && !PlayerObject.Player.wasGrounded)
+        {
+            return true;
+        }
         for (int band = 0; band < 3; ++band)
         {
-            if (Utils.SwingReaches(feet + (ownTop - ownFeet) * band / 3.0f, playerFeet, playerTop))
+            if (Utils.SwingReaches(feet + (ownTop - ownFeet) * band / 3.0f, targetFeet, targetTop))
             {
                 return true;
             }
@@ -5566,9 +5596,30 @@ public class Critter : UUObject
         return true;
     }
 
+    /// <summary>
+    /// How far the target is in space, from this creature's feet to the target's chest. Not the
+    /// measure of a fight hand to hand, which is IsWithinMelee()'s.
+    /// </summary>
     private float GetDistanceToTarget()
     {
         return (GetTargetPos() - transform.position).magnitude;
+    }
+
+    /// <summary>
+    /// Whether the target is within <paramref name="range"/> for a fight hand to hand, as the original
+    /// measures it: the distance on the floor, and for a walker fewer than four floor steps between
+    /// the two, for a flyer any height (UW.EXE 0x19541 (crit_offense, AI.C)). Here the height also
+    /// asks that one of the creature's swings can meet the target's body (SwingCouldMeetTarget()), as
+    /// the blow itself does: ours, since mod 2140, so that a creature does not stand swinging over the
+    /// head of a player three steps under it. Until 28 December 2026
+    /// the distance ran in space, from the feet to the target's chest: the 4 m of meleeAttackRange were
+    /// 3.8 m on level floor and under 2 m with the player three floor steps up, where the original's
+    /// fighter and goblin come to the foot of the ledge and land one blow in three; here they ran for
+    /// cover (fix 798). And a flyer above or below its target hung out of reach (fix 26).
+    /// </summary>
+    private bool IsWithinMelee(float range)
+    {
+        return FloorDistanceToTarget() < range && SwingCouldMeetTarget(GetFeetY());
     }
 
     private bool IsGolemWithShieldOfValor()
@@ -6166,8 +6217,7 @@ public class Critter : UUObject
                             // ends: a lurker at the water's edge with the player on the shore.
                             SetState(EState.TurnToApproach);
                         }
-                        else if (path.Count == 0 && GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis
-                                 && IsBlowLineClear() && SwingCouldMeetPlayer(GetFeetY()))
+                        else if (path.Count == 0 && IsWithinMelee(meleeAttackRange + meleeAttackHysteresis) && IsBlowLineClear())
                         {
                             SetState(EState.CombatIdle);
                         }
@@ -6177,7 +6227,7 @@ public class Critter : UUObject
                         }
                     }
                     else if (!reaches && attackTarget != null && path.Count == 0 && !CanDoProjectileAttack(0.0f)
-                             && !(GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis && IsBlowLineClear()))
+                             && !(IsWithinMelee(meleeAttackRange + meleeAttackHysteresis) && IsBlowLineClear()))
                     {
                         // No way to the creature it fights, and no shot: it gives up on it, rather
                         // than seek a path to it on every frame. Ours: the original drops a target only
@@ -6427,7 +6477,7 @@ public class Critter : UUObject
                 }
                 // see if we're close enough to the target to attack
                 // A creature with a missile stops at its melee band, within which it does not shoot.
-                else if (!crossingLava && GetDistanceToTarget() < Mathf.Min(meleeAttackRange, MeleeBand) && IsBlowLineClear())
+                else if (!crossingLava && IsWithinMelee(Mathf.Min(meleeAttackRange, MeleeBand)) && IsBlowLineClear())
                 {
                     Music.InCombat(this);
                     SetState(EState.CombatIdle);
@@ -6829,7 +6879,7 @@ public class Critter : UUObject
         }
         missileCheckTime = CombatStepPeriod;
 
-        if (GetDistanceToTarget() < MeleeBand)
+        if (IsWithinMelee(MeleeBand))
         {
             return false;
         }
@@ -6866,7 +6916,7 @@ public class Critter : UUObject
         advanceShotTime = CombatStepPeriod;
 
         if (!MovedSinceLastShot()
-            || GetDistanceToTarget() < MeleeBand || !HasShotLine(0.0f) || !IsViewToTargetClear())
+            || IsWithinMelee(MeleeBand) || !HasShotLine(0.0f) || !IsViewToTargetClear())
         {
             return;
         }
@@ -6901,7 +6951,7 @@ public class Critter : UUObject
         return MovedSinceLastShot()
             || ++slingWaitTicks >= SlingWaitMaxTicks
             || Random.Range(0, 192) <= stats.Dexterity
-            || GetDistanceToTarget() < MeleeBand
+            || IsWithinMelee(MeleeBand)
             || !CanDoProjectileAttack(-2.0f);
     }
 
@@ -6912,7 +6962,7 @@ public class Critter : UUObject
     /// </summary>
     private void EndProjectileIdle()
     {
-        if (GetDistanceToTarget() < MeleeBand && IsBlowLineClear())
+        if (IsWithinMelee(MeleeBand) && IsBlowLineClear())
         {
             CheckTransitionToAttack();
         }
@@ -6947,10 +6997,9 @@ public class Critter : UUObject
         }
         else
         {
-            float distanceToTarget = GetDistanceToTarget();
             // Not through a wall or a closed door: near enough is not enough, it has to reach. With
             // creatures that hear the player through both, one behind a door swung at it.
-            if (distanceToTarget < MeleeBand && IsBlowLineClear())
+            if (IsWithinMelee(MeleeBand) && IsBlowLineClear())
             {
                 // From anywhere but the stance - the end of a stance turn, the end of the wait before a
                 // shot - a creature that has to go nearer first goes through the stance, which takes it
@@ -6970,7 +7019,8 @@ public class Critter : UUObject
     }
 
     /// <summary>
-    /// Whether the creature's missile has room to leave it (Projectile.HasRoomToLaunch()). The
+    /// Whether the creature's missile has room to leave it (Projectile.HasRoomToLaunch()), which its
+    /// target's own body takes away only from a missile that bursts, and only within the burst. The
     /// knife a mage throws in the melee band stands for the original's blow there, so it is not
     /// held back.
     /// </summary>
@@ -6983,8 +7033,9 @@ public class Critter : UUObject
 
         Vector3 startPos = GetProjectileLaunchPosition(false);
         Vector3 endPos = GetTargetPos();
+        Transform target = attackTarget != null && attackTarget.hp > 0 ? attackTarget.transform : PlayerObject.Player.transform;
         return Projectile.HasRoomToLaunch(projectileType, gameObject, cachedCharacterController.radius, startPos, endPos - startPos,
-            Projectile.MissileRadius(projectileType));
+            Projectile.MissileRadius(projectileType), target);
     }
 
     /// <summary>
@@ -7039,8 +7090,8 @@ public class Critter : UUObject
         EObjectType projectileType = GetProjectileType();
         if (projectileType != 0 && !HasRoomToLaunch(projectileType))
         {
-            // Refused where it would be born, against a wall or too close for its burst: it has not
-            // struck the target, so the creature comes closer as after a miss.
+            // Refused where it would be born, against a wall, another creature or too close for its
+            // burst: it has not struck the target, so the creature comes closer as after a miss.
             MissileMissed(transform.position);
         }
         else if (projectileType != 0)
@@ -9283,6 +9334,14 @@ public class Critter : UUObject
     /// (<see cref="SwingReachesTarget"/>), and is judged at the middle of it
     /// (<see cref="Utils.GetSwingMiddle"/>), which the original compares against the target's
     /// extent to pick a body part (UW.EXE 0x2441a).
+    ///
+    /// Drawn among the bands whose swing meets the target, when some do and some do not: ours, the
+    /// user's choice of 28 December 2026. The original draws among all three whatever the heights
+    /// (UW.EXE 0x24876 (resolve_attack, COMBAT.C)), so a goblin under a ledge three floor steps high
+    /// throws one blow in three under the player's feet; he saw it on a ledge two and three steps
+    /// up and found that a creature trying a blow that cannot land makes no sense. The same holds
+    /// for a target below, missed by the high swings. With all three meeting it, or none, the draw
+    /// is the original's.
     /// </summary>
     private float GetSwingBase()
     {
@@ -9293,7 +9352,31 @@ public class Critter : UUObject
         }
 
         GetBody(out float feet, out float top);
+        int meeting = 0;
+        if (!IsAirborne())
+        {
+            for (int i = 0; i < 3; ++i)
+            {
+                if (SwingReachesTarget(feet + (top - feet) * i / 3.0f))
+                {
+                    ++meeting;
+                }
+            }
+        }
+
         int band = Random.Range(0, 9) / 3;
+        if (meeting is 1 or 2)
+        {
+            // the pick-th of the bands that meet it
+            int pick = Random.Range(0, meeting);
+            for (band = 0; band < 3; ++band)
+            {
+                if (SwingReachesTarget(feet + (top - feet) * band / 3.0f) && pick-- == 0)
+                {
+                    break;
+                }
+            }
+        }
         return feet + (top - feet) * band / 3.0f;
     }
 
@@ -9793,7 +9876,11 @@ public class Critter : UUObject
         // The blow is thrown, hit or miss: a critical can make the creature flinch again.
         flinchSpent = false;
 
-        if (GetDistanceToTarget() > meleeAttackRange + meleeAttackHysteresis)
+        // The blow's reach is on the floor, as the fight's (IsWithinMelee()), and its height is asked
+        // below; a flyer is asked no height, so its reach stays in space, or it would strike from
+        // wherever it hung above its target.
+        float reach = meleeAttackRange + meleeAttackHysteresis;
+        if ((IsAirborne() ? GetDistanceToTarget() : FloorDistanceToTarget()) > reach)
         {
             // miss
             return;
