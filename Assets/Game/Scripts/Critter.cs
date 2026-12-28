@@ -1474,16 +1474,70 @@ public class Critter : UUObject
     }
 
     /// <summary>
-    /// How long a swing that starts during a step keeps the step going. The original's swing writes
-    /// no speed or heading, and the physics step goes on moving the creature with those of the
-    /// tick it started on for the swing's five ticks and one more (0x1b60f-0x1b732, 0x1b6d7): so a
-    /// creature that strikes while it backs away goes on backing, 1.6 m at the step's speed, and
-    /// that is what takes a sling goblin out of the melee band to shoot.
+    /// The longest a creature with a missile goes on backing away when its swing comes due during a
+    /// step back (BacksOnInsteadOfSwinging()); it stops as soon as it is out of its melee band. In the
+    /// original a swing writes no speed or heading, and the physics step goes on moving the creature
+    /// with those of the tick it started on for the swing's five ticks and one more (UW.EXE 0x1b138,
+    /// critter_ai, AI.C): a creature that strikes while it backs away goes on backing, 1.6 m at the
+    /// step's speed, and that is what takes a sling goblin out of the melee band to shoot. Here it
+    /// starts back from where its lunge left it, nearer its target than the original's creature, with
+    /// the same band to leave, so it gets twice those six ticks at most. Ours.
     /// </summary>
-    private const float SwingCarryTime = 6 * CombatStepPeriod;
+    private const float BackOnMaxTime = 12 * CombatStepPeriod;
 
-    /// <summary>What is left of the step a swing carries (SwingCarryTime), however far the target is.</summary>
-    private float stepCarryTime;
+    /// <summary>What is left of a step back that goes on until the creature is out of its melee band (BackOnMaxTime).</summary>
+    private float backOnTime;
+
+    /// <summary>
+    /// How far out of its melee band a creature backs on. The original's carried step ends up to 1.4
+    /// eighths of a tile, half a metre, beyond the band. Ending on the band's very edge, a fire
+    /// elemental shot once and was within the band again at its next thought, so it came back in to
+    /// strike: the user saw it back off a little and then advance again (28 December 2026).
+    /// </summary>
+    private const float BackOnMargin = 0.5f;
+
+    /// <summary>
+    /// Whether a creature whose swing is due during a step goes on backing away instead of swinging.
+    /// A choice, not the original's rule: there every creature's swing carries on the step it starts
+    /// in, with the attack's frames. No creature here has a clip that walks and strikes at once, so it
+    /// slid with its legs still for as long as the swing lasted. Kweepa's choice of 26 December 2026:
+    /// a creature without a missile stands to strike, and nothing goes on moving aside. The user's of
+    /// 28 December 2026: one with a missile, which needs the room to shoot, backs on with the walk
+    /// played backwards and strikes no blow; the original's blow there is thrown while the creature
+    /// slides out of its reach (UW.EXE 0x24876, resolve_attack, COMBAT.C) and seldom lands.
+    /// </summary>
+    private bool BacksOnInsteadOfSwinging()
+    {
+        return !backedOn && combatStepTime > 0.0f && HasProjectileWeapon && !CastsFromRange && IsSteppingBack() && IsCrowdedInCombat();
+    }
+
+    /// <summary>
+    /// Whether the creature has backed on since its last swing or shot: it does not twice running, so
+    /// a target that keeps walking into it gets a blow between one retreat and the next.
+    /// </summary>
+    private bool backedOn;
+
+    /// <summary>
+    /// Keeps the step back going in place of the swing that was due, and the stance with it, until
+    /// UpdateCombatStep() finds the creature out of its melee band by BackOnMargin, where it takes up
+    /// its missile, or out of room or of time (BackOnMaxTime), where it strikes.
+    /// </summary>
+    private void BackOn()
+    {
+        backedOn = true;
+        backOnTime = BackOnMaxTime;
+        combatStepTime = BackOnMaxTime;
+        combatStepDecisionTime = BackOnMaxTime;
+        stateTime = BackOnMaxTime;
+    }
+
+    /// <summary>Whether the combat step goes away from the target, not aside.</summary>
+    private bool IsSteppingBack()
+    {
+        Vector3 toTarget = GetTargetFootPos() - transform.position;
+        toTarget.y = 0.0f;
+        return Vector3.Dot(combatStepDirection, toTarget.normalized) < -0.5f;
+    }
 
     /// <summary>
     /// A creature that its target has come too close to steps away, as the original's does.
@@ -1496,10 +1550,12 @@ public class Critter : UUObject
     /// for a goblin both are half its walk, and a slug does not move aside at all. As the decision
     /// is taken again on every tick, the creature keeps stepping while it is too close and stops
     /// as soon as it is not, and its attack roll goes on meanwhile (0x19a01); a swing started
-    /// during the step carries it on (SwingCarryTime). It keeps facing the target, as the user saw
-    /// in the original. Its attack reach is 10/8 of a tile, so too close is 0.7 of that reach, here
-    /// of meleeAttackRange. Only where IsCombatStepSafe() finds room, and only for the creatures
-    /// of StepsInCombat().
+    /// during the step carries it on there, and here stops it (BacksOnInsteadOfSwinging()). It keeps
+    /// facing the target, as the user saw in the original. Too close is TooCloseRange here. A step
+    /// that turns from the last one stands a decision first (TryStartCombatStep()). A creature that
+    /// is not too close may shift where it stands instead (Dodges()), and one whose target has stepped
+    /// away goes after it (MustCloseIn()). Only where IsCombatStepSafe() finds room, and only for the
+    /// creatures of StepsInCombat().
     /// </summary>
     /// <returns>Whether the creature steps this frame.</returns>
     private bool UpdateCombatStep()
@@ -1507,14 +1563,23 @@ public class Critter : UUObject
         bool wasStepping = combatStepTime > 0.0f;
         combatStepDecisionTime -= WorldTime.DeltaTime;
         combatStepTime -= WorldTime.DeltaTime;
-        stepCarryTime -= WorldTime.DeltaTime;
-        if (combatStepTime > 0.0f && (stepCarryTime > 0.0f || IsCrowdedInCombat()) && IsCombatStepSafe(combatStepDirection))
+        backOnTime -= WorldTime.DeltaTime;
+        bool backingOn = backOnTime > 0.0f && GetDistanceToTarget() < MeleeBand + BackOnMargin;
+        if (combatStepTime > 0.0f && (backingOn || dodging || (closingIn ? MustCloseIn(0.0f) : IsCrowdedInCombat()))
+            && IsCombatStepSafe(combatStepDirection))
         {
             MoveCombatStep();
             return true;
         }
+        if (combatStepTime > 0.0f && backOnTime > 0.0f)
+        {
+            // Out of its melee band, or no more room behind it: it decides again at once, and its
+            // shot or its swing is due.
+            combatStepDecisionTime = 0.0f;
+            stateTime = 0.0f;
+        }
         combatStepTime = 0.0f;
-        stepCarryTime = 0.0f;
+        backOnTime = 0.0f;
 
         if (combatStepDecisionTime <= 0.0f)
         {
@@ -1533,7 +1598,35 @@ public class Critter : UUObject
         return false;
     }
 
-    /// <summary>Whether this creature takes the step and its target is closer than the original's 7/8 of a tile.</summary>
+    /// <summary>
+    /// How far from its target's feet a swing's lunge leaves a creature: every attack clip asks for it
+    /// in its OnLunge event, and SetState() for the clips that have none.
+    /// </summary>
+    private const float LungeRange = 2.0f;
+
+    /// <summary>
+    /// Where a creature stands to fight, on the floor, feet to feet: where its lunge leaves it. One
+    /// with a missile keeps the original's one tile instead, though it too strikes from LungeRange: so
+    /// its own blow leaves it too close, it backs away after it, and that takes it out of its melee
+    /// band to shoot (BackOn()). With the lunge's distance for it as well, a sling goblin went on
+    /// fighting hand to hand until its target walked into it, which the user saw at once (28 December
+    /// 2026); the original's gets out against a target that stands still, about every other time in
+    /// ten seconds.
+    /// </summary>
+    private float StandRange => HasProjectileWeapon ? Tile.xzScale : LungeRange;
+
+    /// <summary>
+    /// Too close, on the floor, feet to feet. In the original a creature closes in to one tile, stands
+    /// between 7 and 8 eighths of it and steps back under 7 (UW.EXE 0x19b0d, crit_offense_find_target,
+    /// and UW.EXE 0x197af, crit_attack, AI.C), so only a target that comes nearer than where it stands
+    /// makes it give ground. Here a creature strikes from where its lunge ends, LungeRange, nearer than
+    /// the original's 7 eighths, 2.63 m: with that distance kept it stepped back after every blow of
+    /// its own. So too close is the original's 7/8 of where the creature stands (StandRange). The
+    /// user's choice of 28 December 2026.
+    /// </summary>
+    private float TooCloseRange => 7.0f / 8.0f * StandRange;
+
+    /// <summary>Whether this creature takes the step and its target is too close (TooCloseRange).</summary>
     private bool IsCrowdedInCombat()
     {
         if (!StepsInCombat() || cachedCharacterController == null || !cachedCharacterController.enabled)
@@ -1541,15 +1634,22 @@ public class Critter : UUObject
             return false;
         }
 
-        float distance = GetDistanceToTarget();
         if (CastsFromRange)
         {
             // A caster starts backing away within CasterBackOffStart and goes on until it is
             // CasterBackOffEnd away again.
-            keepingAway = distance < (keepingAway ? CasterBackOffEnd : CasterBackOffStart);
+            keepingAway = GetDistanceToTarget() < (keepingAway ? CasterBackOffEnd : CasterBackOffStart);
             return keepingAway;
         }
-        return distance < 0.7f * meleeAttackRange;
+        return FloorDistanceToTarget() < TooCloseRange;
+    }
+
+    /// <summary>How far the target's feet are, on the floor.</summary>
+    private float FloorDistanceToTarget()
+    {
+        Vector3 toTarget = GetTargetFootPos() - transform.position;
+        toTarget.y = 0.0f;
+        return toTarget.magnitude;
     }
 
     /// <summary>
@@ -1568,9 +1668,100 @@ public class Critter : UUObject
         };
     }
 
+    /// <summary>
+    /// The speed, in the original's units, of the step the last decision started; 0 when it started none.
+    /// </summary>
+    private int lastStepUnits;
+
+    /// <summary>Whether the step in progress is a dodge (Dodges()), which lasts its decision however far the target is.</summary>
+    private bool dodging;
+
+    /// <summary>
+    /// How much farther than LungeRange a swing may start: its lunge covers that much. Farther off the
+    /// creature goes nearer on its feet first (MustCloseIn()).
+    /// </summary>
+    private const float LungeSlack = 0.5f;
+
+    /// <summary>Whether the step in progress closes in on the target (MustCloseIn()); it ends at LungeRange.</summary>
+    private bool closingIn;
+
+    /// <summary>
+    /// Whether a creature in its stance has to go nearer its target before it swings: farther than
+    /// its lunge's distance by more than <paramref name="slack"/>, still within its melee band, and
+    /// with room to go. In the original a creature in a fight runs at a target more than one tile
+    /// away, and a swing rolled on that tick is cancelled (UW.EXE 0x19b0d, crit_offense_find_target,
+    /// AI.C): it strikes from where it stands. Here a swing started from up to 5 m away and its lunge
+    /// slid the creature up to 3 m under the attack clip, which the user found ugly whenever he stepped
+    /// back from a creature (28 December 2026). Where it cannot go nearer - a ledge, water, a wall,
+    /// another creature in its way, a target that backs off as fast as it comes (closeInBlockedAt) -
+    /// it strikes from where it is, as before.
+    /// </summary>
+    private bool MustCloseIn(float slack)
+    {
+        if (CastsFromRange || !StepsInCombat() || cachedCharacterController == null || !cachedCharacterController.enabled)
+        {
+            return false;
+        }
+        Vector3 toTarget = GetTargetFootPos() - transform.position;
+        toTarget.y = 0.0f;
+        float distance = toTarget.magnitude;
+        if (closeInBlockedAt >= 0.0f && Mathf.Abs(distance - closeInBlockedAt) < LungeSlack)
+        {
+            return false;
+        }
+        return distance > LungeRange + slack && GetDistanceToTarget() < MeleeBand && IsCombatStepSafe(toTarget / distance);
+    }
+
+    /// <summary>The distance on the floor at which the closing step in progress began its decision.</summary>
+    private float closeInFrom;
+
+    /// <summary>
+    /// The distance on the floor at which a closing step got no nearer, negative for none: while the
+    /// target stays about that far the creature does not try again, and strikes from where it is.
+    /// </summary>
+    private float closeInBlockedAt = -1.0f;
+
+    /// <summary>
+    /// Whether a creature that is where it fights from, neither too close nor farther than it stands
+    /// (StandRange), shifts this decision. In the original a creature between backing off and closing in
+    /// takes a random heading at speed 1 with chance Dexterity in 64 on every tick, and otherwise
+    /// stands (UW.EXE 0x197af, crit_attack, AI.C): the nimbler it is, the more it shifts about between
+    /// its blows. Not a creature that casts from range, which keeps its own distance.
+    /// </summary>
+    private bool Dodges()
+    {
+        if (CastsFromRange || !StepsInCombat() || cachedCharacterController == null || !cachedCharacterController.enabled)
+        {
+            return false;
+        }
+        return FloorDistanceToTarget() <= StandRange && Random.Range(0, 64) < stats.Dexterity;
+    }
+
     private bool TryStartCombatStep()
     {
-        if (!IsCrowdedInCombat())
+        int unitsBefore = lastStepUnits;
+        bool wasClosingIn = closingIn;
+        lastStepUnits = 0;
+        dodging = false;
+        closingIn = false;
+        float floorDistance = FloorDistanceToTarget();
+        if (wasClosingIn && floorDistance > LungeRange && floorDistance > closeInFrom - 0.25f * ChaseSpeed * CombatStepPeriod)
+        {
+            // A whole decision of closing in, still short of the place and hardly nearer: something is in the way.
+            closeInBlockedAt = floorDistance;
+        }
+        else if (closeInBlockedAt >= 0.0f && Mathf.Abs(floorDistance - closeInBlockedAt) >= LungeSlack)
+        {
+            closeInBlockedAt = -1.0f;
+        }
+        // One that is closing in goes on to where its lunge would leave it, not only to within its slack,
+        // and through the distance it would step back from. One with a missile, which stands farther
+        // off than it strikes from (StandRange), sets out only when its swing is due.
+        bool goesOnClosingIn = wasClosingIn && MustCloseIn(0.0f);
+        bool tooClose = !goesOnClosingIn && IsCrowdedInCombat();
+        bool tooFar = goesOnClosingIn
+            || (!tooClose && (!HasProjectileWeapon || stateTime < 0.0f) && MustCloseIn(LungeSlack));
+        if (!tooClose && !tooFar && !Dodges())
         {
             return false;
         }
@@ -1604,12 +1795,55 @@ public class Critter : UUObject
             return true;
         }
 
+        if (tooFar)
+        {
+            // At its run, as the original's creature goes at a target that has stepped away; after a
+            // step the other way it stands this decision first, as below.
+            int runUnits = Mathf.RoundToInt(ChaseSpeed / CreatureSpeedUnit);
+            if (unitsBefore > 1 && runUnits > 1 && Vector3.Angle(combatStepDirection, toTarget) > 67.5f)
+            {
+                return false;
+            }
+
+            combatStepDirection = toTarget;
+            combatStepSpeed = ChaseSpeed;
+            combatStepTime = CombatStepPeriod;
+            lastStepUnits = runUnits;
+            closingIn = true;
+            closeInFrom = floorDistance;
+            ChangeAnimation(GaitClip(ChaseSpeed));
+            return true;
+        }
+
+        if (!tooClose)
+        {
+            // The dodge: one of the eight headings, at speed 1, for this decision.
+            Vector3 shift = Quaternion.AngleAxis(45.0f * Random.Range(0, 8), Vector3.up) * toTarget;
+            if (!IsCombatStepSafe(shift))
+            {
+                return false;
+            }
+
+            combatStepDirection = shift;
+            combatStepSpeed = CreatureSpeedUnit;
+            combatStepTime = CombatStepPeriod;
+            lastStepUnits = 1;
+            dodging = true;
+            ChangeAnimation("Walk");
+            return true;
+        }
+
         bool aside = Random.Range(0, 4) == 0;
         Vector3 direction = aside
             ? Quaternion.AngleAxis(Random.Range(0, 2) == 0 ? 90.0f : -90.0f, Vector3.up) * toTarget
             : -toTarget;
         int units = aside ? 2 * stats.WalkSpeed / 3 : 2;
-        if (units == 0 || !IsCombatStepSafe(direction))
+        // A creature moving above speed 1 that would turn 90 degrees or more at a speed above 1 stands
+        // this tick instead, and moves on the next (UW.EXE 0x1ac8c, constrain_movement, AI.C): so a step
+        // aside after a step back, or the other way, costs a decision standing, and of the original's
+        // too-close ticks 2 in 30 move aside, not 1 in 4.
+        bool turnsAtSpeed = unitsBefore > 1 && units > 1 && Vector3.Angle(combatStepDirection, direction) > 67.5f;
+        if (units == 0 || turnsAtSpeed || !IsCombatStepSafe(direction))
         {
             return false;
         }
@@ -1617,6 +1851,7 @@ public class Critter : UUObject
         combatStepDirection = direction;
         combatStepSpeed = units * CreatureSpeedUnit;
         combatStepTime = CombatStepPeriod;
+        lastStepUnits = units;
         ChangeAnimation("Walk");
         return true;
     }
@@ -1625,33 +1860,10 @@ public class Critter : UUObject
     private void MoveCombatStep()
     {
         TurnTo(GetTargetFootPos(), combatTurnSpeed, 30.0f);
-        Vector3 toTarget = GetTargetFootPos() - transform.position;
-        toTarget.y = 0.0f;
-        if (Vector3.Dot(combatStepDirection, toTarget.normalized) < -0.5f)
+        if (IsSteppingBack())
         {
-            PlayWalkBackward();
+            PlayWalkBackward(combatStepSpeed);
         }
-        MoveStepFrame();
-    }
-
-    /// <summary>
-    /// Moves one frame of a step that a swing carries, facing the target while the attack plays
-    /// (SwingCarryTime). Stops at a wall, a drop, water or lava, as the step does.
-    /// </summary>
-    private void CarryStepInSwing()
-    {
-        stepCarryTime -= WorldTime.DeltaTime;
-        if (stepCarryTime <= 0.0f || !IsCombatStepSafe(combatStepDirection))
-        {
-            stepCarryTime = 0.0f;
-            return;
-        }
-        TurnTo(GetTargetFootPos(), combatTurnSpeed, 20.0f);
-        MoveStepFrame();
-    }
-
-    private void MoveStepFrame()
-    {
         ScaleGait(combatStepSpeed);
         Vector3 motion = combatStepDirection * (combatStepSpeed * WorldTime.DeltaTime);
         if (movementType != EMovementType.Flying)
@@ -1677,33 +1889,32 @@ public class Critter : UUObject
         PushOnContact(hit, pushSpeed, this);
     }
 
-    private float walkBackwardTime;
-
     /// <summary>
     /// Plays the walk backwards, for a creature that backs away facing its target. Ours: no
     /// creature has a clip for it. The animator is held still and the walk's time is run down by
     /// hand; Update() sets the animator's speed back to 1 every frame, so it resumes by itself as
-    /// soon as the creature stops backing.
+    /// soon as the creature stops backing. The walk is blended in first, playing forwards, and turns back from
+    /// the pose it has then: set at once, it cut the blend from a swing short, and the creature jumped.
+    /// The clip runs at the rate that matches <paramref name="speed"/>, as a walk forwards does (ScaleGait()).
     /// </summary>
-    private void PlayWalkBackward()
+    private void PlayWalkBackward(float speed)
     {
         if (cachedAnimator == null)
         {
             return;
         }
         int walk = Animator.StringToHash("Walk");
-        if (!cachedAnimator.HasState(0, walk))
+        ChangeAnimation("Walk");
+        AnimatorStateInfo info = cachedAnimator.GetCurrentAnimatorStateInfo(0);
+        if (info.shortNameHash != walk || cachedAnimator.IsInTransition(0))
         {
-            ChangeAnimation("Walk");
             return;
         }
 
-        AnimatorStateInfo info = cachedAnimator.GetCurrentAnimatorStateInfo(0);
-        float length = info.shortNameHash == walk && info.length > 0.01f && !float.IsInfinity(info.length) ? info.length : 1.0f;
-        walkBackwardTime = Mathf.Repeat(walkBackwardTime - WorldTime.DeltaTime / length, 1.0f);
-        cachedAnimator.Play(walk, 0, walkBackwardTime);
+        float length = info.length > 0.01f && !float.IsInfinity(info.length) ? info.length : 1.0f;
+        float rate = walkClipSpeed > 0.0f ? Mathf.Clamp(speed / walkClipSpeed, MinGaitRate, MaxGaitRate) : 1.0f;
+        cachedAnimator.Play(walk, 0, Mathf.Repeat(info.normalizedTime - rate * WorldTime.DeltaTime / length, 1.0f));
         cachedAnimator.speed = 0.0f;
-        currentAnimation = "Walk";
     }
 
     /// <summary>
@@ -2476,6 +2687,19 @@ public class Critter : UUObject
         return candidateStates;
     }
 
+    /// <summary>The attack clip of the rats and the spiders that leaps at the target; their other one bites in place.</summary>
+    private const string LeapState = "Attack_Jump";
+
+    /// <summary>The farthest a lunge may slide a creature that has a leap before the leap is used for it.</summary>
+    private const float LeapFrom = 0.2f;
+
+    /// <summary>
+    /// Whether the swing that is starting has ground to cover, more than LeapFrom: a creature with a
+    /// leap then leaps (LeapState), which hides the lunge under it; its bite, legs still, showed it as a
+    /// slide. The user's choice of 28 December 2026. Close enough, the two are drawn at random as before.
+    /// </summary>
+    private bool leapsIntoBlow;
+
     protected virtual void ChangeAnimation(string animationName)
     {
         if (cachedAnimator != null && animationName != currentAnimation)
@@ -2484,6 +2708,10 @@ public class Critter : UUObject
             {
                 string[] candidateStates = GetAttackCandidateStates();
                 string chosenState = candidateStates[Random.Range(0, candidateStates.Length)];
+                if (leapsIntoBlow && System.Array.IndexOf(candidateStates, LeapState) >= 0)
+                {
+                    chosenState = LeapState;
+                }
                 cachedAnimator.CrossFadeInFixedTime(chosenState, 0.15f);
             }
             else
@@ -2782,12 +3010,6 @@ public class Critter : UUObject
     /// <param name="idealRange">The ideal minimum distance from target (in meters)</param>
     public void OnLunge(float idealRange)
     {
-        if (stepCarryTime > 0.0f)
-        {
-            // The swing carries the creature's step instead (SwingCarryTime).
-            return;
-        }
-
         mLungeTime = 0.5f;
         mLungeIdealRange = idealRange;
 
@@ -3149,8 +3371,6 @@ public class Critter : UUObject
         {
             Debug.Log($"{name} {Time.realtimeSinceStartup:F3} state -> {newState}");
         }
-        // A step a swing carries goes on only from the swing into the stance that follows it.
-        bool carryingStep = state == EState.Attack && newState == EState.CombatIdle && stepCarryTime > 0.0f;
         bool afterShot = state == EState.ProjectileAttack;
         // The advance after a missed shot ends with a blow in melee, and when the fight ends.
         if (newState is not (EState.Idle or EState.TurnToApproach or EState.Approach or EState.CombatIdle
@@ -3230,20 +3450,13 @@ public class Critter : UUObject
             slot = 0;
             stateTime = Random.Range(0.0f, StanceMaxSeconds);
             stanceAfterShot = afterShot;
-            if (carryingStep)
-            {
-                // The rest of the step the swing carried, before the creature decides again.
-                ChangeAnimation("Walk");
-                combatStepTime = stepCarryTime;
-                combatStepDecisionTime = stepCarryTime;
-            }
-            else
-            {
-                ChangeAnimation("CombatIdle");
-                combatStepTime = 0.0f;
-                combatStepDecisionTime = 0.0f;
-                stepCarryTime = 0.0f;
-            }
+            ChangeAnimation("CombatIdle");
+            combatStepTime = 0.0f;
+            combatStepDecisionTime = 0.0f;
+            backOnTime = 0.0f;
+            lastStepUnits = 0;
+            dodging = false;
+            closingIn = false;
             PlayerObject.Player.RegisterEncounteredCritter(type, levelIndex, objectIndex, originalHp);
             break;
         case EState.CombatTurn:
@@ -3264,20 +3477,19 @@ public class Critter : UUObject
                 ? attackIndex + 1
                 : (slots.Count > 0 ? slots[Random.Range(0, slots.Count)] : 0);
             }
+            leapsIntoBlow = FloorDistanceToTarget() > LungeRange + LeapFrom;
             ChangeAnimation("Attack");
             stateTime = 1.0f; // one second is more time for the player to dodge
             mLungeTime = 0.0f; // Reset lunge timer - will be set by animation event
             mLungeDirection = Vector3.zero;
             mLungeDestination = Vector3.zero;
-            // A swing that starts during a step, while the target is still too close, carries it
-            // on and does not lunge (SwingCarryTime).
-            stepCarryTime = combatStepTime > 0.0f && !CastsFromRange && IsCrowdedInCombat() ? SwingCarryTime : 0.0f;
-            if (stepCarryTime <= 0.0f && cachedAnimator != null && movementType != EMovementType.Swimming && !CastsFromRange && !AttackHasLungeEvent())
+            backedOn = false;
+            if (cachedAnimator != null && movementType != EMovementType.Swimming && !CastsFromRange && !AttackHasLungeEvent())
             {
                 // The ghosts' and the fire elemental's attacks have no lunge of their own, so they
                 // struck from wherever they stood, up to meleeAttackRange away; this lunges as the
                 // other creatures' clips do, to the 2 m every one of them asks for.
-                OnLunge(2.0f);
+                OnLunge(LungeRange);
             }
             Music.InCombat(this);
             break;
@@ -3294,6 +3506,7 @@ public class Critter : UUObject
         case EState.ProjectileAttack:
             slot = crit.frameCount[5] > 0 ? 5 : 1;
             travelSinceShot = 0.0f;
+            backedOn = false;
             // the spell first: a caster's clip follows it (Caster.ChangeAnimation()). Not for a slinger,
             // whose shot is a stone: its row's spell bytes are 0, which is Light, and a cast of it took
             // the place of the stone.
@@ -5384,6 +5597,42 @@ public class Critter : UUObject
     }
 
     /// <summary>
+    /// Whether a blow can pass from this creature to the one it attacks: the view from middle to middle
+    /// (IsViewToTargetClear()), or the line from the top of the one to the top of the other. The
+    /// original asks no line of a melee blow, only that the two be near on the floor and overlap in
+    /// height (UW.EXE 0x24876, resolve_attack, COMBAT.C); the view was asked here to keep a creature
+    /// from striking through a wall or a closed door, which close both lines. The lip of a bank closes
+    /// only the lower: a creature on the bank and a player in the lava two steps under it could not
+    /// strike, where their bodies overlap in height and the original's would. The user saw it come up
+    /// to the bank and then run for cover (28 December 2026).
+    /// </summary>
+    private bool IsBlowLineClear()
+    {
+        return IsViewToTargetClear() || IsTopLineClear();
+    }
+
+    /// <summary>Whether nothing of the level crosses the line from the top of this creature to the top of the one it attacks.</summary>
+    private bool IsTopLineClear()
+    {
+        GetBody(out _, out float top);
+        Vector3 from = new(transform.position.x, top - 0.05f, transform.position.z);
+        Vector3 to;
+        if (attackTarget != null && attackTarget.hp > 0)
+        {
+            attackTarget.GetBody(out _, out float targetTop);
+            to = new Vector3(attackTarget.transform.position.x, targetTop - 0.05f, attackTarget.transform.position.z);
+        }
+        else
+        {
+            // the eye, which is always in the open: the original's 23 units of body end above the capsule
+            to = PlayerObject.Player.mainCamera!.transform.position;
+        }
+        Vector3 direction = to - from;
+        float distance = direction.magnitude;
+        return distance < 0.01f || !Physics.Raycast(from, direction / distance, distance, LayerMasks.EnvironmentAndCeiling);
+    }
+
+    /// <summary>
     /// Checks if the critter should be hidden because the player is on the opposite side of a closed door.
     /// </summary>
     /// <returns>True if the critter should be hidden due to door occlusion, false otherwise</returns>
@@ -5918,7 +6167,7 @@ public class Critter : UUObject
                             SetState(EState.TurnToApproach);
                         }
                         else if (path.Count == 0 && GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis
-                                 && IsViewToTargetClear() && SwingCouldMeetPlayer(GetFeetY()))
+                                 && IsBlowLineClear() && SwingCouldMeetPlayer(GetFeetY()))
                         {
                             SetState(EState.CombatIdle);
                         }
@@ -5928,7 +6177,7 @@ public class Critter : UUObject
                         }
                     }
                     else if (!reaches && attackTarget != null && path.Count == 0 && !CanDoProjectileAttack(0.0f)
-                             && !(GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis && IsViewToTargetClear()))
+                             && !(GetDistanceToTarget() < meleeAttackRange + meleeAttackHysteresis && IsBlowLineClear()))
                     {
                         // No way to the creature it fights, and no shot: it gives up on it, rather
                         // than seek a path to it on every frame. Ours: the original drops a target only
@@ -6178,7 +6427,7 @@ public class Critter : UUObject
                 }
                 // see if we're close enough to the target to attack
                 // A creature with a missile stops at its melee band, within which it does not shoot.
-                else if (!crossingLava && GetDistanceToTarget() < Mathf.Min(meleeAttackRange, MeleeBand) && IsViewToTargetClear())
+                else if (!crossingLava && GetDistanceToTarget() < Mathf.Min(meleeAttackRange, MeleeBand) && IsBlowLineClear())
                 {
                     Music.InCombat(this);
                     SetState(EState.CombatIdle);
@@ -6218,7 +6467,14 @@ public class Critter : UUObject
                     stateTime -= WorldTime.DeltaTime;
                     if (stateTime < 0.0f)
                     {
-                        CheckTransitionToAttack();
+                        if (BacksOnInsteadOfSwinging())
+                        {
+                            BackOn();
+                        }
+                        else if (!MustCloseIn(LungeSlack))
+                        {
+                            CheckTransitionToAttack();
+                        }
                     }
                     break;
                 }
@@ -6228,7 +6484,15 @@ public class Critter : UUObject
                 }
                 else
                 {
-                    initialTurnAngle = Vector3.Angle(transform.forward, GetTargetFootPos() - transform.position);
+                    // On the floor and signed, as the original faces its target from the horizontal offsets
+                    // alone (UW.EXE 0x197af, crit_attack, AI.C): the angle in space was never negative, so the
+                    // turn was always to the right, and it read 20 to 30 degrees for a flyer holding its
+                    // height over a target it faced, which then turned for a second before every swing.
+                    Vector3 toTarget = GetTargetFootPos() - transform.position;
+                    toTarget.y = 0.0f;
+                    Vector3 facing = transform.forward;
+                    facing.y = 0.0f;
+                    initialTurnAngle = Vector3.SignedAngle(facing, toTarget, Vector3.up);
                     if (Mathf.Abs(initialTurnAngle) > 20.0f)
                     {
                         SetState(EState.CombatTurn);
@@ -6239,7 +6503,15 @@ public class Critter : UUObject
                 stateTime -= WorldTime.DeltaTime;
                 if (stateTime < 0.0f)
                 {
-                    CheckTransitionToAttack();
+                    if (MustCloseIn(LungeSlack))
+                    {
+                        // The swing waits for the creature to go nearer, which it decides at once.
+                        combatStepDecisionTime = 0.0f;
+                    }
+                    else
+                    {
+                        CheckTransitionToAttack();
+                    }
                 }
                 break;
             case EState.CombatTurn:
@@ -6257,15 +6529,8 @@ public class Critter : UUObject
                 break;
             case EState.Attack:
                 TryCloseDoorIfTrapped();
-                if (stepCarryTime > 0.0f)
-                {
-                    CarryStepInSwing();
-                }
-                else
-                {
                 // Lunge forward if triggered by animation event
                 UpdateLunge();
-                }
 
                 if (cachedAnimator == null)
                 {
@@ -6384,7 +6649,7 @@ public class Critter : UUObject
                 {
                     backOffLeft = Mathf.Max(0.0f, backOffLeft - WorldTime.DeltaTime);
                     TurnTo(PlayerObject.Player.transform.position, fleeTurnSpeed, 20.0f);
-                    PlayWalkBackward();
+                    PlayWalkBackward(BackOffSpeed);
                     arrived = MoveAlongPath(BackOffSpeed, 0.3f);
                 }
                 else
@@ -6546,18 +6811,18 @@ public class Critter : UUObject
     private bool stanceAfterShot;
 
     /// <summary>
-    /// A creature with a missile that finds itself beyond the melee band in its combat stance - a
-    /// swing has carried it out, or the target has stepped back - takes up its missile on its next
+    /// A creature with a missile that finds itself beyond the melee band in its combat stance - it
+    /// has backed out (BackOn()), or the target has stepped back - takes up its missile on its next
     /// tick, as the original tries its shot on every tick there (UW.EXE 0x19541), instead of
     /// waiting out the stance; one whose last missile met a wall goes on coming closer
-    /// (MissileMissed()). Not while a swing still carries its step. The stance after a shot is
-    /// waited out as before, so the creatures fire at the remake's rate, except a slinger, whose
+    /// (MissileMissed()). Not while it is still backing on, which ends beyond the band's edge
+    /// (BackOnMargin). The stance after a shot is waited out as before, so the creatures fire at the remake's rate, except a slinger, whose
     /// rate is the original's roll (RollSlingShot()).
     /// </summary>
     private bool TryTakeUpMissile()
     {
         missileCheckTime -= WorldTime.DeltaTime;
-        if (!HasProjectileWeapon || CastsFromRange || stepCarryTime > 0.0f || missileCheckTime > 0.0f
+        if (!HasProjectileWeapon || CastsFromRange || backOnTime > 0.0f || missileCheckTime > 0.0f
             || (stanceAfterShot && !Slings && !advancingAfterMiss))
         {
             return false;
@@ -6647,7 +6912,7 @@ public class Critter : UUObject
     /// </summary>
     private void EndProjectileIdle()
     {
-        if (GetDistanceToTarget() < MeleeBand && IsViewToTargetClear())
+        if (GetDistanceToTarget() < MeleeBand && IsBlowLineClear())
         {
             CheckTransitionToAttack();
         }
@@ -6685,9 +6950,12 @@ public class Critter : UUObject
             float distanceToTarget = GetDistanceToTarget();
             // Not through a wall or a closed door: near enough is not enough, it has to reach. With
             // creatures that hear the player through both, one behind a door swung at it.
-            if (distanceToTarget < MeleeBand && IsViewToTargetClear())
+            if (distanceToTarget < MeleeBand && IsBlowLineClear())
             {
-                SetState(EState.Attack);
+                // From anywhere but the stance - the end of a stance turn, the end of the wait before a
+                // shot - a creature that has to go nearer first goes through the stance, which takes it
+                // there on its feet (MustCloseIn()); the stance itself asks before it calls this.
+                SetState(state != EState.CombatIdle && MustCloseIn(LungeSlack) ? EState.CombatIdle : EState.Attack);
             }
             else if (CanDoProjectileAttack(0.0f))
             {
@@ -9534,9 +9802,9 @@ public class Critter : UUObject
         Vector3 meleeAttackPos = GetMeleeAttackPos();
         Vector3 dir = GetTargetPos() - meleeAttackPos;
         float checkDist = dir.magnitude;
-        if (Physics.Raycast(GetMeleeAttackPos(), dir / checkDist, checkDist, LayerMasks.EnvironmentAndCeiling))
+        if (Physics.Raycast(GetMeleeAttackPos(), dir / checkDist, checkDist, LayerMasks.EnvironmentAndCeiling) && !IsTopLineClear())
         {
-            // miss
+            // miss: a wall or a door between them, not the lip of a bank (IsBlowLineClear())
             return;
         }
 
