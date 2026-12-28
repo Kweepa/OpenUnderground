@@ -10,7 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 2326492078144238336}
   - component: {fileID: 5459312239517412462}
-  m_Layer: 11
+  m_Layer: 13
   m_Name: 192Plant
   m_TagString: Untagged
   m_Icon: {fileID: 0}
@@ -69,8 +69,9 @@ MonoBehaviour:
   special: 0
   cachedRenderer: {fileID: 0}
   contents: []
+  isIncidental: 1
   used: 0
-  isStatic: 0
+  isStatic: 1
   alignToFloor: 0
   loreResult: 0
   loreResultLoreLevel: -1
@@ -92,7 +93,7 @@ GameObject:
   - component: {fileID: 920543302010631473}
   - component: {fileID: 8130637004472392185}
   - component: {fileID: 6352012090103558963}
-  m_Layer: 11
+  m_Layer: 13
   m_Name: Plant
   m_TagString: Untagged
   m_Icon: {fileID: 0}
