@@ -91,6 +91,10 @@ public class DynamicLights : MonoBehaviour
     public const LightShadows ShadowType = LightShadows.Soft;
 
     /// <summary>
+    /// Shadows are on in the project's quality level, Fantastic, and each light here says whether it casts them. They
+    /// were off there and turned on from here while playing, and a build then drew none: with shadows off in the
+    /// quality level current when a build is made, Shader Graph's stripper for the built-in pipeline takes the
+    /// ShadowCaster pass of every shader out of it (Assets/Editor/ShadowCasterCheck.cs, which stops such a build).
     /// The shadow map and its biases, the same for every light here and the player's. At low resolution with a normal
     /// bias of 0.4 a giant rat, the humans' limbs and level 1's slim pillars left no shadow (the user, 13 December
     /// 2026): the bias pulls a caster in along its normals by a share of a texel, and a texel of a low cube map is wide.
@@ -117,8 +121,6 @@ public class DynamicLights : MonoBehaviour
     private readonly List<Entry> entries = new List<Entry>();
     private static readonly List<GameObject> wallLights = new List<GameObject>();
 
-    // What the quality level said before the first light here asked for shadows, put back at Off.
-    private static ShadowQuality? qualityShadows;
     private float nextShadowPass;
 
     private static DynamicLights Instance
@@ -136,7 +138,7 @@ public class DynamicLights : MonoBehaviour
     /// <summary>
     /// The shadows of the player's own light: on while Shadows is not Off and he carries a light or has cast one,
     /// off in the dark and under Night Vision, which lights nothing (the user, 13 December 2026). Asked every frame by
-    /// FlickerLight, it keeps this object alive, which turns the quality level's shadows on and off.
+    /// FlickerLight, it keeps this object alive, which decides which of the other lights cast theirs.
     /// </summary>
     public static LightShadows PlayerShadows()
     {
@@ -182,7 +184,6 @@ public class DynamicLights : MonoBehaviour
         }
 
         EShadows setting = Shadows;
-        SetQualityShadows(setting != EShadows.Off);
         int reach = setting == EShadows.All ? ShadowReachTiles : 0;
         float reachSqr = reach * LevelLoader.xzScale * reach * LevelLoader.xzScale;
         Vector3 eye = PlayerObject.Player != null ? PlayerObject.Player.transform.position : Vector3.zero;
@@ -215,31 +216,11 @@ public class DynamicLights : MonoBehaviour
         }
     }
 
-    // The default quality level, Fantastic, has shadows off: nothing in the game cast one before this mod. They are
-    // turned on only while a light may cast them, and the quality level's own value comes back at Off.
-    private static void SetQualityShadows(bool on)
-    {
-        if (on)
-        {
-            qualityShadows ??= QualitySettings.shadows;
-            if (QualitySettings.shadows != ShadowQuality.All)
-            {
-                QualitySettings.shadows = ShadowQuality.All;
-            }
-        }
-        else if (qualityShadows.HasValue)
-        {
-            QualitySettings.shadows = qualityShadows.Value;
-            qualityShadows = null;
-        }
-    }
-
     private void OnDestroy()
     {
         if (sInstance == this)
         {
             sInstance = null;
-            SetQualityShadows(false);
         }
     }
 
