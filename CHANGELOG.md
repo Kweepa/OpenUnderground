@@ -2,6 +2,10 @@
 
 ## Next release
 
+- Bloodstains are no longer a few large pixels: a splash, a smear, a trail of drops or one of seven other shapes, red or green, lit by your light as the floor is. They are wet under a creature you have just killed and dry once its body is gone, and a troll leaves a pool twice as large.
+
+- The magic that sparkles in one place of level 8 is again a play of small coloured lights in the air, as in the original, where a still picture lay on the floor.
+
 - The game closes quickly however many saves you have loaded: each load kept the world before it in memory, about 200 MB, and the exit took longer every time.
 
 - The mist of level 3 no longer slows the game down when you walk into it, which showed on a slower graphics card.

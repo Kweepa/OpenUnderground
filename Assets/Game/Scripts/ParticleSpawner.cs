@@ -129,6 +129,28 @@ public class ParticleSpawner : MonoBehaviour
         Destroy(effect, SpellLightStagger + SpellLightSeconds + 0.2f);
     }
 
+    /// <summary>
+    /// How many of the lights of a lasting spell effect start each second in a cubic metre, and their size (AddLastingSpellEffect()):
+    /// the user's choices of 29 December 2026, by eye beside the original's.
+    /// </summary>
+    private const float LastingLightsPerSecond = 54.0f;
+    private const float LastingLightSize = 1.25f * SpellLightSize;
+
+    /// <summary>
+    /// The spell effect that stands in a place instead of on a creature (PlacedSpellEffect): the same lights, of the four
+    /// colours, that come and go without end in a box of <paramref name="box"/> metres above the object's origin.
+    /// </summary>
+    public static void AddLastingSpellEffect(GameObject place, Vector3 box)
+    {
+        Material material = sParticleSpawner != null ? SpellLightMaterial() : null;
+        if (material != null)
+        {
+            float perSecond = LastingLightsPerSecond * box.x * box.y * box.z;
+            int most = Mathf.CeilToInt(perSecond * SpellLightSeconds) + 2;
+            AddSpellLights(place, most, 0.5f * box.y * Vector3.up, box, LastingLightSize, material, null, perSecond);
+        }
+    }
+
     // A mesh the creature's skinned meshes are baked into, kept between casts.
     private static Mesh bakedSpellMesh;
     private static readonly List<Vector3> spellMeshPoints = new List<Vector3>();
@@ -236,11 +258,12 @@ public class ParticleSpawner : MonoBehaviour
     /// <summary>
     /// <paramref name="count"/> lights of the spell effect (SpawnSpellEffect()) on the surface of a box of
     /// <paramref name="scale"/> centred at <paramref name="centre"/>, in the creature's space, on a child
-    /// object of their own.
+    /// object of their own: each once, or, with <paramref name="perSecond"/>, that many each second without end, anywhere in the box.
     /// </summary>
     private static void AddSpellLights(GameObject effect, int count, Vector3 centre, Vector3 scale, float size, Material material,
-                                       Color? colour)
+                                       Color? colour, float perSecond = 0.0f)
     {
+        bool lasting = perSecond > 0.0f;
         GameObject group = new GameObject("SpellLights");
         group.transform.SetParent(effect.transform, false);
         group.transform.localPosition = centre;
@@ -250,8 +273,8 @@ public class ParticleSpawner : MonoBehaviour
 
         ParticleSystem.MainModule main = lights.main;
         main.duration = SpellLightStagger;
-        main.loop = false;
-        main.playOnAwake = false;
+        main.loop = lasting;
+        main.playOnAwake = lasting; // it starts again each time its level is entered
         main.startLifetime = SpellLightSeconds;
         main.startSpeed = 0.0f;
         main.startSize = size;
@@ -275,8 +298,8 @@ public class ParticleSpawner : MonoBehaviour
 
         // the lights start one at a time, at random within the stagger
         ParticleSystem.EmissionModule emission = lights.emission;
-        emission.rateOverTime = 0.0f;
-        ParticleSystem.Burst[] bursts = new ParticleSystem.Burst[count];
+        emission.rateOverTime = perSecond;
+        ParticleSystem.Burst[] bursts = new ParticleSystem.Burst[lasting ? 0 : count];
         for (int i = 0; i < bursts.Length; i++)
         {
             bursts[i] = new ParticleSystem.Burst(Random.Range(0.0f, SpellLightStagger), 1);
@@ -284,7 +307,7 @@ public class ParticleSpawner : MonoBehaviour
         emission.SetBursts(bursts);
 
         ParticleSystem.ShapeModule shape = lights.shape;
-        shape.shapeType = ParticleSystemShapeType.BoxShell;
+        shape.shapeType = lasting ? ParticleSystemShapeType.Box : ParticleSystemShapeType.BoxShell;
         shape.scale = scale;
 
         // fading in and out

@@ -2709,10 +2709,10 @@ public class UUObject : LevelObject
             used = uuData.used;
             isStatic = uuData.isStatic;
             alignToFloor = uuData.alignToFloor;
-            if (type == EObjectType.Plant && !isStatic && initialTile != null)
+            if (type is EObjectType.Plant or EObjectType.SpellEffect && !isStatic && initialTile != null)
             {
-                // From a save made while the plant was a body, which could lie anywhere, under the floor too: it goes
-                // back to its place in the data. The object may be on another level, so its activity is kept.
+                // From a save made while the plant was a body, which could lie anywhere, under the floor too, or the
+                // spell effect a picture that fell to the floor: it goes back to its place in the data. The object may be on another level, so its activity is kept.
                 isStatic = true;
                 bool active = gameObject.activeSelf;
                 positionInWorldUsingSpawnLocation(1.0f, false);
