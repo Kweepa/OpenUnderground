@@ -238,6 +238,7 @@ namespace Game.Scripts.CritterVariants
             base.Update();
 
             UpdateFireSoundVolume();
+            UpdateFlameSpeed();
         }
 
         public override void PostLoadInitialize(bool restoredFromSave = false)
@@ -255,6 +256,34 @@ namespace Game.Scripts.CritterVariants
         /// 0.75 m wide in truth, stuck in doorways.
         /// </summary>
         protected override Vector3 ModelStretch => new Vector3(1.0f, 1.5f, 1.5f);
+
+        /// <summary>
+        /// How fast the flames burn, 1 as their particle systems were made. Ours, the user's choice of 29 December
+        /// 2026: grown with the model, they rise faster than they were made to, and flickered too fast. Slower,
+        /// they last longer and rise as far.
+        /// </summary>
+        private const float FlameSpeed = 0.75f;
+
+        private ParticleSystem[] flames;
+        private float flameSpeedSet;
+
+        /// <summary>Holds the flames to their speed, slower still when Time Warp slows the creatures.</summary>
+        private void UpdateFlameSpeed()
+        {
+            float speed = FlameSpeed * WorldTime.CreatureScale;
+            if (flames != null && Mathf.Approximately(speed, flameSpeedSet))
+            {
+                return;
+            }
+
+            flames ??= GetComponentsInChildren<ParticleSystem>(true);
+            flameSpeedSet = speed;
+            foreach (ParticleSystem flame in flames)
+            {
+                ParticleSystem.MainModule main = flame.main;
+                main.simulationSpeed = speed;
+            }
+        }
 
         /// <summary>The jaw of the model, where the fireball leaves from (GetProjectileLaunchPosition()).</summary>
         private Transform jaw;
