@@ -922,7 +922,7 @@ MonoBehaviour:
   whoami: 0
   walkClipSpeed: 0.77
   confusedSpeed: 2
-  runClipSpeed: 0.77
+  runClipSpeed: 1.14
   flyerBobMagnitude: 0.5
   flyerBobSpeed: 1
   originalHp: 0

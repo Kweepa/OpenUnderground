@@ -601,11 +601,16 @@ public class Critter : UUObject
     // 0.6, and of the outcast, 1.25), and now moves at its data's (WalkSpeed, RunSpeed) with the clip sped up or slowed
     // to match (ScaleGait()). The prefabs' values were measured on the clips (9 December 2026): how fast the toes slide
     // back while on the ground, by forward kinematics of the skeleton in the FBX; a goblin's walk 1.29 and run 3.82.
-    // Flyers, swimmers and crawlers, with no foot on the ground, keep 1 and 3.
+    // Flyers, swimmers and crawlers, with no foot on the ground, keep 1 and 3. They are the model's as it was made:
+    // one drawn bigger takes longer steps (clipGrowth).
     [UnityEngine.Serialization.FormerlySerializedAs("walkSpeed")]
     public float walkClipSpeed = 1.0f;
     [UnityEngine.Serialization.FormerlySerializedAs("runSpeed")]
     public float runClipSpeed = 3.0f;
+
+    // How much longer the model's steps are than as made, 1 for most: how much bigger it is drawn (CreatureBodies),
+    // and stretched forwards (ModelStretch). Set with the growth, in ApplyOwnBody().
+    private float clipGrowth = 1.0f;
 
     // The fastest the Walk clip may be played, as a share of walkClipSpeed, for a creature whose walk is made to be
     // slow; 0 for none. 1.3 on the ghoul, whose shamble (0.59 m/s) looked wrong at its data's walk, 2.8 times as
@@ -1443,7 +1448,7 @@ public class Critter : UUObject
     /// </summary>
     private string GaitClip(float speed)
     {
-        return speed > WalkToRunRate * walkClipSpeed ? "Run" : "Walk";
+        return speed > WalkToRunRate * walkClipSpeed * clipGrowth ? "Run" : "Walk";
     }
 
     // The fastest the Walk clip is played before the Run takes over (GaitClip()).
@@ -1469,7 +1474,7 @@ public class Critter : UUObject
         float clipSpeed = currentAnimation == "Run" ? runClipSpeed : currentAnimation == "Walk" ? walkClipSpeed : 0.0f;
         if (clipSpeed > 0.0f)
         {
-            cachedAnimator.speed = Mathf.Clamp(speed / clipSpeed, MinGaitRate, MaxGaitRate) * WorldTime.CreatureScale;
+            cachedAnimator.speed = Mathf.Clamp(speed / (clipSpeed * clipGrowth), MinGaitRate, MaxGaitRate) * WorldTime.CreatureScale;
         }
     }
 
@@ -1912,7 +1917,7 @@ public class Critter : UUObject
         }
 
         float length = info.length > 0.01f && !float.IsInfinity(info.length) ? info.length : 1.0f;
-        float rate = walkClipSpeed > 0.0f ? Mathf.Clamp(speed / walkClipSpeed, MinGaitRate, MaxGaitRate) : 1.0f;
+        float rate = walkClipSpeed > 0.0f ? Mathf.Clamp(speed / (walkClipSpeed * clipGrowth), MinGaitRate, MaxGaitRate) : 1.0f;
         cachedAnimator.Play(walk, 0, Mathf.Repeat(info.normalizedTime - rate * WorldTime.DeltaTime / length, 1.0f));
         cachedAnimator.speed = 0.0f;
     }
@@ -9471,6 +9476,7 @@ public class Critter : UUObject
         if (!Mathf.Approximately(body.modelScale, 1.0f) || ModelStretch != Vector3.one)
         {
             GrowModel(body.modelScale, ModelStretch);
+            clipGrowth = body.modelScale * ModelStretch.z;
         }
     }
 
