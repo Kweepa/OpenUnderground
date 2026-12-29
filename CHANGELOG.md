@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The game closes quickly however many saves you have loaded: each load kept the world before it in memory, about 200 MB, and the exit took longer every time.
+
 - The mist of level 3 no longer slows the game down when you walk into it, which showed on a slower graphics card.
 
 - Doors open to the side they open to in the original: from level 3 down about fifty of them, secret doors included, opened the wrong way. And a massive door is now one that no blow can break, while any other can be broken down: two doors of level 2 now read sturdy and give way, and two locked ones of level 3 read massive and hold.
