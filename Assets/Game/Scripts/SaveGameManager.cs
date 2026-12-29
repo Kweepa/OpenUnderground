@@ -932,6 +932,8 @@ public class SaveGameManager : MonoBehaviour
             TutorialManager.ResetSession();
             PlayerObject.Player?.StartAfterLoad();
             
+            StartCoroutine(FreeWhatTheLoadLeft());
+
             ++gamesLoaded;
             Debug.Log($"Game loaded successfully in {Time.realtimeSinceStartup - startTime:F3}s");
         }
@@ -943,6 +945,18 @@ public class SaveGameManager : MonoBehaviour
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Frees the meshes and materials of the world the load took apart: the level's, the doors', the pillars'.
+    /// Unity keeps one made in code after its object is destroyed, until this call or a new scene, and a load
+    /// stays in the scene, so each load left another world's behind. A frame later, when what the load
+    /// destroyed is gone, under the fade in from black.
+    /// </summary>
+    private static IEnumerator FreeWhatTheLoadLeft()
+    {
+        yield return null;
+        yield return Resources.UnloadUnusedAssets();
     }
 
     // The player of a world a failed load left half built: nothing is saved from it (CanSaveNow()). A
