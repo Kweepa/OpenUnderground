@@ -11,6 +11,7 @@ GameObject:
   - component: {fileID: 3977001405728921539}
   - component: {fileID: 9078954877649694568}
   - component: {fileID: 6971191327873838024}
+  - component: {fileID: 5120364718290461873}
   m_Layer: 0
   m_Name: MistCloud
   m_TagString: Untagged
@@ -4833,6 +4834,18 @@ ParticleSystemRenderer:
   m_MeshWeighting2: 1
   m_MeshWeighting3: 1
   m_MaskInteraction: 0
+--- !u!114 &5120364718290461873
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3979548454268804240}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 679fe1b237204ff3956b8bc7d0bfd6b7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
 --- !u!1 &4280035691213399112
 GameObject:
   m_ObjectHideFlags: 0

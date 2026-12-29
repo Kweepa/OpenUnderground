@@ -143,6 +143,11 @@ public class FlickerLight : MonoBehaviour
     private static readonly int playerLightShadeId = Shader.PropertyToID("_PlayerLightShade");
     private static readonly int playerLightSizeId = Shader.PropertyToID("_PlayerLightSize");
 
+    /// <summary>
+    /// The light the player sees by: his own, or the eye's under Roaming Sight. For what is lit by hand (MistCloud).
+    /// </summary>
+    public static Light LightInUse { get; private set; }
+
     private Light cachedLight;
     private float timeToNextFlicker;
     private float flickerNow;       // 0 the pool at its fullest, 1 at its least
@@ -241,7 +246,8 @@ public class FlickerLight : MonoBehaviour
         Light roaming = Magic.sMagic != null ? Magic.sMagic.RoamingSightLight : null;
         cachedLight.enabled = roaming == null;
         int level = roaming != null ? roamingSightLevel : PlayerObject.ViewLightLevel();
-        Shade(roaming != null ? roaming : cachedLight, reaches[level],
+        LightInUse = roaming != null ? roaming : cachedLight;
+        Shade(LightInUse, reaches[level],
             roaming != null ? even : SourceOf(level));
     }
 
