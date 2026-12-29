@@ -2074,7 +2074,7 @@ public class Critter : UUObject
         if (!door.isOpen && door.type != EObjectType.Portcullis)
         {
             // Check if door would open towards the critter
-            float openDirection = (door.flags & 2) == 0 ? -1.0f : 1.0f;
+            float openDirection = door.OpenDirection;
             Vector3 critterLocalPos = Utils.InverseTransformPointNoScale(door.transform, currentPos);
 
             // If critter is on the side the door will swing into (would open towards critter)
@@ -5794,7 +5794,7 @@ public class Critter : UUObject
         }
 
         // Check that critter is on the opening side (the side the door opens toward)
-        float openDirection = (door.flags & 2) == 0 ? -1.0f : 1.0f;
+        float openDirection = door.OpenDirection;
         Vector3 critterLocalPos = Utils.InverseTransformPointNoScale(door.cachedDoorCollider.transform, critterPos);
 
         // Critter must be on the opening side (critterLocalPos.z * openDirection < 0)

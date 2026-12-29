@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Doors open to the side they open to in the original: from level 3 down about fifty of them, secret doors included, opened the wrong way. And a massive door is now one that no blow can break, while any other can be broken down: two doors of level 2 now read sturdy and give way, and two locked ones of level 3 read massive and hold.
+
 - The torches and the orbs on the walls of the halls answer you: point at one and you read its name, look at it and you see a lit torch, and try to take it and you are told that you cannot pick that up.
 
 - A creature strikes you on a ledge as high as its blows reach, as in the original: stand three steps above a goblin or a fighter and it comes to the foot of the ledge and swings high at your legs, where it used to run for cover. A flying creature above or below you comes at you instead of hanging there.

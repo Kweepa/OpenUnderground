@@ -35,6 +35,13 @@ public class Door : Lockable
     public float openAngle = 110.0f; // degrees
     public float openDistance = 2.0f; // m; 2.35 on the portcullis
 
+    /// <summary>
+    /// Which way the door swings about its hinge, +1 for a door turned the other way and -1 for the others: bit 13
+    /// of the object's first word in the level data, by which the original turns the leaf (UW.EXE 0x2fc26 (do_door,
+    /// DRAWOBJ.C)).
+    /// </summary>
+    public float OpenDirection => isTurned ? 1.0f : -1.0f;
+
     private float openAmount;
     private bool opening;
     public BoxCollider cachedDoorCollider;
@@ -101,8 +108,7 @@ public class Door : Lockable
             if (hinge != null)
             {
                 // swinging door
-                float openDirection = (flags & 2) == 0 ? -1.0f : 1.0f;
-                hinge.transform.localRotation = Quaternion.AngleAxis(openAngle * openAmount * openDirection, Vector3.up);
+                hinge.transform.localRotation = Quaternion.AngleAxis(openAngle * openAmount * OpenDirection, Vector3.up);
                 CheckForPlayerAndReverseDirection();
             }
             else
@@ -204,14 +210,13 @@ public class Door : Lockable
     private void CheckForPlayerAndReverseDirection()
     {
         float checkDirection = 0.0f;
-        float openDirection = (flags & 2) == 0 ? -1.0f : 1.0f;
         if (opening && openAmount < 0.9f)
         {
-            checkDirection = -openDirection;
+            checkDirection = -OpenDirection;
         }
         else if (!opening && openAmount > 0.1f)
         {
-            checkDirection = openDirection;
+            checkDirection = OpenDirection;
         }
         if (checkDirection != 0.0f)
         {
@@ -607,25 +612,23 @@ public class Door : Lockable
             initialTile.door = this;
         }
 
-        if (!restoredFromSave)
+        MakeUnbreakable();
+    }
+
+    /// <summary>
+    /// Two locked doors of level 3 that no blow breaks, at 34,7 and 55,28: made massive here, of quality class 3, over
+    /// their data. They cannot be broken in the original either, where they read sturdy all the same (tried in it on
+    /// 29 December 2026): there every door turned the other way takes no damage (UW.EXE 0x25f97 (damage_object,
+    /// DAMAGE.C)). That rule is not kept, a choice, the user's: the side a door opens to says nothing of how strong it
+    /// is. These two matter enough to keep it, his choice as well.
+    /// </summary>
+    /// <remarks>On a door from a save too, unless it was broken before.</remarks>
+    private void MakeUnbreakable()
+    {
+        if (originalLevel == 3 && objectIndex is (1020 or 962) && quality > 0)
         {
-            // open these doors the other way so they are less likely to trap critters
-            // (they currently open up into the neighbouring tile)
-            switch (LevelLoader.sLevelLoader.loadedLevel)
-            {
-            case 3:
-                if (objectIndex is 884 or 1011)
-                {
-                    flags ^= 2;
-                }
-                break;
-            case 4:
-                if (objectIndex is 979 or 962 or 951 or 973)
-                {
-                    flags ^= 2;
-                }
-                break;
-            }
+            qualityClass = 3;
+            quality = 63;
         }
     }
 
@@ -1132,6 +1135,18 @@ public class Door : Lockable
         return StringLoader.GetString(10, stringIndex);
     }
 
+    /// <summary>
+    /// A door reads massive only when no blow can break it, of quality class 3; the best word for any other is sturdy.
+    /// A choice, the user's, of 29 December 2026: the word goes by the quality, and two doors of level 2, at 21,37 and
+    /// 27,57, read massive in the original and break all the same.
+    /// </summary>
+    public override int GetQualityIndex()
+    {
+        const int sturdy = 3;
+        int word = base.GetQualityIndex();
+        return qualityClass == 3 ? word : Mathf.Min(word, sturdy);
+    }
+
     public override string GetUnderCursorName()
     {
         // Don't display name for door frames
@@ -1196,7 +1211,10 @@ public class Door : Lockable
 
         PlayHitSound(doorTypeIndex, wooden);
 
-        if (quality != 63 && qualityClass < 3) // otherwise unbreakable
+        // Quality class 3, the massive door and the portcullis, never breaks; any other door does, whatever its
+        // quality (UW.EXE 0x25f97 (damage_object, DAMAGE.C)). The original also spares every door turned the other
+        // way: only two do here (MakeUnbreakable()).
+        if (qualityClass < 3)
         {
             // The spike takes the blow first, and while it has strength left the door loses nothing
             // and cannot break: UW.EXE 0x25f97 (damage_object, DAMAGE.C), after the shift by the
