@@ -280,6 +280,9 @@ public class LevelLoader : MonoBehaviour
             case UUObject.EClass.CrittersD:
                 obj = Instantiate(critter);
                 break;
+            case UUObject.EClass.MiscB when type == EObjectType.SpellEffect:
+                obj = PlacedSpellEffect.Create();
+                break;
             default:
                 obj = Instantiate(sprite);
                 

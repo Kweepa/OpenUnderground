@@ -3124,6 +3124,7 @@ public class Critter : UUObject
     private float stateStartTime;
     private bool deathProcessed;
     private bool remainsSpawned;
+    private BloodStain deathStain;
 
     /// <summary>
     /// The experience this creature pays when the player kills it, in the remake's units, which are
@@ -3168,7 +3169,7 @@ public class Critter : UUObject
         SpawnCorpseContents();
         if (!drowned)
         {
-            BloodStain.TrySpawnDeathStain(transform.position, stats.Remains, blood);
+            deathStain = BloodStain.TrySpawnDeathStain(transform.position, type, stats.Remains, blood);
 
             // PlayerObject.AddXP() halves it when the player is too far above the depth
             if (!WithholdsReward && lastBlowByPlayer)
@@ -3236,6 +3237,12 @@ public class Critter : UUObject
 
         remainsSpawned = true;
         SpawnRemains();
+
+        // the blood dries as the body goes; the rotworm leaves no body, and its blood is fresh until the player leaves
+        if (deathStain != null && type != EObjectType.Rotworm)
+        {
+            deathStain.Dry();
+        }
     }
 
     /// <summary>
