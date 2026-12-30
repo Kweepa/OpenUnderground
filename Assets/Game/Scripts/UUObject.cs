@@ -685,31 +685,93 @@ public class UUObject : LevelObject
             StopAfterPush();
         }
 
-        if (transform.position.y < -1.0f)
+        // the resilient sphere alone has its body on a child, and falls without its root
+        Transform falling = type == EObjectType.ResilientSphere && cachedRenderer != null ? cachedRenderer.transform : transform;
+        if (falling.position.y < -1.0f)
         {
-            Rigidbody rb = GetComponent<Rigidbody>();
-            if (rb != null)
+            // A creature goes back to its own place, and so does an object of another level left active in this one, as
+            // some saves have them: brought to this level's floor it would be lost from its own.
+            if (initialTile != null && (isCritter || levelIndex != LevelLoader.sLevelLoader.loadedLevel))
             {
-                rb.linearVelocity = Vector3.zero;
-            }
+                Rigidbody rb = GetComponent<Rigidbody>();
+                if (rb != null)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                }
 
-            if (initialTile != null)
-            {
                 positionInWorldUsingSpawnLocation(2.0f, true);
                 Vector3 offset = Random.insideUnitCircle;
                 transform.position += new Vector3(offset.x, 0.0f, offset.y);
-                Debug.LogFormat(gameObject, $"Level {LevelLoader.sLevelLoader.loadedLevel}: {name} falling out of world. Respawning.");
             }
-            else if (rb != null)
+            else
             {
-                // stop it from falling
-                Vector3 pos = transform.position;
-                pos.y = 0.0f;
-                transform.SetPositionAndRotation(pos, transform.rotation);
-                Destroy(rb);
-                Debug.LogFormat(gameObject, $"Level {LevelLoader.sLevelLoader.loadedLevel}: {name} fell out of world with no initial tile. Removing rigid body.");
+                ReturnToFloor(falling);
+            }
+            Debug.LogFormat(gameObject, $"Level {LevelLoader.sLevelLoader.loadedLevel}: {name} falling out of world. Respawning.");
+        }
+    }
+
+    // How far above the floor an object that fell under the level is let go again, and how far from the edges of its
+    // tile: from here it lands at 1 m/s, two centimetres a physics step, too slow to go through once more.
+    private const float ReturnGap = 0.05f;
+
+    /// <summary>
+    /// An object that went through a floor or a wall and fell under the level comes back on the floor where it went
+    /// through, or, when that is in the rock, on the nearest open tile, so that the player finds it where it was let go.
+    /// A thin body can go through a floor in one physics step, and a thrown one is put back only so many times
+    /// (WatchFlight()). Not at the place the level gave it: the player may have carried it from another tile, or another
+    /// level.
+    /// </summary>
+    private void ReturnToFloor(Transform falling)
+    {
+        // back along the fall to where it went through: with a speed to the side it has moved on since, by metres
+        Vector3 fell = falling.position;
+        Rigidbody body = falling.GetComponent<Rigidbody>();
+        Vector3 speed = body != null ? body.linearVelocity : Vector3.zero;
+        float depth = LevelLoader.GetClosestTile(fell).GetStandingFloorY(fell.x, fell.z) - fell.y;
+        float g = -Physics.gravity.y;
+        float seconds = (-speed.y - Mathf.Sqrt(Mathf.Max(0.0f, speed.y * speed.y - 2.0f * g * depth))) / g;
+        Vector3 at = fell - Mathf.Max(0.0f, seconds) * new Vector3(speed.x, 0.0f, speed.z);
+
+        foreach (Rigidbody rb in GetComponentsInChildren<Rigidbody>())
+        {
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
+
+        // in the pose a level gives it: let go again as it had tumbled, a chain sank through once more
+        falling.rotation = Quaternion.AngleAxis(falling.eulerAngles.y, Vector3.up);
+        Physics.SyncTransforms();
+        Bounds box = new Bounds(falling.position, Vector3.zero);
+        foreach (Collider c in GetComponentsInChildren<Collider>())
+        {
+            if (c.enabled && !c.isTrigger)
+            {
+                box.Encapsulate(c.bounds);
             }
         }
+
+        // whole on one tile: across a wall or the edge of a step it would go through again
+        Tile t = LevelLoader.GetClosestTile(at);
+        Vector3 half = box.extents;
+        if (t.type is >= 2 and <= 5)
+        {
+            at = t.GetCenter();
+        }
+        else
+        {
+            Vector3 middle = t.GetGridCenter();
+            float x = Mathf.Max(0.0f, 0.5f * Tile.xzScale - half.x - ReturnGap);
+            float z = Mathf.Max(0.0f, 0.5f * Tile.xzScale - half.z - ReturnGap);
+            at.x = Mathf.Clamp(at.x, middle.x - x, middle.x + x);
+            at.z = Mathf.Clamp(at.z, middle.z - z, middle.z + z);
+        }
+
+        // over the highest corner of it, on a slope
+        at.y = Mathf.Max(Mathf.Max(t.GetStandingFloorY(at.x - half.x, at.z - half.z), t.GetStandingFloorY(at.x + half.x, at.z - half.z)),
+            Mathf.Max(t.GetStandingFloorY(at.x - half.x, at.z + half.z), t.GetStandingFloorY(at.x + half.x, at.z + half.z)))
+            + ReturnGap + half.y;
+        transform.position += at - box.center;
     }
 
     /// <summary>
