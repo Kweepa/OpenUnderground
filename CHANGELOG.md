@@ -2,6 +2,8 @@
 
 ## Next release
 
+- The map no longer gives away the loose tile of level 6 by drawing it as a bridge: it shows as floor, as in the original.
+
 - An item you throw is no longer lost under the floor: a thin one, a sword or a bolt, could go through it, and now it comes back where it fell. One you had picked up elsewhere went back to the tile you took it from, or to the same tile of the level you were on.
 
 - Bloodstains are no longer a few large pixels: a splash, a smear, a trail of drops or one of seven other shapes, red or green, lit by your light as the floor is. They are wet under a creature you have just killed and dry once its body is gone, and a troll leaves a pool twice as large.

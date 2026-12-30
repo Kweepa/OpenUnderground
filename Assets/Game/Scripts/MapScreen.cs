@@ -388,7 +388,9 @@ public class MapPage
         case 7:
         case 8:
         case 9:
-            if (t.bridge != null)
+            // the loose tile of level 6 is a bridge that hides what is under it: painted as one it gave itself away, so it
+            // is left as floor, as on the original's map; every other bridge shows as one (the user's choice, 30 December 2026)
+            if (t.bridge != null && !(t.bridge.levelIndex == 6 && t.bridge.objectIndex == 827))
             {
                 fs = bridge;
                 if (t.bridge.GetLookName() == "water")
