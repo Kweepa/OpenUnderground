@@ -168,7 +168,7 @@ MonoBehaviour:
   pluralArticle: 
   pluralName: 
   inventoryTex: {fileID: 0}
-  freshPictures:
+  pictures:
   - {fileID: 2800000, guid: 505dac75638646eda18dccb309821266, type: 3}
   - {fileID: 2800000, guid: 79decbd36aef4ae981ec083b26fb2c5a, type: 3}
   - {fileID: 2800000, guid: a31bff1017754e299bd2060524031688, type: 3}
@@ -179,17 +179,6 @@ MonoBehaviour:
   - {fileID: 2800000, guid: 694a456b8cfe4d1295eea666c338f500, type: 3}
   - {fileID: 2800000, guid: 298fcefdad984f14a4395cc478ae519d, type: 3}
   - {fileID: 2800000, guid: 92bc8bddc48847c394420ce399008952, type: 3}
-  dryPictures:
-  - {fileID: 2800000, guid: e1bca92c94f5407fb070358927f0af68, type: 3}
-  - {fileID: 2800000, guid: 58e2e2fa15d8474889bdb224a2e8beda, type: 3}
-  - {fileID: 2800000, guid: f736fe3d9a104c83bb13779e836ca661, type: 3}
-  - {fileID: 2800000, guid: 01574abe488b41b99d30a78a46f9113f, type: 3}
-  - {fileID: 2800000, guid: 7a66c974cf0843439408490094f4b4f3, type: 3}
-  - {fileID: 2800000, guid: a8cf68171c684cf1a101e43286f9c0bf, type: 3}
-  - {fileID: 2800000, guid: fa3a80aed2c1450ca6b22a5a5029842e, type: 3}
-  - {fileID: 2800000, guid: 3d7afd566d644b0bbd0381e34e8232d4, type: 3}
-  - {fileID: 2800000, guid: cc2804f2eadf4d56ae4e6ea64ee277be, type: 3}
-  - {fileID: 2800000, guid: a6080bee4d974b94a5ea241c4fff1e69, type: 3}
   redFresh: {fileID: 2100000, guid: 53c3e97da321458c8e64990c5d9bb1c5, type: 2}
   redDry: {fileID: 2100000, guid: e4a8a5bbe47645b386f76a2a0af34efe, type: 2}
   greenFresh: {fileID: 2100000, guid: 34eb66c883e44007bdd5a00ecdeff62f, type: 2}

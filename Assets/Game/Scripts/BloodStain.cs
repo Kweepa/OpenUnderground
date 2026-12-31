@@ -19,10 +19,8 @@ public class BloodStain : UUObject
 {
     private const float FloorAlignRayDistance = 3.0f;
 
-    [Tooltip("The shapes when fresh, the big pool last: relief in red and green, thickness in blue, opacity in alpha.")]
-    public Texture2D[] freshPictures;
-    [Tooltip("The same shapes, in the same order, when dry.")]
-    public Texture2D[] dryPictures;
+    [Tooltip("The shapes, the big pool last: relief in red and green, thickness in blue, opacity in alpha.")]
+    public Texture2D[] pictures;
     public Material redFresh;
     public Material redDry;
     public Material greenFresh;
@@ -62,7 +60,7 @@ public class BloodStain : UUObject
     protected void Start()
     {
         started = true;
-        if (shape < 1 || shape > freshPictures.Length)
+        if (shape < 1 || shape > pictures.Length)
         {
             DrawShape(false, 1.0f);
         }
@@ -80,7 +78,7 @@ public class BloodStain : UUObject
 
     private void DrawShape(bool big, float scale)
     {
-        shape = big ? freshPictures.Length : Random.Range(1, freshPictures.Length);
+        shape = big ? pictures.Length : Random.Range(1, pictures.Length);
         size = scale * Random.Range(LeastSize, GreatestSize);
     }
 
@@ -106,7 +104,7 @@ public class BloodStain : UUObject
         cachedRenderer.transform.localScale = new Vector3(PictureSpan * size, PictureSpan * size, 1.0f);
 
         MaterialPropertyBlock block = new MaterialPropertyBlock();
-        block.SetTexture(PictureProperty, (fresh ? freshPictures : dryPictures)[shape - 1]);
+        block.SetTexture(PictureProperty, pictures[shape - 1]);
         block.SetVector(GroundProperty, LevelGround());
         cachedRenderer.SetPropertyBlock(block);
     }

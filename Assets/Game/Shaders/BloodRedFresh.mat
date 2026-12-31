@@ -33,6 +33,6 @@ Material:
     - _Relief: 1
     - _Smoothness: 0.9
     m_Colors:
-    - _Thick: {r: 0.256, g: 0.015, b: 0.0175, a: 1}
-    - _Thin: {r: 0.625, g: 0.06, b: 0.0462, a: 1}
+    - _Thick: {r: 0.333, g: 0.015, b: 0.0175, a: 1}
+    - _Thin: {r: 0.813, g: 0.06, b: 0.0462, a: 1}
   m_BuildTextureStacks: []

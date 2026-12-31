@@ -2,6 +2,8 @@
 
 ## Next release
 
+- Red bloodstains are a brighter red, and the dry ones, red or green, are smooth like the fresh ones, only darker: they looked grainy, and the red ones brown.
+
 - The map no longer gives away the loose tile of level 6 by drawing it as a bridge: it shows as floor, as in the original.
 
 - An item you throw is no longer lost under the floor: a thin one, a sword or a bolt, could go through it, and now it comes back where it fell. One you had picked up elsewhere went back to the tile you took it from, or to the same tile of the level you were on.
